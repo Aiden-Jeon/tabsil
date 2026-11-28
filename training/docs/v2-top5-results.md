@@ -36,7 +36,33 @@ GPU time: 312 s on 8 H100 (3-split) and 764 s on one H100 (development suite), 0
 
 ### 1.2: the real-table corpus and its leakage check
 
-«pending»
+`training/scripts/real_corpus.py` (at `1ee94c9`; CPU only, public downloads). OpenML only: Kaggle needs an account token, which this work does not use.
+
+- **The benchmark side:** TabArena's 51 datasets, the development suite's 57 (AMLB, CTR23), BeyondArena's 142, ADBench's 12 and the 10 imputation tables. 232 of the 240 sources have row hashes; BeyondArena has no parquet for 27 datasets at the pinned revision (name and shape only), and 8 are over the size cap.
+- **Candidates:** every active OpenML dataset with 500 to 100,000 rows, 3 to 101 features and 0 or 2 to 10 classes: 1,892 examined, 871 through the filters.
+- **Exclusions** (each in `excluded.csv` with the matched benchmark dataset): drawn from a known generator 749; the filters 272 (among them 128 FOREX price series and 93 classification tables with a string target); rule 1 (OpenML id or name) 189; rule 2 (shape and feature names) 41; rule 3 (feature names) 65; rule 6 (a row count within 1% of a benchmark dataset's) 290; rule 7 (columns shared with a benchmark dataset) 87; duplicates among the candidates 119; one table failed to load.
+- **Kept: 79 tables**: 15 binary, 12 multiclass, 52 regression; 309 MB as parquet. Logged with the records as `runs:/<run_id>/corpus` (MLflow run `tabsil-real-corpus`); the manifest's digest (`fb5ba33b…`) pins every table, and `real_tables` checks it on load.
+
+**How the rules grew** (the plan's rules are 1 to 5):
+
+- The first build kept 104 tables of the first 365 candidates. 46 of them came from known generators: 40 of Friedman's `fri_c*` tables, `fried`, `2dplanes`, `mv`, and Delve's simulators. An item that screens real tables cannot use them, so a step for generated tables was added (name families, and OpenML descriptions that call the data synthetic, artificial, simulated or generated).
+- The second build kept 340 of the 1,892. Among them were copies of benchmark datasets that rules 1 to 5 cannot match:
+  - `German-Credit-Risk-with-Target`: credit-g's 1,000 rows, 9 of its columns.
+  - `Bank-Churn` and `shrutime`: the rows of Bank_Customer_Churn.
+  - `california`: the districts of houses, with a binary target.
+  - `TabClustPFN-pima-maxscaled`: diabetes, max-scaled.
+  - `COIL2000-train`: coil2000's training rows.
+
+  Rule 4's row hashes cannot match these. TabArena's curated copies label the categories and name the columns their own way: coil2000 has "Low income catholics" where the original has the code 33. Rules 6 and 7 were added, and they exclude all of the copies above.
+- Rule 7 also excludes unrelated tables, mostly against the large BeyondArena tables whose value columns cover many values (`lending_club_1m`, `home_credit_default_risk`). That is accepted: only over-exclusion has this cost.
+
+**Reading.** 79 tables with no overlap these rules find: by the plan's rule, item 2.2 runs. The rules are a best effort, not a proof. A copy that changes every column can still pass, for example a subsample with rescaled values and relabelled categories.
+
+The prior that draws the corpus, `real_tables` (`3e2f61c`), gives each table to the model as inference gives it one:
+- the predictors are encoded on the train rows and go through one ensemble member's preprocessing (a random member kind, category counts, the sample identifier, the column shuffle);
+- the target is the table's own, with the classes in a random order.
+
+On a CPU every one of the 79 tables gives a dataset at 400 and at 2,048 rows, in 18 ms per table.
 
 ### 1.3: the board
 
@@ -47,3 +73,16 @@ Read on 2026-11-29: the Space `TabArena/leaderboard` is at revision `a525fe89…
 ### 2.1: stage 2 from the 250K-step stage 1
 
 Running. Job `<job_id>`, MLflow run `tabsil-top5-2-1-s2-from-250k`, started 2026-11-28 15:51 UTC: stage 2 on `graph_scm_hicard_missing`, 10K steps, seed 0, from `runs:/<run_id>/model`, on one 8xH100 node with batch 256 at micro batch 1 (32 accumulation steps; #14's run had 8 on 32 GPUs) and #14's weight average (10 snapshots, every 100 steps). Everything else is the stage-2 preset, as in #14's run and N10. It runs in two chunks of 5,000 steps (`TABSIL_STOP_STEP`), each with a timeout of 18 hours; the second resumes the first's run.
+
+- A step takes 9.3 s after the compile (steps 100 to 200; the first 100 steps 13.9 s with the compile), as the cost basis's 9.1 s (`<run_id>`, its steps 30 to 110). At that rate the 10K steps are about 26 hours on the node, 207 H100-h before the start, the checkpoints and the second chunk's start; the plan has 223.
+
+### 2.2: a short continuation of #14's weights on real tables
+
+Running since 2026-11-28 21:11 UTC, two jobs on one H100 each, from the code at `3e2f61c`. Both start from #14's weights (its run's last checkpoint, the weights its evaluation read) and run 2,000 steps at batch 32 (micro batch 1) with rows drawn from 400 to 2,048, stage 3's learning rate (2e-5, 1% warmup, a cosine to 0) and seed 21; everything else is the stage-2 preset. They differ only in the tables:
+
+| Run | Tables | Job | MLflow run name |
+|---|---|---|---|
+| Arm | `real_tables` (the corpus of 1.2) | `<job_id>` | `tabsil-top5-2-2-real` |
+| Control | `graph_scm_hicard_missing`, #14's prior | `<job_id>` | `tabsil-top5-2-2-control` |
+
+- A step takes 3.4 s (arm) and 3.7 s (control) after the compile, as the pilot's 3.8 s; neither waits for tables.
