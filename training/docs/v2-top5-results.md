@@ -8,9 +8,9 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 |---|---|
 | Best weights so far | #14's run: 1816.9 live, rank 11 (the plan's §1.2) |
 | The bar | Kumo-Tabular-Medium + 25 = 1949.3 live, +132.4 over #14 |
-| Where the plan is expected to end | tier 3's scenario +75 to +117 by analogy if R2 passes; R2 passes only if 2.1 measures +49 or more |
-| Spent | 0.9 H100-h, tier 1 (job records); item 2.1 running since 2026-11-28 15:51 UTC |
-| Left of the cap | about 2,149 of 2,150 H100-h; item 2.1 is planned at 225 |
+| Where the plan is expected to end | at R2 with 2.1's reading: tier 3 (its scenario +75 to +117 over #14, by analogy) runs only if 2.1 measures +49 or more over #14; otherwise the plan stops there. Item 2.2 adds nothing: not adopted, the arm is 78 live Elo below its control |
+| Spent | 9.3 H100-h (job records): tier 1 0.9, item 2.2 8.4; item 2.1 running since 2026-11-28 15:51 UTC |
+| Left of the cap | about 2,141 of 2,150 H100-h before item 2.1 (planned at 225) |
 
 ## Code before the runs
 
@@ -86,3 +86,22 @@ Running since 2026-11-28 21:11 UTC, two jobs on one H100 each, from the code at 
 | Control | `graph_scm_hicard_missing`, #14's prior | `529083906523625` | `tabsil-top5-2-2-control` |
 
 - A step takes 3.4 s (arm) and 3.7 s (control) after the compile, as the pilot's 3.8 s; neither waits for tables.
+
+**Result.** Both runs finished: the arm in 7,190 s and the control in 7,931 s, on one H100 each. On the real tables the arm's loss fell from 0.370 over the first 50 steps to about 0.354; the control's loss stayed near 0.17. Their final weights (`model/final.pt`, as #14's run was read) were evaluated on TabArena-Lite, 3-split and the development suite with #14's inference, and no split was imputed. The live Elo is each run inserted alone into the board (`gap_report.py`, revision `a525fe89…`):
+
+| Weights | Live Elo (rank) | Repo Elo, Lite |
+|---|---|---|
+| #14's run, the start of both | 1817.4 (11) | 1807.6 |
+| Control: 2,000 steps on `graph_scm_hicard_missing` | 1790.5 (14) | 1776.5 |
+| Arm: 2,000 steps on `real_tables` | **1712.2 (17)** | 1703.5 |
+
+Paired on 3-split and the development suite, pooled (99 datasets, 633 splits):
+
+| Comparison | G (95% CI) | Better / worse | Classification | Regression |
+|---|---|---|---|---|
+| Arm against control | **1.014 (1.002 to 1.026)** | 29 / 70 | 1.022 (1.005 to 1.039) | 1.001 (0.988 to 1.009) |
+| Control against #14's run | 1.002 (0.999 to 1.004) | 36 / 63 | 1.001 (0.998 to 1.004) | 1.002 (1.000 to 1.005) |
+
+**Reading.** The arm is 1.4% worse than its control, with the CI above 1, and 78 live Elo below it. By the rule it is not adopted, and the real-table branch (B) ends. The arm learned the corpus, and it is worse on the benchmarks: 2.2% on classification, level on regression. The control is itself 27 live Elo below #14's weights. Its 2,000 steps on tables of at most 2,048 rows at stage 3's learning rate moved the weights a little away from #14's: G 1.002, with 63 of the 99 datasets worse. Neither run's weights go into the candidate.
+
+GPU time: 4.2 H100-h for the two runs and 4.2 for the six evaluations, 8.4 in all; the plan has about 10.
