@@ -75,6 +75,9 @@ Read on 2026-11-29: the Space `TabArena/leaderboard` is at revision `a525fe89…
 Running. Job `770158738861775`, MLflow run `tabsil-top5-2-1-s2-from-250k`, started 2026-11-28 15:51 UTC: stage 2 on `graph_scm_hicard_missing`, 10K steps, seed 0, from `runs:/1c6ff838…/model`, on one 8xH100 node with batch 256 at micro batch 1 (32 accumulation steps; #14's run had 8 on 32 GPUs) and #14's weight average (10 snapshots, every 100 steps). Everything else is the stage-2 preset, as in #14's run and N10. It runs in two chunks of 5,000 steps (`TABSIL_STOP_STEP`), each with a timeout of 18 hours; the second resumes the first's run.
 
 - A step takes 9.3 s after the compile (steps 100 to 200; the first 100 steps 13.9 s with the compile), as the cost basis's 9.1 s (`bf797ac1…`, its steps 30 to 110). At that rate the 10K steps are about 26 hours on the node, 207 H100-h before the start, the checkpoints and the second chunk's start; the plan has 223.
+- **Chunk 1** (steps 0 to 5,000, MLflow `1802820ca03f44de9dd7682d9c2762ae`) ended on 2026-11-29 at 04:25 UTC after 45,228 s on the node (100.5 H100-h), at 8.5 to 9.2 s per step. At step 5,000 the loss is 0.179 and the validation loss 0.1757 (classification 0.2845, regression 0.0669).
+- **Chunk 2** (steps 5,000 to 10,000): job `395909186256345`, MLflow run name `tabsil-top5-2-1-s2-from-250k-c2`, started 04:29 UTC. It resumes chunk 1's step-5,000 checkpoint with the run's own seed, schedule, batch, prior and speed options; air gives it an MLflow run of its own, which holds the final weights. At step 5,100 the loss (0.179) and the learning rate (4.92e-5) go on from chunk 1's.
+- A first submission of chunk 2 (job `819616103822661`) stopped at once: `train.yaml` sets `TABSIL_STEPS=300`, which a resume then takes for the run's step count ("nothing to train ... stop step 300"). The second passes `TABSIL_STEPS=10000`.
 
 ### 2.2: a short continuation of #14's weights on real tables
 
