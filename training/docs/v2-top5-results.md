@@ -6,11 +6,11 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 
 | | |
 |---|---|
-| Best weights so far | #14's run: 1816.9 live, rank 11 (the plan's §1.2) |
+| Best weights so far | **2.1's: 1880.7 live, rank 6** (adopted by the rule; the release decision is the user's). #14's run 1817.4 alone (1816.9 in the plan's two-run fit) |
 | The bar | Kumo-Tabular-Medium + 25 = 1949.3 live, +132.4 over #14 |
-| Where the plan is expected to end | at R2 with 2.1's reading: tier 3 (its scenario +75 to +117 over #14, by analogy) runs only if 2.1 measures +49 or more over #14; otherwise the plan stops there. Item 2.2 adds nothing: not adopted, the arm is 78 live Elo below its control |
-| Spent | 9.3 H100-h (job records): tier 1 0.9, item 2.2 8.4; item 2.1 running since 2026-11-28 15:51 UTC |
-| Left of the cap | about 2,141 of 2,150 H100-h before item 2.1 (planned at 225) |
+| Where the plan is expected to end | R2 passed (+63.4 over #14). After tier 3A: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (1946 to 1983, rank 4, the bar at 1948.9); by 2.1's own change extended, +91 (1908, rank 6). Scenarios by analogy; a flat continuation is plausible. Item 2.2 adds nothing |
+| Spent | 213.3 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0; item 3.0 running |
+| Left of the cap | about 1,937 of 2,150 H100-h; tier 3A is planned at about 1,650 (3.0 3, 3.1 975 to 1,025, 3.2 648 at micro batch 2, evaluations) |
 
 ## Code before the runs
 
@@ -72,12 +72,40 @@ Read on 2026-11-29: the Space `TabArena/leaderboard` is at revision `a525fe89…
 
 ### 2.1: stage 2 from the 250K-step stage 1
 
-Running. Job `770158738861775`, MLflow run `tabsil-top5-2-1-s2-from-250k`, started 2026-11-28 15:51 UTC: stage 2 on `graph_scm_hicard_missing`, 10K steps, seed 0, from `runs:/1c6ff838…/model`, on one 8xH100 node with batch 256 at micro batch 1 (32 accumulation steps; #14's run had 8 on 32 GPUs) and #14's weight average (10 snapshots, every 100 steps). Everything else is the stage-2 preset, as in #14's run and N10. It runs in two chunks of 5,000 steps (`TABSIL_STOP_STEP`), each with a timeout of 18 hours; the second resumes the first's run.
+Job `770158738861775`, MLflow run `tabsil-top5-2-1-s2-from-250k`, started 2026-11-28 15:51 UTC: stage 2 on `graph_scm_hicard_missing`, 10K steps, seed 0, from `runs:/1c6ff838…/model`, on one 8xH100 node with batch 256 at micro batch 1 (32 accumulation steps; #14's run had 8 on 32 GPUs) and #14's weight average (10 snapshots, every 100 steps). Everything else is the stage-2 preset, as in #14's run and N10. It runs in two chunks of 5,000 steps (`TABSIL_STOP_STEP`), each with a timeout of 18 hours; the second resumes the first's run.
 
 - A step takes 9.3 s after the compile (steps 100 to 200; the first 100 steps 13.9 s with the compile), as the cost basis's 9.1 s (`bf797ac1…`, its steps 30 to 110). At that rate the 10K steps are about 26 hours on the node, 207 H100-h before the start, the checkpoints and the second chunk's start; the plan has 223.
 - **Chunk 1** (steps 0 to 5,000, MLflow `1802820ca03f44de9dd7682d9c2762ae`) ended on 2026-11-29 at 04:25 UTC after 45,228 s on the node (100.5 H100-h), at 8.5 to 9.2 s per step. At step 5,000 the loss is 0.179 and the validation loss 0.1757 (classification 0.2845, regression 0.0669).
 - **Chunk 2** (steps 5,000 to 10,000): job `395909186256345`, MLflow run name `tabsil-top5-2-1-s2-from-250k-c2`, started 04:29 UTC. It resumes chunk 1's step-5,000 checkpoint with the run's own seed, schedule, batch, prior and speed options; air gives it an MLflow run of its own, which holds the final weights. At step 5,100 the loss (0.179) and the learning rate (4.92e-5) go on from chunk 1's.
 - A first submission of chunk 2 (job `819616103822661`) stopped at once: `train.yaml` sets `TABSIL_STEPS=300`, which a resume then takes for the run's step count ("nothing to train ... stop step 300"). The second passes `TABSIL_STEPS=10000`.
+- Chunk 2 ended on 2026-11-29 at 16:59 UTC after 44,995 s on the node (100.0 H100-h). At step 10,000 the loss is 0.181 and the validation loss 0.1753 (classification 0.2841, regression 0.0666). The final weights are `runs:/c58eaed229cc46c3a8f1e20aae75b0b8/model/final.pt`.
+
+**Result.** The final weights on TabArena-Lite, 3-split and the development suite with #14's inference (`--member-kinds numeric-cycle --categories counts`, 8 members); no split was imputed. Evaluation runs: Lite `1772c7aa…`, 3-split `23492c9e…`, development suite `da9665b3…`. The live Elo is each run inserted alone into the board (`gap_report.py`, revision `a525fe89…`):
+
+| Weights | Live Elo (rank) | Repo Elo, Lite |
+|---|---|---|
+| #14's run (`stage1-150k` + 10K steps of stage 2, seed 0) | 1817.4 (11) | 1807.6 |
+| N10 (the same, seed 1) | 1800.3 (14) | 1788.3 |
+| **2.1** (the 250K-step stage 1 + 10K steps of stage 2, seed 0) | **1880.7 (6)** | **1861.3** |
+
+Paired on 3-split and the development suite, pooled (99 datasets, 633 splits; the control's error on each split is the mean of #14's run and N10, `paired_report.py` with `runs:/a+runs:/b`):
+
+| Comparison | G (95% CI) | Better / worse | Classification | Regression |
+|---|---|---|---|---|
+| 2.1 against the mean of #14's run and N10 | **0.978 (0.966 to 0.989)** | 73 / 26 | 0.974 (0.956 to 0.991) | 0.985 (0.973 to 0.995) |
+| 2.1 against #14's run | 0.977 (0.964 to 0.988) | 73 / 26 | 0.972 (0.951 to 0.990) | 0.984 (0.971 to 0.995) |
+
+On TabArena-Lite's split 0, 2.1 against #14's run: G 0.979, 38 of 51 datasets better.
+
+**Reading.** 2.1 meets all three parts of the adoption rule:
+
+- (i) pooled G 0.978, with the CI below 1;
+- (ii) both tasks better;
+- (iii) +63.4 live Elo over #14's run, the better of the two control seeds.
+
+The difference is 3.7 times the resolution of one pair (0.6% pooled), and the live gain 3 times its noise (about 20). So TabSil's stage-1 slope is not flat: 100K more stage-1 steps carry through stage 2. The gain is above the plan's scenario for this step (+31 to +43, by Kumo's slopes). By the plan, 2.1's weights are the candidate, and their adoption is put to the user.
+
+GPU time: 204.0 H100-h by the job records (the two chunks 100.5 and 100.0, the stopped submission 0.2, the three evaluations 3.3); the plan has 225.
 
 ### 2.2: a short continuation of #14's weights on real tables
 
@@ -108,3 +136,13 @@ Paired on 3-split and the development suite, pooled (99 datasets, 633 splits):
 **Reading.** The arm is 1.4% worse than its control, with the CI above 1, and 78 live Elo below it. By the rule it is not adopted, and the real-table branch (B) ends. The arm learned the corpus, and it is worse on the benchmarks: 2.2% on classification, level on regression. The control is itself 27 live Elo below #14's weights. Its 2,000 steps on tables of at most 2,048 rows at stage 3's learning rate moved the weights a little away from #14's: G 1.002, with 63 of the 99 datasets worse. Neither run's weights go into the candidate.
 
 GPU time: 4.2 H100-h for the two runs and 4.2 for the six evaluations, 8.4 in all; the plan has about 10.
+
+## R2
+
+- **The gate:** tier 3 runs if 2.1 measures +49 live Elo or more over #14's run (the user's decision, the plan's §15). 2.1 measures **+63.4**, so tier 3 (path 3A) runs.
+- **Tier 3's forecast** (scenarios by analogy, not expected values; `r2_forecast` in the way of the plan's §8): a Kumo step's shape is scaled until 2.1's share of it (compute ×1.49) gives the measured +63.4, and then taken at tier 3's compute (×3.23).
+  - With the shape of Kumo's S → M step (scale 2.55): +128.8 over #14, 1946.2, rank 4. That is 2.7 below the bar (Kumo-Tabular-Medium + 25 = 1948.9 in #14's fit).
+  - With the shape of its M → L step (scale 1.62): +165.3, 1982.6, rank 4, above the bar.
+  - Not part of the rule: 2.1's own change on each dataset, extended by the same power law (2.94 times its log ratios), gives +90.6, 1907.9, rank 6.
+- **Where 2.1 stands:** 1880.7 at rank 6. Kumo-Tabular-Medium, the 5th, is 1924.7 in the same fit, 44 above.
+- **2.2** adds nothing: not adopted.
