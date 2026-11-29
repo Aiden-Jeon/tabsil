@@ -9,7 +9,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Best weights so far | **2.1's: 1880.7 live, rank 6** (adopted by the rule; the release decision is the user's). #14's run 1817.4 alone (1816.9 in the plan's two-run fit) |
 | The bar | Kumo-Tabular-Medium + 25 = 1949.3 live, +132.4 over #14 |
 | Where the plan is expected to end | R2 passed (+63.4 over #14). After tier 3A: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (1946 to 1983, rank 4, the bar at 1948.9); by 2.1's own change extended, +91 (1908, rank 6). Scenarios by analogy; a flat continuation is plausible. Item 2.2 adds nothing |
-| Spent | 213.3 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0; item 3.0 running |
+| Spent | 215.4 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1; item 3.1 running |
 | Left of the cap | about 1,937 of 2,150 H100-h; tier 3A is planned at about 1,650 (3.0 3, 3.1 975 to 1,025, 3.2 648 at micro batch 2, evaluations) |
 
 ## Code before the runs
@@ -146,3 +146,28 @@ GPU time: 4.2 H100-h for the two runs and 4.2 for the six evaluations, 8.4 in al
   - Not part of the rule: 2.1's own change on each dataset, extended by the same power law (2.94 times its log ratios), gives +90.6, 1907.9, rank 6.
 - **Where 2.1 stands:** 1880.7 at rank 6. Kumo-Tabular-Medium, the 5th, is 1924.7 in the same fit, 44 above.
 - **2.2** adds nothing: not adopted.
+
+## Tier 3 (path 3A)
+
+### 3.0: smoke and timing of the continued stage 1
+
+Job `62453398810629`, MLflow run `tabsil-top5-3-1-s1-500k` (`929cd2ca2b29498496de6d38eb39f887`), code at `3e2f61c`, stopped at step 300.
+
+- **Setup:** stage 1 on `graph_scm`, from the 250K-step stage 1 (`runs:/1c6ff838…/model`).
+- **Schedule:** a new schedule of 250K steps: a 1% warmup (2,500 steps) to the stage's lr of 8e-4, then a cosine to 0.
+- **Rows, batch and seed:** rows of 1,024, batch 256 at micro batch 4, seed 1, so that the tables are not those of a seed-0 stream.
+- **Speed options:** those of the cost basis (`7266d800…`): 16 workers, compile, TF32, distributed Muon.
+- **Time:** 964 s on the node, 2.1 H100-h.
+
+Results:
+
+- **Cost.** A step takes 1.70 s after the compile (steps 200 to 300): 3.78 H100-h per 1K steps against the plan's 3.74. The projection for 3.1 stays within the plan's 975 to 1,025, so there is no return to the user on cost (rule 9).
+- **Validation loss at step 300:** 0.3003 (classification) and 0.0405 (regression).
+- **The validation check, applied on this run's own tables.** The plan compares the validation loss after the new warmup with the 250K run's own at its step 25K (0.2135 and 0.0546). Those numbers come from minipfn's fixed validation tables. This run validates on `train.py`'s tables, 64 per task drawn from its seed.
+  - At step 300 the weights are still nearly those of the 250K end (the learning rate is 9.6e-5 of 8e-4), and the classification loss is already 0.3003. On these tables the plan's numbers would stop the run whatever the restart does.
+  - The check is therefore taken on this run's own tables. The 250K run's loss at step 25K was 7.6% (classification) and 12.0% (regression) above its loss at the end. The restart passes if its loss after the warmup is at most that much above its own at step 300: **0.323 and 0.0454**.
+  - It is read at step 5,000, the first validation after the warmup, where 3.1's first chunk stops.
+
+### 3.1: stage 1 to 500K steps
+
+- Chunk 1 (steps 300 to 5,000): job `1120879951032119`, MLflow run name `tabsil-top5-3-1-s1-500k-c1`, resuming 3.0's run.
