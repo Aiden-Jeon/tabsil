@@ -9,8 +9,8 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Best weights so far | **2.1's: 1880.7 live, rank 6** (adopted by the rule; the release decision is the user's). #14's run 1817.4 alone (1816.9 in the plan's two-run fit) |
 | The bar | Kumo-Tabular-Medium + 25 = 1949.3 live, +132.4 over #14 |
 | Where the plan is expected to end | R2 passed (+63.4 over #14). After tier 3A: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (1946 to 1983, rank 4, the bar at 1948.9); by 2.1's own change extended, +91 (1908, rank 6). Scenarios by analogy; a flat continuation is plausible. Item 2.2 adds nothing |
-| Spent | 234.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 18.7; item 3.1 running |
-| Left of the cap | about 1,937 of 2,150 H100-h; tier 3A is planned at about 1,650 (3.0 3, 3.1 975 to 1,025, 3.2 648 at micro batch 2, evaluations) |
+| Spent | 387.5 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 172.1 (chunks 1 and 2); item 3.1 running |
+| Left of the cap | about 1,763 of 2,150 H100-h. What is left of the plan: 3.1 about 790 (205K steps at 3.84 per 1K), R3a about 1, 3.2 648 at micro batch 2, evaluations about 8; the plan would end near 1,835 |
 
 ## Code before the runs
 
@@ -172,4 +172,5 @@ Results:
 
 - Chunk 1 (steps 300 to 5,000): job `1120879951032119`, MLflow run `2991281aed584aa38ced10705cca067e`, resuming 3.0's run; 8,432 s on the node (18.7 H100-h), 1.68 s per step.
 - **The warmup check passes.** At step 5,000, after the warmup to 8e-4, the validation loss is 0.3091 (classification) and 0.0434 (regression): 2.9% and 7.2% above the start's at step 300, within 7.6% and 12.0% (thresholds 0.323 and 0.0454).
-- Chunk 2 (steps 5,000 to 45,000): job `443560563120983`, MLflow run name `tabsil-top5-3-1-s1-500k-c2`, started 2026-11-29 20:18 UTC, about 19 hours. The stage runs in chunks of about 40K steps (timeout 22 hours each), each resuming the last chunk's run.
+- Chunk 2 (steps 5,000 to 45,000): job `443560563120983`, MLflow run `45c1c73a2d03439895f5b9f08a01dda2`, ended 2026-11-30 15:30 UTC after 69,039 s on the node (153.4 H100-h; 1.71 s per logged step, 3.84 H100-h per 1K steps with the start). At step 45,000 the learning rate is 7.43e-4, the loss 0.181 and the validation loss 0.3078 (classification) and 0.0435 (regression).
+- Chunk 3 (steps 45,000 to 86,000): job `482153863211075`, MLflow run name `tabsil-top5-3-1-s1-500k-c3`, started 2026-11-30 15:31 UTC, about 20 hours. The rest of the stage runs in chunks of 41K steps (timeout 22 hours each), each resuming the last chunk's run: 86K to 127K, 127K to 168K, 168K to 209K, 209K to 250K. The 500K end is expected about 2026-12-04 18:00 UTC.
