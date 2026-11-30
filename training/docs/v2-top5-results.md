@@ -9,7 +9,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Best weights so far | **2.1's: 1880.7 live, rank 6** (adopted by the rule; the release decision is the user's). #14's run 1817.4 alone (1816.9 in the plan's two-run fit) |
 | The bar | Kumo-Tabular-Medium + 25 = 1949.3 live, +132.4 over #14 |
 | Where the plan is expected to end | R2 passed (+63.4 over #14). After tier 3A: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (1946 to 1983, rank 4, the bar at 1948.9); by 2.1's own change extended, +91 (1908, rank 6). Scenarios by analogy; a flat continuation is plausible. Item 2.2 adds nothing |
-| Spent | 387.5 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 172.1 (chunks 1 and 2); item 3.1 running |
+| Spent | 388.2 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 172.8 (chunks 1 and 2, and the intermediate read of step 45,000); item 3.1 running |
 | Left of the cap | about 1,763 of 2,150 H100-h. What is left of the plan: 3.1 about 790 (205K steps at 3.84 per 1K), R3a about 1, 3.2 648 at micro batch 2, evaluations about 8; the plan would end near 1,835 |
 
 ## Code before the runs
@@ -173,4 +173,13 @@ Results:
 - Chunk 1 (steps 300 to 5,000): job `<job_id>`, MLflow run `<run_id>`, resuming 3.0's run; 8,432 s on the node (18.7 H100-h), 1.68 s per step.
 - **The warmup check passes.** At step 5,000, after the warmup to 8e-4, the validation loss is 0.3091 (classification) and 0.0434 (regression): 2.9% and 7.2% above the start's at step 300, within 7.6% and 12.0% (thresholds 0.323 and 0.0454).
 - Chunk 2 (steps 5,000 to 45,000): job `<job_id>`, MLflow run `<run_id>`, ended 2026-11-30 15:30 UTC after 69,039 s on the node (153.4 H100-h; 1.71 s per logged step, 3.84 H100-h per 1K steps with the start). At step 45,000 the learning rate is 7.43e-4, the loss 0.181 and the validation loss 0.3078 (classification) and 0.0435 (regression).
+- **An intermediate read of step 45,000** (it decides nothing by the plan's rule: a checkpoint in the middle of a cosine is not an end point).
+  - Run from the supervising session: job `<job_id>`, MLflow `<run_id>`, started 2026-11-30 22:25 UTC.
+  - Weights: `runs:/<run_id>/checkpoints/latest.pt`, at 93% of the peak learning rate.
+  - Protocol: 1.1's, TabArena 3-split only, 153 splits, none imputed. OpenML's split download was failing at the time, so the job read the splits from the TabArena maintainers' cache backup (`runs:/<run_id>/cache/oc.zip`). That backup holds no development-suite tasks, so the development suite was not read.
+  - Paired against the 250K end (`<run_id>`): **G 1.019 (1.012 to 1.027)**, 5 / 46 datasets better; classification 1.021, regression 1.015.
+  - Paired against the 150K end (`<run_id>`): **G 1.006 (1.001 to 1.012)**, 18 / 33; classification 1.008, regression 1.001 (0.995 to 1.008).
+  - Capped repo Elo 1203, against 1239 for the 250K end and 1222 for the 150K end.
+  - Reading: mid-schedule, the weights are behind the end of the 250K schedule (whose learning rate had reached 0) and a little behind the 150K end. That is the expected direction for a checkpoint at a high learning rate and says nothing about the 500K end. R3a remains the read that decides.
+  - GPU time: 332 s on 8 H100, 0.7 H100-h, counted with 3.1. The supervising session reports two failed attempts before it, about 0.5 H100-h, which are not in these job records.
 - Chunk 3 (steps 45,000 to 86,000): job `<job_id>`, MLflow run name `tabsil-top5-3-1-s1-500k-c3`, started 2026-11-30 15:31 UTC, about 20 hours. The rest of the stage runs in chunks of 41K steps (timeout 22 hours each), each resuming the last chunk's run: 86K to 127K, 127K to 168K, 168K to 209K, 209K to 250K. The 500K end is expected about 2026-12-04 18:00 UTC.
