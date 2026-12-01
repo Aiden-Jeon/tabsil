@@ -7,28 +7,35 @@ How to read it: **measured** is a number from a script of this pull request or f
 ## Summary
 
 - **Where things stand.** The reference is the full TabArena board. Causilo 1.5 (default) is first there with 2026 Elo. The v1.2 weights score 1827 in the repository's harness, whose pool lacks the seven newest entrants, so the two numbers are not subtracted here. Causilo publishes no training recipe (README, model card, blog and arXiv 2609.22866 were read). Its config shows width 256 and 24 prediction layers, against width 128 and 12 layers for 1.0, and its classifier and regressor are separate files of about 1.1 GB each. The one lever with a measured broad gain for TabSil is compute (item 2.1: +63.4 live Lite Elo over #14). The 500K stage-1 continuation is another session's and is not touched here.
-- **H1: no near-deterministic tables in stage 2** (`graph_scm_hicard_missing_nontrivial`). By the ExtraTrees probe of TabICL and Kumo-Tabular, 13% of the classification and 20% of the regression tables of the v1.2 stage-2 prior are near-deterministic (OOB RMSE at most 5% of the mean's). None of the 48 development tables is. Kumo-Tabular draws such tables again in its stage 1 and keeps half in stages 2 and 3. TabSil has the option (`reject_trivial_prob`) but ran it only inside the PS1 bundle, which was stopped without a result. The change applies to every table, so it is broad. Its size is unknown.
-- **H2: heavy-tailed regression targets in stage 2** (`graph_scm_hicard_missing_tails`, with `redraw_borders`). The graph SCM clips targets at 4 sds. 5% of the prior's stage-2 regression targets reach 5 train-row sds and 0.5% reach 8. Of the development suite's 25 regression targets, 32% and 20% do. The v1.2 regression borders put a single bucket on everything above 4.22 sds. The variant ports Kumo-Tabular's stage-3 target warp (20% of the regression tables). The change is narrow: about 10 of the 25 development regression tasks, and classification tables are unchanged.
+- **H1: no near-deterministic tables in stage 2** (`graph_scm_hicard_missing_nontrivial`). A diagnostic proxy flags 13.0% of the classification and 19.5% of the regression tables of the v1.2 stage-2 prior as near-deterministic, and none of the 48 development tables. The proxy is the estimator and threshold of the ExtraTrees probe of TabICL and Kumo-Tabular (OOB RMSE at most 5% of the mean's), run on at most 3,000 permuted rows of each table. It is not H1's own removal rate in training (§1.5). Kumo-Tabular draws such tables again in its stage 1 and keeps half in stages 2 and 3. TabSil has the option (`reject_trivial_prob`) but ran it only inside the PS1 bundle, which was stopped without a result. The change applies to every table, so it is broad. Its size is unknown.
+- **H2: heavy-tailed regression targets in stage 2** (`graph_scm_hicard_missing_tails`, with `redraw_borders`). The graph SCM clips targets at 4 sds. 5% of the prior's stage-2 regression targets reach 5 train-row sds and 0.5% reach 8. Of the development suite's 25 regression targets, 32% and 20% do. The v1.2 regression borders put a single bucket on everything above 4.22 sds. The variant ports Kumo-Tabular's stage-3 target warp (20% of the regression tables, per attempt). The change is narrow: about 10 of the 25 development regression tasks, and classification tables are unchanged.
 - **Measured but not chosen: the tasks' weight in the shared layers.** In v1.2's own stage-2 run, the regression gradient in the shared column and row stages is 22% of the classification gradient (25–30% in stage 1). Muon keeps one momentum buffer for both tasks. TabICLv2, Kumo-Tabular and Causilo train separate models. Which way a change would move the board is unknown (§2.3), so no run is proposed.
 - **For unit A (inference): the border grid.** A raw-z ensemble member can express tail mass above 4.2 sds only as the training maximum (§2.4). Testing other borders on the v1.2 weights is an inference experiment, which `swap_borders.py` supports.
-- **Cost, if both arms run to the end:** about 420 H100-h. Each arm is about 200 H100-h, at item 2.1's measured cost, with the smoke and the evaluations on top. A futility read at step 5,000 can stop an arm after about 100.
+- **Cost, if both arms run to the end:** about 420 H100-h. Each arm is about 200 H100-h at item 2.1's measured cost, with the smoke and the evaluations on top. This is a control-based estimate: H1's redraws and H2's border draw can change it, and the smoke measures both. A futility read at step 5,000 can stop an arm after about 100.
 
 ## 1. What is measured here
 
-All on a CPU, from train rows only, without any benchmark score. Per-table files: `training/scripts/rank1_training/results/stage2/` (`prior_coverage.py`, 200 tables per prior and task at the stage-2 table sizes, `PYTHONHASHSEED=0`); census: `results/openml_binary_census.*`; gradient balance: `results/task_gradient_balance.json`.
+All on a CPU, without any benchmark score. Target and class statistics come from train rows only; the probe column is a diagnostic proxy with its own row scope (§1.5). Per-table files of `prior_coverage.py` (`PYTHONHASHSEED=0`), each folder with a `PROVENANCE.json` (argv, row scopes, cap, seeds, pipeline point, package versions):
 
-### 1.1 Prior against the development suite (stage-2 sizes)
+- `training/scripts/rank1_training/results/stage2/`: 200 tables per prior and task at stage-2 sizes, and the development suite. Run on a laptop before the user's rule of 2026-12-01 against large local work.
 
-| | Near-deterministic: classification / regression | Regression target \|z\| > 4.2 / > 5 / > 8 | Distinct-value share of the target (median) | Binary tables with a rarest class below 10% |
+The census is `results/openml_binary_census.*`, and the gradient balance `results/task_gradient_balance.json`.
+
+### 1.1 Prior against the development suite
+
+| | Near-deterministic by the diagnostic proxy (§1.5): classification / regression | Regression target \|z\| > 4.2 / > 5 / > 8 | Distinct-value share of the target (median) | Binary tables with a rarest class below 10% |
 |---|---|---|---|---|
 | `graph_scm_hicard_missing` (v1.2's stage-2 prior) | 13.0% / 19.5% | 9.0% / 5.0% / 0.5% | 0.96 | 9.8% |
 | `…_nontrivial` (H1) | 0.0% / 0.5% | 16.0% / 8.5% / 3.5% | 0.98 | 9.2% |
 | `…_tails` (H2) | 13.0% / 21.0% | 19.0% / 12.0% / 6.0% | 0.91 | 9.8% (same tables) |
 | Development suite, fold 0's train rows (23 / 25 tasks) | 0 of 23 / 0 of 25 | 40% / 32% / 20% | 0.47 | 3 of 13 |
 
-- "Near-deterministic" uses the probe of `tabicl.prior._dataset.should_filter` with `remove_trivial_datasets`: 25 trees of depth 6, bootstrap OOB, at most 3,000 rows, OOB RMSE ≤ 0.05 × RMSE of the mean. On the development suite the lowest ratio is 0.37 for classification and 0.065 for regression (`energy_efficiency`).
-- Prior tables are also easier overall. The median probe ratio is 0.54 for classification and 0.36 for regression, against 0.77 and 0.65 on the development suite.
-- The near-deterministic classification tables are mostly binary: 22 of 122 binary tables (18%), against 4 of 78 multiclass (5%). The median binary ratio is 0.47, against 0.77 for the development suite's 13 binary tasks, whose lowest ratio is 0.37. So H1 mainly changes the binary tables. This describes the prior; it does not say what H1 does to binary accuracy.
+- The rows in this table are stage-2 sizes.
+- The proxy's scope is in §1.5. On the development suite its lowest ratio is 0.37 for classification and 0.065 for regression (`energy_efficiency`).
+- H1's 0.0% / 0.5% is the proxy applied to the tables H1's generator delivers. It does not show that the filter worked or failed: the proxy fits other rows than the filter, and after 1,000 attempts the generator accepts the next table.
+- H2's probe column is measured after the warp; the training filter sees the target before it.
+- By the proxy, prior tables are also easier overall. The median probe ratio is 0.54 for classification and 0.36 for regression, against 0.77 and 0.65 on the development suite.
+- By the proxy, the near-deterministic classification tables are mostly binary: 22 of 122 binary tables (18%), against 4 of 78 multiclass (5%). The median binary ratio is 0.47, against 0.77 for the development suite's 13 binary tasks, whose lowest ratio is 0.37. So H1 mainly changes the binary tables. This describes the prior; it does not say what H1 does to binary accuracy.
 - The target |z| uses the train rows (ddof 0), as inference standardizes the target.
 
 ### 1.2 Class balance: no gap
@@ -50,6 +57,26 @@ The ratio is close to the ratio of the loss values: cross-entropy about 0.30 and
 ### 1.4 The v1.2 border grid
 
 Read from `model.safetensors` at the Hub tag `v1.2` (HTTP range requests, about 20 KB). There are 5,001 borders from −22.59 to 22.59. The 0.9998 border is at 4.22, so the last bucket is [4.22, 22.59], and the first one is [−22.59, −4.34]. `EnsembleRegressor` values the outer buckets at the training minimum and maximum. Four of the eight members see the target in z units, and the other four after a Yeo–Johnson transform. A z member can therefore express any mass above 4.22 sds only as the training maximum.
+
+### 1.5 What the probe numbers are
+
+`prior_coverage.py`'s `probe_ratio` is a diagnostic proxy of the filter that H1 turns on, not that filter. It uses the estimator and the threshold of `tabicl` 2.2.0's `should_filter`: 25 trees of depth 6, bootstrap OOB, `random_state` 1, near-deterministic at a ratio of 0.05 or below. It differs from the training filter in three ways:
+
+| | The recorded proxy | The training filter (`generator.filtered`) |
+|---|---|---|
+| Rows of a prior table | train and eval rows | train and eval rows |
+| Rows of a real table | fold 0's outer-train rows (no real tables in training) | — |
+| Order and cap | a seed-0 permutation, cut at 3,000 | generation order, every row (up to 10,240 in stage 2) |
+| Pipeline point | after `_accept`: DropInvalid, CoverClasses' row order, H2's warp; before the realism parts and missing values | the generator's raw table, before all of these (targets before the warp) |
+
+- Permuting the rows changes the bootstrap's draws, so even without the cap the proxy's decision is not the filter's decision.
+- On the real side, categorical columns are integer codes and missing values the column median.
+- So the recorded 13.0% / 19.5% are records of this definition. They are not H1's rejection rate in training, and they are not a matched train-only comparison of prior and real tables.
+- **Two measurements would close this. Neither has been run; both are proposed as remote CPU work (§7).**
+  - **H1's actual removal rate**, `--actual-filter`. It applies the training probe, with only the trivial check, to each table the control prior's generator delivers: the raw table, every row, generation order. On the H1 prior it rejects none, by construction (tested), so it reproduces the training decision.
+  - **A train-only proxy**, `--probe-rows train`, whose prior rows match the real side's outer-train scope.
+
+  Each is about 400–600 tables at stage-2 sizes, a few minutes on 4 CPUs.
 
 ## 2. Candidates and why two
 
@@ -75,29 +102,40 @@ The coarse tail bucket (§1.4) is an inference property of the v1.2 weights, ind
 
 ## 3. H1: `graph_scm_hicard_missing_nontrivial`
 
-- **Change.** `graph_scm_hicard_missing` plus `reject_trivial_prob` 1. A table the probe solves is drawn again. The probe already runs for every table, because `filter_unpredictable` is on in the recipe, so the option adds redraws and no probe. Classification and regression change alike.
-- **Why it could help.** No real table of the development suite is near-deterministic, while 13–20% of the prior's stage-2 tables are; among classification tables they are mostly binary (§1.1). Those tables use stage-2 compute, and their answer can be read off one or two features. They also teach the model confident answers on tables that look clean. Removing them aims the same compute at tables shaped more like real ones.
+- **Change.** `graph_scm_hicard_missing` plus `reject_trivial_prob` 1. A table the probe solves is drawn again, for up to 1,000 attempts. After that the generator accepts the next table, so the variant does not guarantee zero near-deterministic tables. The probe already runs for every table, because `filter_unpredictable` is on in the recipe, so the option adds redraws and no probe. Classification and regression change alike.
+- **Why it could help.** By the proxy, no real table of the development suite is near-deterministic, while 13–20% of the prior's stage-2 tables are; among classification tables they are mostly binary (§1.1, §1.5). Those tables use stage-2 compute, and their answer can be read off one or two features. They also teach the model confident answers on tables that look clean. Removing them aims the same compute at tables shaped more like real ones.
 - **Why it could fail.** Kumo-Tabular keeps half of them in stages 2 and 3 and gives no ablation, so the published evidence is a design choice and not a measurement. Removing them also removes practice with sharp functions. The probe sees the SCM table before missing values, and Kumo's sees the finished table.
-- **Expected effect: unknown.** The change acts on every table, and on the live board breadth is what moves Elo (a uniform 0.73% error cut is about +107 Lite Elo). Nothing measured gives its size. TabSil's stage-2 response to more informative tables has never been measured.
+- **Expected effect: unknown.**
+  - The change acts on every table, and on the live board breadth is what moves Elo: a uniform 0.73% error cut is about +107 Lite Elo.
+  - Nothing measured gives its size, and TabSil's stage-2 response to more informative tables has never been measured.
+  - How many tables H1 replaces in training is not measured either. The proxy suggests a share of that order, and the `--actual-filter` protocol would measure it (§1.5).
 
 ## 4. H2: `graph_scm_hicard_missing_tails` with `redraw_borders`
 
-- **Change.** `graph_scm_hicard_missing` plus `tail_warp_prob` 0.2 (`transforms.WarpTargetTails`, a port of sdm's transform at commit `c17f88f`). With probability 0.2 a regression target is standardized and then warped:
+- **Change.** `graph_scm_hicard_missing` plus `tail_warp_prob` 0.2 (`transforms.WarpTargetTails`, a port of sdm's transform at commit `c17f88f`). With probability 0.2 per attempt, a regression target is standardized and then warped:
   - with equal chance, a signed power, $v^{p_+}$ for $v \ge 0$ and $-\lvert v\rvert^{p_-}$ below, with $p_\pm \sim \text{LogU}(0.05, 5)$;
   - or a signed $\operatorname{expm1}(\lvert v\rvert s)$ with $s \sim \text{LogU}(0.3, 2)$.
 
-  The result is clipped at ±100 and standardized with its train rows. Both warps keep the order of the rows.
-- **Train-row scaling.** Over all rows, an extreme eval value widens the sd, and the train targets then have an sd below 1, which never happens at inference. Kumo-Tabular standardizes every target with its train rows in its loader. Here only the warped 20% are, so the other tables stay those of the control.
+  The result is clipped at ±100 and standardized with its train rows.
+  - Both warps are non-decreasing, so the rows keep their order, with ties where the clip binds.
+  - Some power draws lighten the tails, so not every warped target is heavier-tailed. §1.1: 12% of the variant's targets pass 5 sds, against 5% without.
+  - A warped table whose train-row spread is at most a tenth of its all-row spread is drawn again, so the accepted share of warped tables need not be exactly 20%.
+- **Train-row scaling.** Over all rows, an extreme eval value widens the sd, and the train targets then have an sd below 1, which never happens at inference. Kumo-Tabular standardizes every target with its train rows in its loader. Here only the warped tables are, so the other tables stay those of the control. This removes the scale cue, since the warped train targets have sd 1. The standardization before the warp uses all rows, as sdm's does, so the warped train values still depend a little on the eval rows.
 - **Borders.** A stage-2 run from stage-1 weights keeps the stage-1 borders by default. With `redraw_borders` it draws them from its own prior, so the grid gets buckets past 4.2 sds (tested on CPU). The borders do not enter the loss, so training is the same either way.
 - **What does not change.** Classification tables: the same tables, draw for draw (tested).
-- **Expected effect: unknown, and small in Elo if it is confined to its subset.** The pre-registered subset is the development regression tasks whose fold-0 train targets exceed 4.2 sds: 10 of 25 (task ids 359939, 359940, 233215, 359933, 359932, 359951, 359944, 361622, 359930, 361256). The predicted sign is a lower RMSE there and no change elsewhere. A narrow change was worth few Elo before: #14's four named datasets gave 4.5 of its 37.6 live Elo.
+- **Expected effect: unknown, and small in Elo if it is confined to its subset.** The pre-registered subset is the development regression tasks whose fold-0 train targets exceed 4.2 sds: 10 of 25 (task ids 359939, 359940, 233215, 359933, 359932, 359951, 359944, 361622, 359930, 361256). The predicted sign is a lower RMSE there and no change elsewhere. A narrow change was worth few Elo before: #14's four named datasets gave 4.5 of its 37.6 live Elo. The cross term (the v1.2 weights with H2's borders) can rule out a gain that is the grid's alone. It does not separate the warp, the train-row scaling, the larger regression gradient and their interaction with the grid.
 - **A side effect to read.** Heavier targets give larger pinball losses, so the regression gradient grows and §1.3's ratio rises. Part of a regression gain could then come from that and not from the tails. The run logs the ratio, and the read compares it with item 2.1's 0.22.
 
 ## 5. The experiment package (not approved; 0 H100-h spent)
 
 ### Control and arms
 
-- **Control: item 2.1, the v1.2 weights.** Stage 2 on `graph_scm_hicard_missing`, 10K steps, seed 0, from the 250K stage 1 (Hub branch `v1.2-stage1-250k`), one 8xH100 node, micro batch 1, weight average 10 every 100. The MLflow runs are `1802820c…` (steps 0–5,000) and `c58eaed2…` (final weights `runs:/c58eaed2…/model/final.pt`). Evaluations exist: development suite `da9665b3…`, full TabArena of the tag `v1.2` `fd8a85ff…` (harness 1827). Its seed-1 replication on 32 GPUs had no development-suite evaluation in the records read on 2026-12-01; once it has one, the control is the mean of both seeds (`paired_report.py --a runs:/x+runs:/y`).
+- **Control: item 2.1, the v1.2 weights, seed 0 alone, fixed here before any arm runs.**
+  - The recipe: stage 2 on `graph_scm_hicard_missing`, 10K steps, one 8xH100 node, micro batch 1, weight average 10 every 100.
+  - The stage-1 weights: Hub commit `502504a4b5d612619e84e549da644c89ab10cc40`, the branch `v1.2-stage1-250k` as read on 2026-12-01. The branch name can move, so the commands use the commit.
+  - The runs: MLflow `1802820ca03f44de9dd7682d9c2762ae` (steps 0–5,000, with `checkpoints/step_0005000.pt`) and `c58eaed229cc46c3a8f1e20aae75b0b8` (the final weights, `model/final.pt`). These are the Hub tag `v1.2`, at commit `764735f3ab8c366be3f0ed445b0b6aa6ff63f397`.
+  - The evaluations: `da9665b3…` (development suite) and `fd8a85ff…` (full TabArena, harness 1827).
+  - 2.1's seed-1 replication on 32 GPUs is not part of the control. Changing the control after an arm's result is seen would let the result choose it.
 - **Arms: the control's recipe with one change each, seed 0.**
   - H1: `TABSIL_PRIOR_TYPE=graph_scm_hicard_missing_nontrivial`.
   - H2: `TABSIL_PRIOR_TYPE=graph_scm_hicard_missing_tails` and `TABSIL_REDRAW_BORDERS=1`.
@@ -160,12 +198,15 @@ databricks air run -f training/scripts/eval.yaml --override mlflow_experiment_di
 ### Smoke checks, before continuing (read on steps 100–200)
 
 - **Speed.** Seconds per step against item 2.1's 9.3 s at the same steps (same seed and schedule; the tables differ by design). If an arm is more than 30% slower, its cost goes back to the user (rule 9). H1's redraws add CPU work per table; the smoke also shows whether any GPU waits for its tables (`rank_*` metrics).
-- **Health.** Finite losses, no collapse rewind, no skipped step.
-- **H2 only.** The number of borders beyond ±4.2 sds; v1.2 has one per side, and the H2 prior should give more. Also the column/row-stage gradient ratio, against 2.1's 0.22.
+- **Health.** Finite losses, no collapse rewind, no skipped step (`skipped_steps` and `rewinds` in the checkpoint).
+- **H2 only.**
+  - The time of the border draw before step 0: 20,000 prior tables on rank 0's CPUs while the GPUs wait (the log line `regression borders: 20000 datasets, …s`). It is not timed yet.
+  - The number of borders beyond ±4.2 sds; v1.2 has one per side, and the H2 prior should give more.
+  - The column/row-stage gradient ratio, against 2.1's 0.22.
 
 ### Decision rules (fixed before any run)
 
-- **Futility at step 5,000.** Pair the arm's step-5,000 checkpoint with item 2.1's at the same step and schedule point, on the development suite. Stop the arm if:
+- **Futility at step 5,000.** Pair the arm's step-5,000 checkpoint with item 2.1's at the same step and schedule point, on the development suite. Both runs must have 0 skipped steps and 0 rewinds by then; otherwise the read is reported as not comparable. Stop the arm if:
   - its pooled G is at or above 1.009 (worse than the control by more than ν_dev, the 0.9% between two stage-2 seeds on this suite, phase 1A);
   - for H2, also if its pre-registered subset's G is at or above 1.000.
 
@@ -174,7 +215,7 @@ databricks air run -f training/scripts/eval.yaml --override mlflow_experiment_di
   - Pooled G ≤ 0.982, which is exp(−2ν_dev), the branch rule the v2 plan used for this suite, with the 95% CI below 1.
   - Neither task worse than the control by more than 0.5%.
   - For H2, the subset G below 1, and the cross term (the v1.2 weights with H2's borders) not reaching the arm's subset G. That shows the gain is the training's and not the grid's.
-- **If neither passes: "not resolved", and no further run starts from it.** This suite resolves about 1.8% with one seed per side, and an effect below that will most likely end here (retrospective rule 5). The control's second seed narrows this when it is evaluated.
+- **If neither passes: "not resolved", and no further run starts from it.** The 1.8% gate is a decision rule set from the historical seed difference on this suite, not a measured detection limit or a power guarantee. An effect smaller than that will most likely end here (retrospective rule 5).
 - **The final evaluation reports and does not select.** Full TabArena (816 splits, harness Elo against 1827 and the 816-split paired G against the v1.2 run) is read once per finished arm. A disagreement with the development suite goes to the user, with no change of mixture, stop point or checkpoint made on TabArena.
 
 ### Budget
@@ -183,8 +224,8 @@ $$\text{H100-h} = \frac{g \times (u + S \times t)}{3600}$$
 
 - g = 8 GPUs, S = 10,000 steps.
 - t ≈ 9.0 s per step all-in, measured for item 2.1: its two 5,000-step chunks took 45,228 s and 44,995 s on the node.
-- u covers compiles, the borders and the chunk restarts, already inside 2.1's chunk times.
-- Each arm is about 200 H100-h at the control's speed, times the smoke's measured slowdown.
+- u covers compiles, uploads and the chunk restarts, already inside 2.1's chunk times. H2 adds its border draw, which is not timed.
+- Each arm is about 200 H100-h at the control's speed. This is a control-based estimate: H1's redraws and H2's border draw can change it, and the smoke measures both.
 
 | Item | H100-h |
 |---|---|
@@ -206,7 +247,7 @@ $$\text{H100-h} = \frac{g \times (u + S \times t)}{3600}$$
 - `priors/graph_scm/variants.py`: the two variants. `priors/__init__.py`: their names.
 - `training/config.py`, `training/loop.py`, `scripts/train.py`: `redraw_borders` (`--redraw-borders`, `TABSIL_REDRAW_BORDERS=1`). A resumed run keeps its own borders.
 - `scripts/rank1_training/`:
-  - `prior_coverage.py`: §1.1, and `--openml-census` for §1.2;
+  - `prior_coverage.py`: §1.1, with `--openml-census` for §1.2, and the two proposed measurements of §1.5 (`--actual-filter`, `--probe-rows train`, `--probe-cap`). Its defaults reproduce the recorded runs' selection, and every run writes a `provenance.json`;
   - `task_gradient_balance.py`: §1.3;
   - `swap_borders.py`: §2.4 and H2's cross terms;
   - `results/`: their small outputs.
@@ -219,13 +260,16 @@ $$\text{H100-h} = \frac{g \times (u + S \times t)}{3600}$$
   - `redraw_borders` with init and resume.
   - A tiny CPU training run on the tails prior with finite losses and weights.
   - The train-script flag, and `swap_borders`.
+- **Tests: `tests/test_rank1_doc_commands.py`.** The three documented jobs of each arm run through `train.py`'s `main`, with MLflow, the Hub download and training replaced. It checks the environment each line gives, the 10,000-step schedule, the stops at 200 and 5,000, and that each job resumes the one before it. It also checks that a resume that also takes the stage-1 weights is refused.
+- **Tests: `tests/test_rank1_coverage_script.py`.** The probe's row selection, the actual-filter protocol on tiny tables (it rejects nothing the H1 generator delivered, so it repeats the training decision) and the provenance.
 - **Shared files with other units.** `training/config.py`, `training/loop.py` and `scripts/train.py` get one option each, a few lines; nothing else outside `priors/` and `scripts/rank1_training/` changes.
 
 ## 7. Reproduction (CPU)
 
 ```bash
 uv sync --all-packages --frozen
-PYTHONHASHSEED=0 uv run --frozen --package tabsil-train pytest training/tests/test_rank1_priors.py
+PYTHONHASHSEED=0 uv run --frozen --package tabsil-train pytest training/tests/test_rank1_priors.py \
+  training/tests/test_rank1_doc_commands.py training/tests/test_rank1_coverage_script.py
 PYTHONHASHSEED=0 uv run --frozen --package tabsil-train python training/scripts/rank1_training/prior_coverage.py \
   --stage 2 --tables 200 --priors graph_scm_hicard_missing graph_scm_hicard_missing_tails \
   graph_scm_hicard_missing_nontrivial --out training/scripts/rank1_training/results/stage2
@@ -235,11 +279,21 @@ DATABRICKS_CONFIG_PROFILE=<profile> MLFLOW_TRACKING_URI=databricks uv run --froz
   python training/scripts/rank1_training/task_gradient_balance.py --run "<label>=<run id>[+<run id>]" ...
 ```
 
-The coverage run is about 1,250 tables of CPU work, which takes a few minutes on 8 processes. Under the user's rule of 2026-12-01 against large local work, repeat it on a remote CPU, not on a laptop.
+The coverage run is about 1,250 tables of CPU work, which takes a few minutes on 8 processes. Under the user's rule of 2026-12-01 against large local work, it is repeated on a remote CPU, not on a laptop. The two proposed measurements of §1.5, not run, are remote CPU jobs too:
+
+```bash
+# H1's actual removal rate: the training probe's trivial-table decision on the control prior's raw tables
+python training/scripts/rank1_training/prior_coverage.py --actual-filter --stage 2 --tables 300 \
+  --processes 4 --priors graph_scm_hicard_missing --out <dir>
+# a train-only proxy (prior probe rows = train rows, the real side's outer-train scope)
+python training/scripts/rank1_training/prior_coverage.py --stage 2 --tables 200 --processes 4 \
+  --priors graph_scm_hicard_missing --probe-rows train --no-real --out <dir>
+```
 
 ## 8. Limits
 
 - **Stage-1 sizes not aggregated.** §1.1 is at stage-2 sizes only; the stage-1 aggregation was dropped under the same rule.
+- **The probe numbers are a diagnostic proxy** (§1.5).
 - **The development suite is small.** It has 23 classification and 25 regression tasks, up to 10,000 rows. Its seed noise between two stage-2 runs is 0.9%, three times TabArena's, and nothing in it is longer than 10,000 rows. A selection set built from TabArena's inner train splits, or from BeyondArena without TabArena's data, would resolve finer; that is unit A's area.
 - **No property of TabArena's datasets was computed**, so how many board regression datasets have heavy tails is unknown here. Nothing in this document chose by a TabArena test score.
 - **The 200-table prior samples have a sampling error of about 2–3 points per share.** An earlier draw of the same prior gave 18% near-deterministic classification tables, against 13% here.
