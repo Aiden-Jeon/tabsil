@@ -1,11 +1,11 @@
-# Two-job inference feasibility: preparation and execution
+# Fixed-weight inference: feasibility and inner48 execution
 
 The initial preparation at cdc798f had GPU authorization **0 H100-h** and submitted neither job.
 Root subsequently received bounded smoke/timing authorization and completed the execution below.
 The preparation record is historical; the later reusable-source correction was not GPU-executed.
 Scientific baseline is f9b2a4c. The two-job execution below includes no inner48, outer confirmation,
 Lite, full816, training, architecture combination, recipe selection or performance claim.
-The separately authorized inner48 preparation is recorded at the end.
+The separately authorized completed inner48 selection is recorded at the end: keep control.
 
 The jobs are separate, sequential decisions:
 
@@ -81,9 +81,10 @@ Outer query values/labels were not used in fit, predict or score.
 
 These are single fixed-order observations including CUDA synchronization, not repeated randomized
 performance evidence. pc4 control may include warmup. Classification trim8's0 is result reuse,
-**not zero-cost deployed inference**. No arm was selected; no accuracy/Elo gain, dev48/full runtime
-extrapolation or peak-memory conclusion follows. Inner48, outer confirmation and Lite/full final
-evaluation remain unexecuted. Native elapsed seconds are not billed H100 usage. The original
+**not zero-cost deployed inference**. This two-job checkpoint selected no arm and established no
+accuracy/Elo gain, dev48/full runtime extrapolation or peak-memory conclusion. Inner48 subsequently
+completed below; outer confirmation and Lite/full final remain unexecuted. Native elapsed seconds
+are not billed H100 usage. The original
 10/30min windows'0.666667H100-h arithmetic excludes startup/shutdown and does not account for the
 failed attempts. Billing was not measured; the user waived further lifecycle/billing research.
 This addendum authorizes no further execution.
@@ -225,26 +226,65 @@ retroactively changed their package/receipts. Future automation rejects the orig
 smoke completion normally. No new package export, upload, run, fit or GPU use was part of that
 author correction or this documentation update.
 
-## Authorized inner48 followup preparation: 2026-12-01
+## Dev48 inner execution: 2026-12-02 KST
 
-The user subsequently said **"진행해"** for the predeclared inner48 selection and freeze.
-Root alone submits/operates the GPU job; no inner GPU execution is reported here.
-The separately sealed local package is `/private/tmp/rank1-dev48/package/`, operator ID
-`rank1-dev48-cdc798f60ea9-20261201T143742Z`. It preserves all85 cdc798f scientific files and
-the original preparation/plan/smoke identity; its wrapper calls unchanged `run.run_inner`
-for all48 tasks (23 classification/25 regression,121 fits/144 rows), then unchanged
-`protocol.freeze` only on complete valid results. Seeds, eight members, gates and tie rule stay fixed.
+After the user's **"진행해"**, root completed the fixed inner48 selection and unchanged freeze.
+**48 tasks,121 actual estimator fits,144 finite rows; lock control (`keep_control`).** Neither
+candidate passed. This is valid scientific completion; no candidate is adopted. All evaluation
+used fixed80/20 partitions inside outer fold0 training rows; outer query values/labels were not
+scored. There was no task exclusion, new row cap, seed/gate change or candidate-based early stop.
+Full-precision gate values and artifact hashes are in the compact [inner execution receipt](results/rank1-dev48-inner-20261201/execution-summary.json).
 
-C's sole input-preflight [run679645800305217](https://e2-demo-field-eng.cloud.databricks.com/?o=1444828305810485#job/864545728353642/run/679645800305217)
-passed at attempt0. Its215 existing raw files were byte-matched to successful CPU cache manifest
-`8769df7a75ec348efbe5853b7ec2bfdb752c0b4b92e89649ba4b965cd9648b3e`.
-Current metadata/parquet matched; all current split URLs failed, so cached split provenance
-remains conditional for development selection. No historical pickle is included/read.
+| arm | group | G | Bootstrap q0.975 | Worst leave-one-out G |
+|---|---|---:|---:|---:|
+| mirror8 | all48 |1.001041917|1.009629142|1.002087180|
+| mirror8 | classification23 |1.001997461|1.020023550|1.004277532|
+| mirror8 | regression25 |1.000163622|1.003871291|1.000617357|
+| trim8 | all48 |1.000022335|1.001107126|1.000476158|
+| trim8 | classification23 |1.000000000|1.000000000|1.000000000|
+| trim8 | regression25 |1.000042884|1.001982553|1.000932689|
 
-Package manifest SHA256: `32eb99fe9dc20d104cc807b3904d4d6af60a70ae1e052b15f346566bbf719dda`;
-runtime operator manifest: `10d54a5af21d728e8fe5007cac1155ace72308aac418d1813ac8a6e143670df2`;
-AIR YAML: `32780f9c684382b549ea6c8c4b4fc3e1ff451ed96d68229907558a65e065efa4`.
-One AI-v6 H100,60min native window,retry0; the window is neither a measured runtime nor a billed cap.
-Small new stdlib/mock/static checks cover the wrapper; no model was loaded or fit by the author.
-The exact command/artifact contract and checks are in `/private/tmp/rank1-dev48/package-report.md`.
-No outer confirmation/final/Lite/full/training/architecture phase or automatic continuation is included.
+G is the paired candidate/control error-ratio geometric mean; smaller than1 favors the candidate.
+Both overall G and bootstrap bounds exceed1, so both fail the prespecified gates. The original
+2000 remote dataset-bootstrap draws/seed20261201 and1e-6 floor were unchanged; no task was floored.
+Classification trim8 exactly reuses control (23 zero-new-fit rows), not zero-cost deployed inference.
+No bootstrap or scientific arithmetic was rerun for documentation. Canonical lock SHA256:
+`37d262c70940a7dfa497076e71a5066856b1d66689ff005ba94316bd55297363`.
+
+| Inner submission | Native parent / task | Result / fits | Parent wall s | Task execution s | Payload wall s |
+|---|---|---|---:|---:|---:|
+| original | [91172206543733](https://e2-demo-field-eng.cloud.databricks.com/jobs/runs/91172206543733) / 631468386624035 | FAILED,attempt0 /0|132.539|131|27.935182|
+| corrected | [734710486836005](https://e2-demo-field-eng.cloud.databricks.com/?o=1444828305810485#job/100384139858489/run/734710486836005) / 250445008952727 | SUCCESS,attempt0 /121|924.083|923|840.538556|
+
+The original operator failed before its first input guard/fit: pinned OpenML wrote a disposable
+split pickle during task acquisition, then encountered it again during fold lookup. The separately
+reviewed correction matches C's successful full48 CPU raw-only mechanism: hide derivative existence,
+deny pickle reads and restore all9 temporary patches before cloud/model I/O. Five tiny regression
+cases covered that twice-read path and restoration. No scientific/data/policy change was made.
+Both packages and the failure remain immutable; root made the deliberate corrected submission,
+with one H100/AI-v6/60min/retry0 each. These clocks are not billed usage or repeated speed evidence.
+
+Actual science stays cdc798f, all85 original files/preparation/plan and the same smoke tensors/config.
+Original inner operator package manifest: `32eb99fe9dc20d104cc807b3904d4d6af60a70ae1e052b15f346566bbf719dda`.
+Executed corrected operator: `rank1-dev48-cdc798f60ea9-20261201T145815Z-raw1`;
+package/runtime/YAML SHA256 respectively:
+`9c10496a27dcca96d3f098ffdf042027c2b0b82584efe79eb77e9fe71f3bd0d8`,
+`9c3534b03766a69cc63b08ece6e8dbdb821862ca44b74f7953fd9f8f560246b1`,
+`9f336f759210c3e8c553178ebf5cf18c66c727a5de42567512885c685973212f`.
+The reusable c4531644 source fix was not the executed scientific source.
+
+C's CPU preflight679645800305217/task457385534610806 passed at attempt0. Its215 raw files,
+67,306,834 bytes, bind cache manifest `8769df7a75ec348efbe5853b7ec2bfdb752c0b4b92e89649ba4b965cd9648b3e`.
+All48 actual training-data/ordered outer+inner index/column/dtype identities matched that witness.
+Current task/data identity and96 parquet raw/semantic comparisons passed, but all48 live split
+URLs failed. Historical split ARFF provenance remains conditional for development, not current
+official split equivalence. No historical pickle was consumed. Eight members, split seed20261201,
+member0 and actual main-process imported-version pins matched; arbitrary child paths are not proven.
+
+Root verified native SUCCESS/attempt0 and all final receipts; B's accepted final review found no
+remaining material discrepancy and closed the native/task/MLflow ID-binding P2. Actual MLflow:
+[a15e6b1e13e34431af1e7f46633dcfeb](https://e2-demo-field-eng.cloud.databricks.com/ml/experiments/634945255951077/runs/a15e6b1e13e34431af1e7f46633dcfeb),
+artifacts `runs:/a15e6b1e13e34431af1e7f46633dcfeb/rank1-inference-feasibility/rank1-inf-cdc798f60ea9-20261201T103958Z/inner/`.
+No outer confirmation/final/Lite/full/training/architecture phase followed. This inner-only result
+does not establish generalization, official rank or Elo improvement. The author performed only
+small saved JSON/hash/doc checks for this update; commands, source, weights and policy are unchanged.

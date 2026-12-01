@@ -1,0 +1,283 @@
+{
+  "record_kind": "compact documentation receipt from accepted saved execution evidence",
+  "document_date_kst": "2026-12-02",
+  "verification": {
+    "root_result_verification_sha256": "15a9279d306954a078d6dca897930d1f2da57d4b4ef3ff7e1472ab37deaa4743",
+    "root_failure_verification_sha256": "2f2c43955a927dfb7b930dba153a849b4fed26fe467c5f02d97e2b5726c8e626",
+    "independent_final_review_sha256": "2f91df45f43a10f75e6064a0b425395a0ac308428069dc9910171c12d40b020d",
+    "independent_review": "B accepted by root; no unresolved material discrepancy; native/MLflow ID-binding P2 closed",
+    "scope": "root verified final native IDs, identities, completeness and remote freeze; author only JSON/hash/doc consistency, no verifier/bootstrap rerun"
+  },
+  "source": {
+    "source_commit": "cdc798f60ea9c4a19c7f9deb339e5a822001b6cc",
+    "source_sha256": "e3396c040712c755039daed995859fbb791cb2df5b983b05be0ab77602068867",
+    "plan_sha256": "8d78423b5b3d61358ab99ea317a271949755f16da2766e0267baae26fed0068c",
+    "original_package_id": "rank1-inf-cdc798f60ea9-20261201T103958Z",
+    "operator_id": "rank1-dev48-cdc798f60ea9-20261201T145815Z-raw1",
+    "operator_manifest_sha256": "9c3534b03766a69cc63b08ece6e8dbdb821862ca44b74f7953fd9f8f560246b1"
+  },
+  "corrected_package_manifest_sha256": "9c10496a27dcca96d3f098ffdf042027c2b0b82584efe79eb77e9fe71f3bd0d8",
+  "corrected_yaml_sha256": "9f336f759210c3e8c553178ebf5cf18c66c727a5de42567512885c685973212f",
+  "original_scientific_file_count": 85,
+  "model": {
+    "model": "hf://aiden-jeon/tabsil@764735f3ab8c366be3f0ed445b0b6aa6ff63f397",
+    "model_type": "column_row_transformer",
+    "model_config_sha256": "1e8eb438f3601a0b462669faa94fe777d41ba663826e821a42c3def41ce7e413",
+    "inference": {
+      "classification": {
+        "categories": "counts",
+        "feature_subsampling": "balanced",
+        "max_features_per_member": 768,
+        "member_kinds": [
+          "standard",
+          "power",
+          "robust",
+          "quantile"
+        ],
+        "n_estimators": 8,
+        "softmax_temperature": 1.0
+      },
+      "regression": {
+        "categories": "counts",
+        "feature_subsampling": "balanced",
+        "max_features_per_member": 768,
+        "member_kinds": [
+          "standard",
+          "power",
+          "robust",
+          "quantile"
+        ],
+        "n_estimators": 8,
+        "softmax_temperature": 1.0
+      }
+    },
+    "weights_digest": "dcf7d8035e54a5301dba87e5daaccb2ea8a74b13",
+    "weight_hash_scope": "weights_digest is SHA1 over all tensor names/dtypes/shapes/bytes + borders; not Hub-file SHA",
+    "split_seed": 20261201,
+    "member_seed": 0
+  },
+  "input": {
+    "cache_manifest_sha256": "8769df7a75ec348efbe5853b7ec2bfdb752c0b4b92e89649ba4b965cd9648b3e",
+    "raw_files": 215,
+    "raw_bytes": 67306834,
+    "cpu_native_run_id": 679645800305217,
+    "cpu_task_run_id": 457385534610806,
+    "all48_actual_training_and_ordered_outer_inner_hashes_matched_cpu": true,
+    "provenance": "historical cached split ARFF; current task/data identity and96 parquet raw/semantic comparisons verified; all48 live split URLs failed; conditional development only",
+    "raw_only_correction": "hide fresh derivative existence and deny pickle reads within loader context; all9 patches restored before cloud/model I/O; no historical pickle included or consumed"
+  },
+  "attempts": [
+    {
+      "operator": "original",
+      "native_run_id": 91172206543733,
+      "task_run_id": 631468386624035,
+      "mlflow_run_id": "e164a8ab75db43b08b6cf6f7d157e30d",
+      "native_run_url": "https://e2-demo-field-eng.cloud.databricks.com/jobs/runs/91172206543733",
+      "result_state": "FAILED",
+      "attempt": 0,
+      "fit_count": 0,
+      "failure": "fresh disposable split pickle encountered on second acquisition read; before first input guard/estimator fit",
+      "model_matches_smoke": true,
+      "parent_wall_seconds": 132.539,
+      "task_execution_seconds": 131.0,
+      "payload_wall_seconds": 27.93518203700023,
+      "package_manifest_sha256": "32eb99fe9dc20d104cc807b3904d4d6af60a70ae1e052b15f346566bbf719dda"
+    },
+    {
+      "operator": "corrected raw-only",
+      "native_run_id": 734710486836005,
+      "task_run_id": 250445008952727,
+      "mlflow_run_id": "a15e6b1e13e34431af1e7f46633dcfeb",
+      "native_run_url": "https://e2-demo-field-eng.cloud.databricks.com/?o=1444828305810485#job/100384139858489/run/734710486836005",
+      "mlflow_run_url": "https://e2-demo-field-eng.cloud.databricks.com/ml/experiments/634945255951077/runs/a15e6b1e13e34431af1e7f46633dcfeb",
+      "artifact_uri": "runs:/a15e6b1e13e34431af1e7f46633dcfeb/rank1-inference-feasibility/rank1-inf-cdc798f60ea9-20261201T103958Z/inner",
+      "result_state": "SUCCESS",
+      "mlflow_status": "FINISHED",
+      "attempt": 0,
+      "parent_wall_seconds": 924.083,
+      "task_execution_seconds": 923.0,
+      "payload_wall_seconds": 840.538556087,
+      "started_utc": "2026-12-01T15:04:39.479722+00:00",
+      "finished_utc": "2026-12-01T15:18:40.018257+00:00",
+      "native_log_clocks": {
+        "user_code": "14m04s",
+        "environment_setup_seconds": 9.4,
+        "scope": "native log intervals, distinct from payload/native parent clocks"
+      },
+      "payload_complete": true,
+      "tasks": 48,
+      "actual_fits": 121,
+      "finite_result_rows": 144,
+      "classification_tasks": 23,
+      "regression_tasks": 25,
+      "classification_control_reuse_rows": 23,
+      "failed_or_imputed_score_rows": 0
+    }
+  ],
+  "selection": {
+    "phase": "inner selection and freeze only",
+    "locked_arm": "control",
+    "action": "keep_control",
+    "candidate_adopted": false,
+    "control_lock_is_valid_scientific_completion": true,
+    "tasks": [
+      2073,
+      146818,
+      146820,
+      167210,
+      168350,
+      168784,
+      168911,
+      190137,
+      190146,
+      190392,
+      190410,
+      190411,
+      233215,
+      359930,
+      359931,
+      359932,
+      359933,
+      359934,
+      359939,
+      359940,
+      359942,
+      359944,
+      359945,
+      359948,
+      359950,
+      359951,
+      359954,
+      359958,
+      359959,
+      359960,
+      359961,
+      359962,
+      359963,
+      359965,
+      359969,
+      359970,
+      359972,
+      359975,
+      360945,
+      361236,
+      361243,
+      361251,
+      361256,
+      361258,
+      361259,
+      361617,
+      361619,
+      361622
+    ],
+    "policy": {
+      "version": "inner-lock-outer-confirm-v1",
+      "split_seed": 20261201,
+      "member_seed": 0,
+      "outer_fold": 0,
+      "bootstrap_seed": 20261201,
+      "bootstrap_rounds": 2000,
+      "error_floor": 1e-06,
+      "ci_upper_strictly_below": 1.0,
+      "G_strictly_below": 1.0,
+      "leave_one_out_G_strictly_below": 1.0,
+      "mirror8": "overall CI and every LOO below 1; classification G and regression G below 1",
+      "trim8": "overall and regression CI below 1; regression LOO below 1; classification identical",
+      "selection": "minimum inner overall G rounded to 12 decimals; ties prefer mirror8 then trim8",
+      "confirmation": "locked arm/control only; same gates; failure keeps control; no fallback arm",
+      "required_failures_and_imputation": 0
+    },
+    "inner_reports": {
+      "mirror8": {
+        "passed": false,
+        "floored_task_ids": [],
+        "all": {
+          "datasets": 48,
+          "G": 1.0010419172239304,
+          "ci_high": 1.0096291415499248,
+          "loo_max": 1.0020871795975725
+        },
+        "regression": {
+          "datasets": 25,
+          "G": 1.0001636219666767,
+          "ci_high": 1.0038712905566536,
+          "loo_max": 1.0006173571720551
+        },
+        "classification": {
+          "datasets": 23,
+          "G": 1.0019974607976816,
+          "ci_high": 1.0200235504309614,
+          "loo_max": 1.004277531508203
+        }
+      },
+      "trim8": {
+        "passed": false,
+        "floored_task_ids": [],
+        "all": {
+          "datasets": 48,
+          "G": 1.000022335297235,
+          "ci_high": 1.0011071259666817,
+          "loo_max": 1.0004761578817725
+        },
+        "regression": {
+          "datasets": 25,
+          "G": 1.0000428842112892,
+          "ci_high": 1.0019825525996824,
+          "loo_max": 1.0009326886031416
+        },
+        "classification": {
+          "datasets": 23,
+          "G": 1.0,
+          "ci_high": 1.0,
+          "loo_max": 1.0
+        }
+      }
+    },
+    "classification_trim8_exactly_control": true,
+    "lock_canonical_sha256": "37d262c70940a7dfa497076e71a5066856b1d66689ff005ba94316bd55297363",
+    "lock_file_sha256": "2ef49381a27d1fe2fc1677b176362aaaffcf56cabff1051e428e997ed0d0e6fa"
+  },
+  "runtime_main": {
+    "scope": "payload main process; phase Python code runs here; no per-worker import capture",
+    "python": "3.12.3",
+    "cuda_version": "13.0",
+    "gpu_name": "NVIDIA H100 80GB HBM3",
+    "visible_gpu_count": 1,
+    "imported_versions": {
+      "huggingface_hub": "2.2.0",
+      "mlflow": "2.22.0",
+      "numpy": "2.4.6",
+      "openml": "0.15.1",
+      "pandas": "3.0.6",
+      "safetensors": "0.8.0",
+      "scipy": "1.17.1",
+      "sklearn": "1.9.1",
+      "torch": "2.11.0+cu130"
+    },
+    "imported_paths_preserved_in": "runtime-main.json; full absolute inventories not copied here",
+    "command_sha256": "514791918d46dc40a1852a95d4a96745293c19185569ab44ebdaecaf51fd6f6d",
+    "requested_environment_sha256": "67b05e0ed164b32169129405755cdf14de96c583a1c3602ae997a6b639a83f68"
+  },
+  "artifact_sha256": {
+    "complete.json": "4fd3c4bc0d5f439dbd1e4f5412599648bdef4b9deea73ad10bd904d09442922f",
+    "inner-scores.csv": "a5e1b6baece1b9cbc9fc279cd83c557c0398cce82c61581a93f564e472791d2f",
+    "inner-receipt.json": "eca4d87b22c606e9fe9afab5f9416186c5dfed531ccee04c7596f77401b106d3",
+    "lock.json": "2ef49381a27d1fe2fc1677b176362aaaffcf56cabff1051e428e997ed0d0e6fa",
+    "model.json": "b2ad26c6854bf73367b7795050b684b6eaa849d5bc82f402a2e6cff1373b0d04",
+    "runtime-main.json": "1a72e24abf6197519fedbf5f3f740341f8c2bc6290b33a76568b94d3463496cc",
+    "data-checks.json": "17be668d503c671d133e024e35671ca0f8a2b37e05952c1edad0be9536d9a493",
+    "cache-manifest.json": "8769df7a75ec348efbe5853b7ec2bfdb752c0b4b92e89649ba4b965cd9648b3e",
+    "operator-manifest.json": "9c3534b03766a69cc63b08ece6e8dbdb821862ca44b74f7953fd9f8f560246b1",
+    "operator-plan.json": "6411af62a058f55fd28ba7be29274ffee4166dac3a7721f45001709648209515",
+    "operator-guard.json": "569d3d244a9472f50e6521a1706a00a4bbf00d1b8d3c39808d1b1114d806dbf3",
+    "artifacts.json": "a42e8b3acd4691f705b6f65b2237e672d3d951b9909792dfa99485a08fa61d89"
+  },
+  "limits": [
+    "inner80/20 lies within outer fold0 training rows; no outer query values/labels scored",
+    "no outer confirmation, final Lite/full, official adapter run, training or architecture combination",
+    "no generalization, official rank or additional Elo gain demonstrated; control kept",
+    "bootstrap/gates were computed once by frozen remote protocol; not rerun for this documentation",
+    "fixed arm order and artifact/runtime overhead; no repeated latency comparison or billed usage measured",
+    "one H100/60min/retry0 per submission is selected task-window control, not a billing ceiling"
+  ]
+}
