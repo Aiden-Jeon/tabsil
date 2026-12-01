@@ -19,7 +19,7 @@
  "env": {
   "PYTHONHASHSEED": "0"
  },
- "source": "the coverage code of commit 9faf7a9 (blob b865952485b55efdf2409d4f7a9e48ce824ee57a); its later --openml-census, --probe-rows, --probe-cap and --actual-filter options keep this run's selection at their defaults",
+ "source": "the coverage code of commit 9faf7a9 (blob b865952485b55efdf2409d4f7a9e48ce824ee57a); its later --openml-census, --probe-rows, --probe-cap and --actual-filter (the former name of --delivered-trivial-predicate) options keep this run's selection at their defaults",
  "seeds": "prior chunk seeds 2000 + 1000 * i (+500 for regression), i = 0..7, 25 tables each; probe permutation seed 0",
  "stats_rows": "train rows only: the prior table's first n_train rows; the development suite's fold 0 outer-train rows",
  "estimator": "ExtraTreesRegressor(n_estimators=25, max_depth=6, bootstrap=True, oob_score=True, random_state=1); ratio = OOB RMSE / RMSE of the mean; near-deterministic at <= 0.05 (the estimator and threshold of tabicl 2.2.0 should_filter)",

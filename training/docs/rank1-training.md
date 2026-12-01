@@ -79,7 +79,7 @@ Read from `model.safetensors` at the Hub tag `v1.2` (HTTP range requests, about 
   - **The post-hoc trivial-predicate share on generator deliveries** (`--delivered-trivial-predicate`). It takes the tables the chosen prior's generator delivers, after that prior's own bounded filters, and leaves out invalid deliveries (TabICL's NaN tables). On each of the others it evaluates the training probe's trivial check alone, on the delivered table: every row, generation order. It reports the counts: deliveries, invalid deliveries, evaluable deliveries, and true. With no evaluable delivery the share is null. `requested_classes` is the class count asked of the generator, not the classes present.
     - It does not observe the generator's internal attempts, rejections or its unprobed fallback after 1,000 tries, the pipeline's later acceptance and redraws, or the final training tables.
     - On the control prior it counts trivial deliveries, not the attempts H1 would spend on redraws.
-    - On H1's prior it is usually 0 but can be positive, through the fallback. Mocked tests show both.
+    - On H1's prior, a delivery kept without the fallback should evaluate false under the same predicate, and a fallback delivery can be true. Mocked tests show both; how often the fallback occurs is not measured.
     - An operational removal rate needs a counter protocol across those stages, which is not implemented.
     - Its scope is under A's review, so it is not run before that.
   - **A train-only proxy** (`--probe-rows train`), whose prior rows match the real side's outer-train scope.
@@ -89,7 +89,7 @@ Read from `model.safetensors` at the Hub tag `v1.2` (HTTP range requests, about 
 ### 1.6 Provenance of the stage-1 run
 
 - **Source.** The run used a frozen 81-file snapshot (content sha256 `4edb8e4556399b72…`, base `7ebb59f`). File by file, it equals commit `9faf7a9`, the earliest commit of this pull request that matches all 81; commits `9faf7a9` to `1e3acfa` all match. `80839d4` later changed three of the files:
-  - `prior_coverage.py`'s code: new options, with the defaults keeping the run's selection; sha256 `750e29a6…` in the snapshot, `c9e919a5…` from `80839d4` on;
+  - `prior_coverage.py`'s code: new options, with the defaults keeping the run's selection; sha256 `750e29a6…` in the snapshot, `c9e919a5…` at `80839d4` and `4bc18b5` (later corrections changed the script again);
   - the comments and docstrings of `variants.py` and `target.py`, whose code is unchanged (their ASTs without docstrings are equal).
 - **Packages, kept apart (`results/stage1/RUNTIME_PROVENANCE.json`).**
   - **Requested:** the job's environment spec asked for numpy 2.4.6, pandas 3.0.6, scipy 1.17.1, scikit-learn 1.9.1, torch 2.11.0+cpu and tabicl 2.2.0.
