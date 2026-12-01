@@ -611,6 +611,17 @@ Still open:
 5. **Outside the tiers, on request only:** the YCTX branch (225 H100-h, unknown); the masked-cell branch (code, a smoke run, 225 H100-h, unknown); option D (a screen of about 2 H100-h, at most about +11 expected; then a search of 65 to 500 H100-h, +16 to +31 by analogy, a different kind of entry).
 6. **Open from before:** whether #14's weights are released or submitted (v2-experiment-plan, phase 5).
 
+## 16. Changed after the approval
+
+**2026-12-01, by the user: the reference board is the full TabArena, not Lite.** The leaderboard's default table (every split of the 51 datasets, `splits_all`) replaces TabArena-Lite in the reading points; the runs and their order stay as above.
+
+- **The bar:** 5th place on that table, Seldon at 1908 (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). It replaces Kumo-Tabular-Medium + 25 on Lite (§1.4, §8).
+- **The Elo read:** `eval.py --suite tabarena` (816 splits; PR #58). Its Elo is TabArena's comparison against the pinned pool and is placed among the published every-split values. That board cannot be refit as `gap_report.py` refits Lite, because its Space holds per-dataset means only, so the exact rank needs a submission.
+- **R3a** is unchanged. **R3b** applies §7's adoption rule against 2.1's weights. Its part (iii) is the every-split Elo, with the paired G on the 816 splits. Lite's live Elo becomes secondary.
+- On that table, 2.1's weights (Hub tag `v1.2`) are at 1826.7, 81 below the bar. The results and the reading are in `v2-top5-results.md` (PR #55).
+
+Also recorded there: 3.0's warmup check was taken on the run's own validation tables (§7's numbers come from another table set). Item 2.1 met the adoption rule at R2, and tier 3A started.
+
 ## Appendix: the 51 datasets
 
 #14's run against Kumo-Tabular-Medium, the top five's geometric mean, TabPFN-3.5 and v1.1 (error ratios, below 1 is better), with TabSil's rank among the six references and itself. Sorted by the ratio to Kumo-Tabular-Medium. From `per_dataset.csv` of the run in §4.
