@@ -48,7 +48,7 @@ Two stages of the TabICLv2 curriculum ([arXiv 2602.11139](https://arxiv.org/abs/
 | 1 | 250k | 1,024 rows, 30–90% of them training rows | `graph_scm` (TabICLv2) | 8e-4 (2,500 steps) | 32×H100, 4 tables per GPU, 2 accumulation steps | 49.8 h, 1,593 H100-hours |
 | 2 | 10k | 400–10,240 rows (log-uniform), 79–81% training rows | `graph_scm_hicard_missing` | 1e-4 (100 steps) | 8×H100, 1 table per GPU, 32 accumulation steps | 25.1 h, 200 H100-hours |
 
-**Stage 1** is a separate 250k-step run with its own 250k-step schedule, not a continuation of v1's 150k-step stage 1. It was trained with the same model code in [minipfn](https://github.com/Aiden-Jeon/minipfn) (2026-11-19 to 11-21, four resumed chunks) and converted to the TabSil format tensor by tensor (`training/hub/convert_minipfn.py`; the same conversion reproduces the published `stage1-150k` weights bit for bit). On the prior's fixed 1,024-row validation tables its final loss is 0.1984 (classification cross-entropy) / 0.0487 (regression pinball), against 0.200 / 0.0495 for v1's 150k-step stage 1.
+**Stage 1** is a separate 250k-step run with its own 250k-step schedule, not a continuation of v1's 150k-step stage 1. It was trained with the same model code in [minipfn](https://github.com/Aiden-Jeon/minipfn) (2026-11-19 to 11-21, four resumed chunks) and converted to the TabSil format tensor by tensor (the conversion script of [#55](https://github.com/Aiden-Jeon/tabsil/pull/55); the same conversion reproduces the published `stage1-150k` weights bit for bit). On the prior's fixed 1,024-row validation tables its final loss is 0.1984 (classification cross-entropy) / 0.0487 (regression pinball), against 0.200 / 0.0495 for v1's 150k-step stage 1.
 
 **Stage 2's prior** is TabICLv2's graph SCM (`tabicl` 2.2.0) with two groups of transforms adapted from the tabular prior of NVIDIA's Kumo-Tabular (`structured-data-models`, `sdm/prior/tabular/transform`; see `NOTICE`), applied to each table before the prior's own missing-value step:
 
@@ -82,7 +82,7 @@ Everything else in stage 2 is v1's stage-2 recipe: activation checkpointing for 
 
 Per split, v1.2 has a lower error than v1 on 38 of the 51 datasets and a higher one on 13 (geometric-mean ratio 0.970, 95% CI 0.934 to 0.992; classification 0.964, regression 0.986). Median times are 0.235 s per 1K training rows to fit and 0.163 s per 1K test rows to predict, on one H100.
 
-**The live board, refit.** `training/scripts/gap_report.py` reads the per-dataset errors of every entrant of the public leaderboard and refits its Elo with TabArena's method (it reproduces the 114 published values within 1.1 Elo), then inserts a TabSil run as a new entrant. At the board of 2026-11-27 (Space revision `a525fe89`), v1.2 inserted alone is **1880.7, which would place 6th of 115**, between TabPFN-3.5 (1873) and Kumo-Tabular-Medium (1922); v1 at `v1.1` is 1780 (15th) and the official `TabSil` entry (v1 at `v1`) 1745 (18th). This is a refit of published numbers, not a submission: the leaderboard's own protocol bags every method 8-fold, which the harness does not do.
+**The live board, refit.** A script of the repository ([#54](https://github.com/Aiden-Jeon/tabsil/pull/54), `gap_report.py`) reads the per-dataset errors of every entrant of the public leaderboard and refits its Elo with TabArena's method (it reproduces the 114 published values within 1.1 Elo), then inserts a TabSil run as a new entrant. At the board of 2026-11-27 (Space revision `a525fe89`), v1.2 inserted alone is **1880.7, which would place 6th of 115**, between TabPFN-3.5 (1873) and Kumo-Tabular-Medium (1922); v1 at `v1.1` is 1780 (15th) and the official `TabSil` entry (v1 at `v1`) 1745 (18th). This is a refit of published numbers, not a submission: the leaderboard's own protocol bags every method 8-fold, which the harness does not do.
 
 **Official protocol.** The `TabSil` entry of the public leaderboard is the v1 weights with tabsil 0.1.0's inference ([autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)): 1755 Elo (+88/−73), 18th of 121 methods on the pool of 2026-11-25; the raw results are in [aiden-jeon/tabsil-tabarena-lite](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite). v1.2 has not been submitted yet.
 
@@ -94,7 +94,7 @@ The 29 AMLB classification and 28 regression datasets from the TabPFN v2 paper, 
 
 | Checkpoint | Mean ROC AUC | RMSE ratio (geo. mean) |
 | --- | --- | --- |
-| **v1.2 (this model)** | PENDING | PENDING |
+| **v1.2 (this model)** | not yet measured: OpenML's task service was down on 2026-12-01; the row is added when the run completes | |
 | v1 (`v1.1`; stage 3 of the 150k / 10k / 2k recipe) | 0.9387 | 0.992 |
 | v1 after stage 2 (`stage2-10k`) | 0.9387 | 0.994 |
 | v1 after stage 1 (`stage1-150k`) | 0.9380 | 1.138 |
@@ -164,7 +164,7 @@ uv run --package tabsil-train python training/scripts/eval.py --suite tabarena-l
 | tag `v1.1` | `sha256:e03c8c32849a` | v1: 150k / 10k / 2k, `graph_scm` | tabsil 0.1.1's | tabsil 0.1.1 to 0.2.0 |
 | tag `v1` | `sha256:e03c8c32849a` | v1 | tabsil 0.1.0's | tabsil 0.1.0 |
 
-Intermediate checkpoints are branches of this repo, each with the weights, config and a short README that points back here; this card on `main` describes them. v1.2's stage-1 weights are the branch below. v1's stages stay as `stage1-150k` (`sha256:46ff015e71f8`; TabPFN v2 benchmark 0.9380 / 1.138, harness Elo 1444) and `stage2-10k` (`sha256:f7d460f62732`; 0.9387 / 0.994, 1762). The v1 card (the v1 recipe, its TabPFN v2 benchmark by stage and the official TabArena-Lite table) is the `README.md` at the tag `v1.1`.
+Intermediate checkpoints are branches of this repo, each with the weights, config and a short README that points back here; this card on `main` describes them. v1.2's stage-1 weights are the branch below. v1's stages stay as `stage1-150k` (`sha256:46ff015e71f8`; TabPFN v2 benchmark 0.9380 / 1.138, harness Elo 1444) and `stage2-10k` (`sha256:f7d460f62732`; 0.9387 / 0.994, 1762). The v1 card (the v1 recipe, its TabPFN v2 benchmark by stage and the official TabArena-Lite table) is the [`README.md` of this repo's `main` before v1.2](https://huggingface.co/aiden-jeon/tabsil/blob/9a3bae58/README.md) (commit `9a3bae58`; the tags `v1` and `v1.1` carry an earlier card, since `v1.1` was made from `v1`'s commit with a new `config.json` only).
 
 | Branch | Weights | What it is | TabArena-Lite (harness, context capped at 1,024 rows) |
 | --- | --- | --- | --- |
