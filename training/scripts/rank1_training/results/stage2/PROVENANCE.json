@@ -1,0 +1,39 @@
+{
+ "what": "the recorded stage-2 diagnostic proxy run; the CSV and JSON beside this file are kept as written",
+ "run": "2026-12-01, on the author's laptop (8 processes), before the user's rule of the same day against large local work",
+ "argv": [
+  "training/scripts/rank1_training/prior_coverage.py",
+  "--stage",
+  "2",
+  "--tables",
+  "200",
+  "--processes",
+  "8",
+  "--priors",
+  "graph_scm_hicard_missing",
+  "graph_scm_hicard_missing_tails",
+  "graph_scm_hicard_missing_nontrivial",
+  "--out",
+  "training/scripts/rank1_training/results/stage2"
+ ],
+ "env": {
+  "PYTHONHASHSEED": "0"
+ },
+ "source": "the coverage code of commit 9faf7a9 (blob b865952485b55efdf2409d4f7a9e48ce824ee57a); its later --openml-census, --probe-rows, --probe-cap and --actual-filter options keep this run's selection at their defaults",
+ "versions": {
+  "python": "3.14.2",
+  "numpy": "2.5.3",
+  "pandas": "3.0.6",
+  "scikit-learn": "1.9.1",
+  "scipy": "1.18.1",
+  "torch": "2.11.0",
+  "tabicl": "2.2.0"
+ },
+ "seeds": "prior chunk seeds 2000 + 1000 * i (+500 for regression), i = 0..7, 25 tables each; probe permutation seed 0",
+ "stats_rows": "train rows only: the prior table's first n_train rows; the development suite's fold 0 outer-train rows",
+ "estimator": "ExtraTreesRegressor(n_estimators=25, max_depth=6, bootstrap=True, oob_score=True, random_state=1); ratio = OOB RMSE / RMSE of the mean; near-deterministic at <= 0.05 (the estimator and threshold of tabicl 2.2.0 should_filter)",
+ "prior_probe_rows": "train and eval rows of the table, a seed-0 permutation, cut at 3,000",
+ "prior_probe_input": "GraphSCMPrior._one_dataset: after _accept (DropInvalid, the dependence parts, CoverClasses' row order for classification, WarpTargetTails for graph_scm_hicard_missing_tails), before the realism parts (high-cardinality codes, structured missing values) and the missing values; x NaN -> 0",
+ "real_probe_rows": "fold 0 outer-train rows of the development suite, a seed-0 permutation, cut at 3,000; categorical columns as integer codes, missing values as the column median",
+ "not_the_training_filter": "reject_trivial_prob decides inside generator.filtered on the generator's raw table, before _accept: every row (train and eval), in generation order, no cap, and pre-warp y. A different population (train+eval vs outer-train), row order and cap, and pipeline point make these numbers a diagnostic proxy: not H1's rejection rate in training and not a matched train-only comparison"
+}

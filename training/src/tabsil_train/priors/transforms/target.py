@@ -83,11 +83,16 @@ class WarpTargetTails:
     (sdm `WarpTargetTails`, module docstring) and then standardized with its train rows (mean and
     sd with ddof 0), as inference standardizes it. The other datasets are left as they are.
 
-    The train-row scaling is what keeps the tails from telling the model about the eval rows: over
-    all rows, an extreme eval value widens the sd, and the train targets then have an sd below 1,
-    which never happens at inference. Kumo standardizes every target with its train rows in its
-    loader; here only the warped ones are (`TrainRowTargetScale` does the others when
-    `target_train_rows` is on).
+    The train-row scaling removes the scale cue the tails would give about the eval rows: over all
+    rows, an extreme eval value widens the sd, and the train targets then have an sd below 1, which
+    never happens at inference. The standardization before the warp uses every row (as sdm's
+    does), so the warped train values still depend a little on the eval rows. Kumo standardizes
+    every target with its train rows in its loader; here only the warped ones are
+    (`TrainRowTargetScale` does the others when `target_train_rows` is on).
+
+    Both warps are non-decreasing (ties where the clip binds), and some power draws lighten the
+    tails. `prob` is per attempt: a warped dataset with a narrow train spread drops the group (it
+    is drawn again), so the share of warped targets among the accepted tables need not be `prob`.
 
     Differences from sdm: the standardization before the warp uses ddof 1 and clamps the sd at
     1e-6 and the values at +-100 as sdm's `_standardize` does, on the SCM target (already
