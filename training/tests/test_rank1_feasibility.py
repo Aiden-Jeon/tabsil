@@ -54,6 +54,7 @@ def prepared(modules, monkeypatch, tmp_path):
             events.append(("require_smoke", run_id))
             if run_id != "passed-smoke":
                 raise ValueError("no passed smoke")
+            return {"identity": {"mock": True}}
 
     monkeypatch.setattr(f, "preparation", lambda path: (manifest, plan))
     monkeypatch.setattr(f, "ManagedArtifacts", Sink)
@@ -74,7 +75,13 @@ def test_prepared_timing_arguments_reach_only_train_rows_and_five_fits(
     )
     monkeypatch.setattr(modules.run, "load_checkpoint", lambda *a: (SimpleNamespace(), None))
     monkeypatch.setattr(modules.run, "identity", lambda *a: {"mock": True})
-    monkeypatch.setattr(modules.feasibility, "model_check", lambda *a: None)
+    monkeypatch.setattr(
+        modules.feasibility,
+        "model_check",
+        lambda identity, plan, folder, sink, **kw: modules.feasibility.write(
+            folder / "model.json", identity
+        ),
+    )
     monkeypatch.setenv("TABSIL_SMOKE_RUN_ID", "passed-smoke")
     cfg = modules.prepare_feasibility.job_config(prepared.manifest, prepared.plan, "timing")
     tokens = shlex.split(
@@ -132,7 +139,13 @@ def test_smoke_reaches_six_fake_fits_at_the_fixed_shape(modules, prepared, monke
 
     monkeypatch.setattr(hub, "load_model", lambda *a: (SimpleNamespace(), None))
     monkeypatch.setattr(modules.run, "identity", lambda *a: {"mock": True})
-    monkeypatch.setattr(modules.feasibility, "model_check", lambda *a: None)
+    monkeypatch.setattr(
+        modules.feasibility,
+        "model_check",
+        lambda identity, plan, folder, sink, **kw: modules.feasibility.write(
+            folder / "model.json", identity
+        ),
+    )
     monkeypatch.setattr(smoke, "estimator_classes", lambda arm: (FakeEstimator, FakeEstimator))
     modules.feasibility.main(
         ["--phase", "smoke", "--preparation", "unused", "--out-dir", str(prepared.output)]
@@ -143,9 +156,13 @@ def test_smoke_reaches_six_fake_fits_at_the_fixed_shape(modules, prepared, monke
 
 def test_only_two_phases_and_no_implicit_followup(modules, prepared, monkeypatch):
     calls = []
-    monkeypatch.setattr(
-        modules.feasibility, "execute", lambda phase, *a, **k: calls.append(phase) or 6
-    )
+
+    def execute(phase, output, *a, **kw):
+        calls.append(phase)
+        modules.feasibility.write(output / "payload/model.json", {"mock": True})
+        return 6
+
+    monkeypatch.setattr(modules.feasibility, "execute", execute)
     modules.feasibility.main(
         ["--phase", "smoke", "--preparation", "unused", "--out-dir", str(prepared.output)]
     )
@@ -198,7 +215,8 @@ def test_timing_requires_matching_finished_smoke_receipt(modules, tmp_path):
         download_artifacts=lambda *a: str(path),
     )
     manifest = {k: receipt[k] for k in ("package_id", "source_sha256", "plan_sha256")}
-    sink.require_smoke("run", manifest)
+    with pytest.raises(ValueError, match="legacy receipts"):
+        sink.require_smoke("run", manifest)
     receipt["fit_count"] = 5
     path.write_text(json.dumps(receipt))
     with pytest.raises(ValueError, match="smoke receipt"):
@@ -269,7 +287,8 @@ def test_pinned_model_config_inference_and_seed_guard_without_constructing_model
         },
         "member_seed": 0,
         "split_seed": 20261201,
-        "weights_digest": "mock-tensor-hash",
+        "weights_digest": "0" * 40,
+        "source_sha256": {"fixture.py": "0" * 64},
     }
     sink = SimpleNamespace(upload=lambda: None)
     f.model_check(identity, plan, tmp_path, sink)

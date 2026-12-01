@@ -153,19 +153,75 @@ class ManagedArtifacts:
     def require_smoke(self, run_id, prepared):
         if not run_id or self.client.get_run(run_id).info.status != "FINISHED":
             raise ValueError("timing requires the explicitly supplied finished smoke run")
-        prefix = f"rank1-inference-feasibility/{prepared['package_id']}/smoke/complete.json"
-        local = self.client.download_artifacts(run_id, prefix, str(self.folder.parent / "smoke"))
+        destination = self.folder.parent / "smoke"
+        destination.mkdir(parents=True, exist_ok=True)  # required by MLflow 2.22
+        prefix = f"rank1-inference-feasibility/{prepared['package_id']}/smoke"
+        local = self.client.download_artifacts(run_id, prefix + "/complete.json", str(destination))
         receipt = json.loads(Path(local).read_text())
-        if (
-            receipt["phase"] != "smoke"
-            or receipt["package_id"] != prepared["package_id"]
-            or receipt["source_sha256"] != prepared["source_sha256"]
-            or receipt["plan_sha256"] != prepared["plan_sha256"]
-            or receipt["fit_count"] != 6
-            or receipt["finite_outputs"] is not True
-            or receipt["payload_complete"] is not True
+        if not isinstance(receipt, dict) or (
+            receipt.get("phase") != "smoke"
+            or receipt.get("package_id") != prepared["package_id"]
+            or receipt.get("source_sha256") != prepared["source_sha256"]
+            or receipt.get("plan_sha256") != prepared["plan_sha256"]
+            or receipt.get("fit_count") != 6
+            or receipt.get("finite_outputs") is not True
+            or receipt.get("payload_complete") is not True
         ):
             raise ValueError("smoke receipt does not pass this frozen package")
+        expected_hash = receipt.get("model_sha256")
+        if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+            raise ValueError("smoke model witness hash is missing; legacy receipts are rejected")
+        try:
+            local_model = Path(
+                self.client.download_artifacts(run_id, prefix + "/model.json", str(destination))
+            )
+        except Exception as error:
+            raise ValueError("cannot download the required smoke model witness") from error
+        try:
+            if sha(local_model) != expected_hash:
+                raise ValueError("smoke model witness artifact hash mismatch")
+            identity = model_witness(json.loads(local_model.read_text()))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError("cannot read the required smoke model witness") from error
+        return {"smoke_mlflow_run_id": run_id, "model_sha256": expected_hash, "identity": identity}
+
+
+def model_witness(identity):
+    """Comparable model state only; runtime/import paths are separate process evidence."""
+    from tabsil.models import canonical_model_type, config_dict, config_from_dict
+
+    fields = (
+        "model",
+        "weights_digest",
+        "model_type",
+        "model_config",
+        "inference",
+        "member_seed",
+        "split_seed",
+        "source_sha256",
+    )
+    if not isinstance(identity, dict) or any(key not in identity for key in fields):
+        raise ValueError("incomplete smoke/timing model witness")
+    digest = identity["weights_digest"]
+    if (
+        not isinstance(digest, str)
+        or len(digest) != 40
+        or any(c not in "0123456789abcdef" for c in digest)
+    ):
+        raise ValueError("invalid tensor/borders digest in model witness")
+    if (
+        not isinstance(identity["source_sha256"], dict)
+        or not identity["source_sha256"]
+        or not isinstance(identity["model_config"], dict)
+        or not isinstance(identity["inference"], dict)
+        or set(identity["inference"]) != {"classification", "regression"}
+    ):
+        raise ValueError("incomplete model witness source/inference")
+    result = {key: identity[key] for key in fields}
+    result["model_type"] = canonical_model_type(identity["model_type"])
+    config = config_from_dict(result["model_type"], identity["model_config"])
+    result["model_config"] = config_dict(config)
+    return json.loads(json.dumps(result, sort_keys=True, allow_nan=False))
 
 
 class Tee:
@@ -186,27 +242,34 @@ class Tee:
         return getattr(self.stream, name)  # encoding/isatty/fileno for runtime libraries
 
 
-def model_check(identity, plan, folder, sink):
+def model_check(identity, plan, folder, sink, *, smoke_witness=None):
     from tabsil.models import config_dict, config_from_dict
 
+    observed = model_witness(identity)
     expected = plan["hub_config"]
     config = config_dict(config_from_dict(expected["model_type"], expected["model"]))
-    if identity["model"] != plan["model"] or identity["model_type"] != expected["model_type"]:
+    if observed["model"] != plan["model"] or observed["model_type"] != expected["model_type"]:
         raise ValueError("immutable model identity changed")
-    if identity["model_config"] != config:
+    if observed["model_config"] != config:
         raise ValueError("model config differs from pinned Hub config")
     if (
-        identity["member_seed"] != plan["member_seed"]
-        or identity["split_seed"] != plan["split_seed"]
+        observed["member_seed"] != plan["member_seed"]
+        or observed["split_seed"] != plan["split_seed"]
     ):
         raise ValueError("seed differs from the frozen plan")
-    if any(v != expected["inference"] for v in identity["inference"].values()):
+    if any(v != expected["inference"] for v in observed["inference"].values()):
         raise ValueError("effective inference differs from the frozen eight-member recipe")
+    if smoke_witness is not None:
+        witness = model_witness(smoke_witness)
+        differences = [key for key in observed if observed[key] != witness[key]]
+        if differences:
+            raise ValueError("timing model differs from smoke witness: " + ", ".join(differences))
     write(
         folder / "model.json",
         {
             **identity,
-            "model_config_sha256": canonical_sha(identity["model_config"]),
+            **observed,
+            "model_config_sha256": canonical_sha(observed["model_config"]),
             "weight_hash_scope": "weights_digest is SHA1 over all tensor names/dtypes/shapes/bytes"
             " + borders; not Hub-file SHA",
         },
@@ -217,9 +280,16 @@ def model_check(identity, plan, folder, sink):
 def execute(phase, output, prepared, plan, sink, *, smoke_run_id=None):
     from . import run, smoke
 
-    if phase == "timing":
-        sink.require_smoke(smoke_run_id, prepared)
     folder = output / "payload"
+    smoke_receipt = None
+    if phase == "timing":
+        smoke_receipt = sink.require_smoke(smoke_run_id, prepared)
+        if not isinstance(smoke_receipt, dict) or not isinstance(
+            smoke_receipt.get("identity"), dict
+        ):
+            raise ValueError("timing requires a verified smoke model witness")
+        write(folder / "smoke-model-witness.json", smoke_receipt)
+        sink.upload()
     records = []
 
     def progress(row):
@@ -259,7 +329,13 @@ def execute(phase, output, prepared, plan, sink, *, smoke_run_id=None):
             raise ValueError("incomplete/nonfinite smoke")
     elif phase == "timing":
         model, borders = run.load_checkpoint(plan["model"], output / "timing")
-        model_check(run.identity(model, borders, plan["model"]), plan, folder, sink)
+        model_check(
+            run.identity(model, borders, plan["model"]),
+            plan,
+            folder,
+            sink,
+            smoke_witness=smoke_receipt["identity"],
+        )
         result = run.run_inner(
             model,
             borders,
@@ -346,6 +422,7 @@ def main(argv=None):
                         "finished_utc": datetime.now(UTC).isoformat(),
                         "payload_wall_seconds": time.perf_counter() - start,
                         "runtime_main_sha256": sha(folder / "runtime-main.json"),
+                        "model_sha256": sha(folder / "model.json"),
                     },
                 )
                 sink.upload()
