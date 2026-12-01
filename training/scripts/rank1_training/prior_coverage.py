@@ -50,7 +50,8 @@ sample, input or decision.
 
 writes `prior_tables.csv`, `real_tables.csv` and `coverage_summary.json` to `--out`. Every run
 also writes `provenance.json`: its argv, the row scopes, cap and permutation seed, where the probe
-input is taken, and the package versions. `--openml-census` writes only the class balance of
+input is taken, the packages' distribution metadata and the versions and files of the modules the
+main process imports. `--openml-census` writes only the class balance of
 OpenML's binary datasets (`binary_census`, metadata, one API call). Set `PYTHONHASHSEED=0`: the
 `tabicl` prior iterates over a set of strings. Generating hundreds of tables is remote work, not
 laptop work (`training/docs/rank1-training.md` §7).
@@ -294,12 +295,31 @@ def provenance(args: argparse.Namespace, protocol: str) -> dict:
     import platform
     import subprocess
 
-    versions = {"python": platform.python_version()}
-    for package in ("numpy", "pandas", "scikit-learn", "torch", "tabicl"):
+    # Distribution metadata says what is installed, not what a process imported: with a name
+    # installed twice the two can differ (`serverless_import_probe.py`). So the modules this
+    # process imports are recorded too; the worker processes use the same interpreter and path
+    metadata = {"python": platform.python_version()}
+    imported = {}
+    for package, module in (
+        ("numpy", "numpy"),
+        ("pandas", "pandas"),
+        ("scipy", "scipy"),
+        ("scikit-learn", "sklearn"),
+        ("torch", "torch"),
+        ("tabicl", "tabicl"),
+    ):
         try:
-            versions[package] = importlib.metadata.version(package)
+            metadata[package] = importlib.metadata.version(package)
         except importlib.metadata.PackageNotFoundError:
-            versions[package] = None
+            metadata[package] = None
+        try:
+            loaded = importlib.import_module(module)
+            imported[module] = {
+                "__version__": getattr(loaded, "__version__", None),
+                "__file__": getattr(loaded, "__file__", None),
+            }
+        except ImportError as error:
+            imported[module] = {"import_error": repr(error)}
     try:
         commit = subprocess.run(
             ["git", "rev-parse", "HEAD"],
@@ -310,7 +330,13 @@ def provenance(args: argparse.Namespace, protocol: str) -> dict:
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         commit = None
-    out = {"protocol": protocol, "argv": sys.argv, "git_commit": commit, "versions": versions}
+    out = {
+        "protocol": protocol,
+        "argv": sys.argv,
+        "git_commit": commit,
+        "distribution_metadata": metadata,
+        "imported_modules_main_process": imported,
+    }
     if protocol == "diagnostic_proxy":
         out.update(
             {

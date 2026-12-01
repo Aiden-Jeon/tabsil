@@ -1,6 +1,6 @@
 {
  "what": "the stage-1 baseline of the control's stage-1 prior (graph_scm), same diagnostic definition as stage2/; files copied unchanged from the remote run (run-metadata.json as remote-run-metadata.json)",
- "run": "Databricks Jobs serverless CPU, workspace <workspace>, submitted by the rank-1 supervisor: job <job_id>, parent run <job_id>, task run <job_id>, attempt 0 only, TERMINATED/SUCCESS; setup 226 s, execution 327 s, the coverage subprocess 227.7 s; started 20261201T091353Z",
+ "run": "Databricks Jobs serverless CPU, workspace <workspace>, submitted by the rank-1 supervisor: job <job_id>, parent run <job_id>, task run <job_id>, attempt 0 only, TERMINATED/SUCCESS. Intervals, kept apart: the coverage subprocess 227.7 s (the runner's own timer), task setup 226 s, task execution 327 s, parent run 553.732 s; started 20261201T091353Z",
  "remote_results": "/Workspace/Users/<user>/rank1-cpu/4edb8e4556399b72-v2/results/20261201T091353Z/",
  "argv": [
   "/local_disk0/.ephemeral_nfs/envs/pythonEnv-b3624e2c-a79f-4e15-9c0f-3f610cbdfa7b/bin/python",
@@ -20,18 +20,7 @@
   "/tmp/tabsil-rank1-stage1-0ydw662x/coverage"
  ],
  "env": "PYTHONHASHSEED=0, one BLAS/OMP thread per process (the supervisor's runner)",
- "source": "a frozen snapshot of 81 files of this branch's working source (content sha256 4edb8e4556399b7282b38a0c92c4dbdb80ddad63328d5d5e76226071a7ae2146, base 7ebb59f); every file equal to the committed files of this pull request (checked file by file)",
- "versions": {
-  "numpy": "2.1.3",
-  "pandas": "2.2.3",
-  "scikit-learn": "1.6.1",
-  "scipy": "1.15.1",
-  "torch": "2.11.0+cpu",
-  "tabicl": "2.2.0",
-  "python": "3.12.3",
-  "environment_version": "4",
-  "cpu_count": 4
- },
+ "source": "the frozen 81-file snapshot of source-manifest.json, content sha256 4edb8e4556399b7282b38a0c92c4dbdb80ddad63328d5d5e76226071a7ae2146 (base 7ebb59f). File by file it equals commit 9faf7a9, the earliest commit of this pull request that matches all 81 (9faf7a9 through 1e3acfa all match). 80839d4 later changed three of those files: training/scripts/rank1_training/prior_coverage.py (code: new options; sha256 750e29a6... in the snapshot, c9e919a5... from 80839d4 on), and the comments and docstrings of priors/graph_scm/variants.py and priors/transforms/target.py (their code is unchanged: the ASTs without docstrings are equal)",
  "tables": "400: 200 classification and 200 regression of graph_scm at stage-1 sizes (1,024 rows, 309-920 train rows)",
  "seeds": "prior chunk seeds 2000 + 1000 * i (+500 for regression), i = 0..3, 50 tables each; probe permutation seed 0",
  "stats_rows": "train rows only: the prior table's first n_train rows; the development suite's fold 0 outer-train rows",
@@ -40,5 +29,10 @@
  "prior_probe_input": "GraphSCMPrior._one_dataset: after _accept (DropInvalid, the dependence parts, CoverClasses' row order for classification, WarpTargetTails for graph_scm_hicard_missing_tails), before the realism parts (high-cardinality codes, structured missing values) and the missing values; x NaN -> 0",
  "real_probe_rows": "fold 0 outer-train rows of the development suite, a seed-0 permutation, cut at 3,000; categorical columns as integer codes, missing values as the column median",
  "not_the_training_filter": "reject_trivial_prob decides inside generator.filtered on the generator's raw table, before _accept: every row (train and eval), in generation order, no cap, and pre-warp y. A different population (train+eval vs outer-train), row order and cap, and pipeline point make these numbers a diagnostic proxy: not H1's rejection rate in training and not a matched train-only comparison",
- "stage_1_note": "the tables have 1,024 rows, under the 3,000 cap, so the probe sees every row of the table, but permuted and after _accept (CoverClasses' row order); still the diagnostic proxy, not the filter's decision. scikit-learn 1.6.1 here against 1.9.1 for stage2/"
+ "stage_1_note": "the tables have 1,024 rows, under the 3,000 cap, so the probe sees every row of the table, but permuted and after _accept (CoverClasses' row order); still the diagnostic proxy, not the filter's decision. Which scikit-learn the run imported is not known (packages)",
+ "packages": {
+  "requested": "the job's environment spec: numpy 2.4.6, pandas 3.0.6, scipy 1.17.1, scikit-learn 1.9.1, torch 2.11.0+cpu, tabicl 2.2.0",
+  "recorded_distribution_metadata": "remote-run-metadata.json 'packages' (unchanged): numpy 2.1.3, pandas 2.2.3, scipy 1.15.1, scikit-learn 1.6.1, torch 2.11.0+cpu, tabicl 2.2.0, python 3.12.3. A name-keyed dict over all installed distributions; a later duplicate overwrites an earlier one, so these need not be the imported versions",
+  "effective_imports": "unknown for this run. RUNTIME_PROVENANCE.json: a later probe of the same environment spec imported the requested versions in the parent and in the child, while the same dict reproduced the recorded values"
+ }
 }
