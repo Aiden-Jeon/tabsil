@@ -27,10 +27,21 @@ stage 2), in generation order, with no cap. Other rows or another row order chan
 bootstrap and can change its decision. The same estimator and threshold do not make the same
 sample, input or decision.
 
-`--actual-filter` measures that decision itself: for each table the generator delivers (after its
-own unpredictable-table filter), whether the probe of training, with only the trivial check,
-draws it again. The result is `actual_filter.csv` and `actual_filter_summary.json`. Run on the
-control prior, that is the share of tables H1 replaces.
+`--delivered-trivial-predicate` (not run) is a third, post-hoc quantity.
+
+- **What it computes.** It takes the tables the chosen prior's generator delivers, after that
+  prior's own bounded filters. It leaves out invalid deliveries (TabICL's NaN tables, every target
+  -100). On each of the others it evaluates the trivial check of the training probe alone. It
+  reports the share on which that check is true, with every count it depends on.
+- **What it does not see:**
+  - the generator's internal attempts, rejections and its unprobed fallback after
+    `FILTER_ATTEMPTS` tries;
+  - the pipeline's later acceptance and redraws (DropInvalid, the target transforms);
+  - the population of tables that training finally uses.
+- **So it is no removal, redraw or cost rate of H1.** On H1's prior the share is usually 0 but can
+  be positive, through the fallback. On the control prior it counts trivial deliveries, not the
+  attempts H1 would spend. An operational removal rate needs a counter protocol across those
+  stages, which is not implemented.
 
     PYTHONHASHSEED=0 uv run --frozen --package tabsil-train python \
       training/scripts/rank1_training/prior_coverage.py --stage 2 --tables 200 \
@@ -176,12 +187,16 @@ def prior_tables(args: tuple[str, str, int, int, int, str, int]) -> list[dict]:
     return rows
 
 
-def actual_filter_tables(args: tuple[str, str, int, int, int]) -> list[dict]:
-    """`n` tables as the generator of one prior delivers them, each with the decision of the
-    training probe with only the trivial check (`tabicl` `should_filter` with
-    `remove_trivial_datasets` on and `filter_unpredictable_datasets` off) on that raw table: every
-    row, in generation order, no cap. The tables have passed the generator's own filters, so on
-    `graph_scm_hicard_missing` the share decided `True` is the share H1 draws again."""
+def delivered_trivial_predicate_tables(args: tuple[str, str, int, int, int]) -> list[dict]:
+    """`n` tables as one prior's generator delivers them (`generator._dataset`, after that prior's
+    own bounded filters), each with the training probe's trivial check alone (`tabicl`
+    `should_filter` with `remove_trivial_datasets` on and `filter_unpredictable_datasets` off),
+    evaluated post hoc on the delivered table: every row, in generation order, no cap.
+
+    A row per delivery: `invalid_delivery` (TabICL discarded the table, every target -100; its
+    `trivial_predicate` is None and it is left out of the share), `trivial_predicate`, and
+    `requested_classes`, the class count asked of the generator (not the classes present). The
+    generator's internal attempts, rejections and fallbacks are not observed (module docstring)."""
     prior_type, task, stage, seed, n = args
     import torch
 
@@ -198,15 +213,20 @@ def actual_filter_tables(args: tuple[str, str, int, int, int]) -> list[dict]:
         hyper = prior.pipeline.hyperparameters
         hp = hyper(prior.rng, n_train, n_features) if hyper else {}
         x, y = generator._dataset(n_train + n_eval, hp.get("num_features_used", n_features), hp)
-        row = {"prior": prior_type, "task": task, "stage": stage, "rows": int(len(y))}
-        row["n_classes"] = hp.get("num_classes")
-        if bool((y == -100).all()):  # a table TabICL discarded (NaN); DropInvalid draws it again
-            row["trivial_rejected"] = None
-        else:
-            row["trivial_rejected"] = bool(
-                generator._should_filter(x, y, trivial_only, is_classif=classification)
-            )
-        rows.append(row)
+        invalid = bool((y == -100).all())
+        rows.append(
+            {
+                "prior": prior_type,
+                "task": task,
+                "stage": stage,
+                "delivered_rows": int(len(y)),
+                "requested_classes": hp.get("num_classes"),
+                "invalid_delivery": invalid,
+                "trivial_predicate": None
+                if invalid
+                else bool(generator._should_filter(x, y, trivial_only, is_classif=classification)),
+            }
+        )
     return rows
 
 
@@ -234,23 +254,37 @@ def summarize(table: pd.DataFrame) -> dict:
     return out
 
 
-def summarize_actual(table: pd.DataFrame) -> dict:
-    valid = table[table["trivial_rejected"].notna()]
+def _share(true: int, evaluable: int) -> float | None:
+    """`true / evaluable`, or None (JSON null) when nothing is evaluable."""
+    return true / evaluable if evaluable else None
+
+
+def summarize_delivered(table: pd.DataFrame) -> dict:
+    """The post-hoc trivial-predicate share on deliveries, with its counts. `deliveries` counts
+    every delivered table, `invalid_deliveries` the ones left out, `predicate_evaluable` the
+    denominator. The subgroups split the evaluable deliveries by `requested_classes`: 2, and more
+    than 2."""
+    evaluable = table[~table["invalid_delivery"].astype(bool)]
+    true = int(evaluable["trivial_predicate"].astype(bool).sum())
     out = {
-        "tables": int(len(table)),
-        "discarded_by_tabicl": int(len(table) - len(valid)),
-        "trivial_rejected_share": float(valid["trivial_rejected"].astype(bool).mean()),
+        "deliveries": int(len(table)),
+        "invalid_deliveries": int(table["invalid_delivery"].astype(bool).sum()),
+        "predicate_evaluable": int(len(evaluable)),
+        "trivial_predicate_true": true,
+        "trivial_predicate_share": _share(true, len(evaluable)),
     }
-    if valid["n_classes"].notna().any():
+    requested = evaluable["requested_classes"]
+    if requested.notna().any():
         for name, part in (
-            ("binary", valid[valid["n_classes"] == 2]),
-            ("multiclass", valid[valid["n_classes"] > 2]),
+            ("requested_binary", evaluable[requested == 2]),
+            ("requested_multiclass", evaluable[requested > 2]),
         ):
-            if len(part):
-                out[f"{name}_tables"] = int(len(part))
-                out[f"{name}_trivial_rejected_share"] = float(
-                    part["trivial_rejected"].astype(bool).mean()
-                )
+            part_true = int(part["trivial_predicate"].astype(bool).sum())
+            out[name] = {
+                "predicate_evaluable": int(len(part)),
+                "trivial_predicate_true": part_true,
+                "trivial_predicate_share": _share(part_true, len(part)),
+            }
     return out
 
 
@@ -294,13 +328,20 @@ def provenance(args: argparse.Namespace, protocol: str) -> dict:
                 " every row, in generation order, no cap",
             }
         )
-    elif protocol == "actual_filter":
+    elif protocol == "delivered_trivial_predicate":
         out.update(
             {
-                "decision": "tabicl should_filter with remove_trivial_datasets on and"
-                " filter_unpredictable_datasets off, on the table generator._dataset returns"
+                "quantity": "post-hoc trivial-predicate share on generator deliveries, conditional"
+                " on non-invalid deliveries and the chosen prior's own bounded filters",
+                "predicate": "tabicl should_filter with remove_trivial_datasets on and"
+                " filter_unpredictable_datasets off, on the table generator._dataset delivers"
                 " (every row, generation order, no cap)",
                 "estimator": ESTIMATOR,
+                "requested_classes": "the class count asked of the generator, not the classes"
+                " present in the table",
+                "not_observed": "the generator's internal attempts, rejections and fallback after"
+                " FILTER_ATTEMPTS tries; the pipeline's later acceptance and redraws; the final"
+                " population of training tables. Not a removal, redraw or cost rate",
             }
         )
     return out
@@ -317,9 +358,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--probe-rows", choices=("all", "train"), default="all")
     parser.add_argument("--probe-cap", type=int, default=PROBE_CAP, help="0: no cap")
     parser.add_argument(
-        "--actual-filter",
+        "--delivered-trivial-predicate",
         action="store_true",
-        help="the training probe's trivial-table decision on the generator's raw tables",
+        help="post hoc: the training probe's trivial check on each table the generator delivers"
+        " (after the prior's own bounded filters); not a removal or redraw rate",
     )
     parser.add_argument("--out", default="prior_coverage")
     parser.add_argument(
@@ -349,17 +391,20 @@ def main(argv: list[str] | None = None) -> None:
         for task in ("classification", "regression")
         for i in range(args.processes)
     ]
-    if args.actual_filter:
+    if args.delivered_trivial_predicate:
         jobs = [(prior, task, args.stage, seed, per) for prior, task, seed in seeds]
         with ProcessPoolExecutor(args.processes) as pool:
-            table = pd.DataFrame([r for c in pool.map(actual_filter_tables, jobs) for r in c])
-        table.to_csv(out / "actual_filter.csv", index=False)
-        summary = {"stage": args.stage, "tables_per_prior_and_task": per * args.processes}
+            rows = pool.map(delivered_trivial_predicate_tables, jobs)
+            table = pd.DataFrame([r for chunk in rows for r in chunk])
+        table.to_csv(out / "delivered_trivial_predicate.csv", index=False)
+        summary = {"stage": args.stage, "deliveries_per_prior_and_task": per * args.processes}
         for (name, task), part in table.groupby(["prior", "task"]):
-            summary.setdefault(name, {})[task] = summarize_actual(part)
-        (out / "actual_filter_summary.json").write_text(json.dumps(summary, indent=1) + "\n")
+            summary.setdefault(name, {})[task] = summarize_delivered(part)
+        # standard JSON: a share without an evaluable delivery is null, never NaN
+        text = json.dumps(summary, indent=1, allow_nan=False)
+        (out / "delivered_trivial_predicate_summary.json").write_text(text + "\n")
         (out / "provenance.json").write_text(
-            json.dumps(provenance(args, "actual_filter"), indent=1) + "\n"
+            json.dumps(provenance(args, "delivered_trivial_predicate"), indent=1) + "\n"
         )
         print(json.dumps(summary, indent=1))
         return
