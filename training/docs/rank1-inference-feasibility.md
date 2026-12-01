@@ -3,8 +3,9 @@
 The initial preparation at cdc798f had GPU authorization **0 H100-h** and submitted neither job.
 Root subsequently received bounded smoke/timing authorization and completed the execution below.
 The preparation record is historical; the later reusable-source correction was not GPU-executed.
-Scientific baseline is f9b2a4c. No inner48, outer confirmation, Lite, full816, training,
-architecture combination, recipe selection or performance claim is included.
+Scientific baseline is f9b2a4c. The two-job execution below includes no inner48, outer confirmation,
+Lite, full816, training, architecture combination, recipe selection or performance claim.
+The separately authorized inner48 preparation is recorded at the end.
 
 The jobs are separate, sequential decisions:
 
@@ -223,3 +224,27 @@ The reusable fix at c4531644 was CPU mock-checked only; it neither operated thos
 retroactively changed their package/receipts. Future automation rejects the original witness-less
 smoke completion normally. No new package export, upload, run, fit or GPU use was part of that
 author correction or this documentation update.
+
+## Authorized inner48 followup preparation: 2026-12-01
+
+The user subsequently said **"진행해"** for the predeclared inner48 selection and freeze.
+Root alone submits/operates the GPU job; no inner GPU execution is reported here.
+The separately sealed local package is `/private/tmp/rank1-dev48/package/`, operator ID
+`rank1-dev48-cdc798f60ea9-20261201T143742Z`. It preserves all85 cdc798f scientific files and
+the original preparation/plan/smoke identity; its wrapper calls unchanged `run.run_inner`
+for all48 tasks (23 classification/25 regression,121 fits/144 rows), then unchanged
+`protocol.freeze` only on complete valid results. Seeds, eight members, gates and tie rule stay fixed.
+
+C's sole input-preflight [run<job_id>](<workspace-url>)
+passed at attempt0. Its215 existing raw files were byte-matched to successful CPU cache manifest
+`8769df7a75ec348efbe5853b7ec2bfdb752c0b4b92e89649ba4b965cd9648b3e`.
+Current metadata/parquet matched; all current split URLs failed, so cached split provenance
+remains conditional for development selection. No historical pickle is included/read.
+
+Package manifest SHA256: `32eb99fe9dc20d104cc807b3904d4d6af60a70ae1e052b15f346566bbf719dda`;
+runtime operator manifest: `10d54a5af21d728e8fe5007cac1155ace72308aac418d1813ac8a6e143670df2`;
+AIR YAML: `32780f9c684382b549ea6c8c4b4fc3e1ff451ed96d68229907558a65e065efa4`.
+One AI-v6 H100,60min native window,retry0; the window is neither a measured runtime nor a billed cap.
+Small new stdlib/mock/static checks cover the wrapper; no model was loaded or fit by the author.
+The exact command/artifact contract and checks are in `/private/tmp/rank1-dev48/package-report.md`.
+No outer confirmation/final/Lite/full/training/architecture phase or automatic continuation is included.
