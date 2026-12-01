@@ -52,97 +52,110 @@ Lite에서는 한 데이터셋이 split 하나이므로 215개 누락 칸에 같
 | `mirror8` | 현재 전처리 뒤 수치 열의 부호를 참여 멤버 사이에서 균형 있게 반전. 범주 코드/one-hot/count/identifier 및 class/target 변환은 보존 | Fourier/ECDF 인코더의 방향 비대칭을 기존 8개 멤버로 평균할 가설. train/query에 같은 부호 적용 | forward 수·shape는 동일. 수치 전처리 O(8NF) 추가. 같은 가중치의 bias가 강하면 무효; 범주형만 있으면 control과 동일 |
 | `trim8` | 회귀 멤버 평균 예측 8개를 원래 y 단위에서 query별 정렬하고 양끝 2개씩 제외 | outlier member 영향 감소 가설. **회귀 13개에만 적용**, 분류는 control | 추가 forward 없음, 정렬 O(8 log 8). 유용한 극단 예측도 버릴 수 있음. Causilo의 quantile 절사와 동일하지 않음 |
 
-`trim8`의 `predict_distribution`/`predict_full`은 명시적으로 거부한다. 절사 점예측을 기본 mixture 분포의 평균이라고 보고하지 않는다. 구현은 [inference.py](../scripts/rank1_eval/inference.py), 접점은 `eval.py --rank1-inference`. 기본 `control`은 기존 캐시와 설정을 유지하고 후보 캐시에는 arm/version을 넣는다. shard 명령에도 flag가 전달된다.
+`trim8`의 `predict_distribution`/`predict_full`은 명시적으로 거부한다. 절사 점예측을 기본 mixture 분포의 평균이라고 보고하지 않는다. 구현은 [inference.py](../scripts/rank1_eval/inference.py), 접점은 `eval.py --rank1-inference`. control 계산/설정은 그대로고 후보 캐시에는 arm/version을 넣는다. shard 명령에도 flag가 전달된다. PR59 통합 시 기존 캐시의 일괄 무효화는 아래 통합 지점을 따른다.
 
 기존 음성 결과와의 차이: 2,048→4,096 문맥 확대를 반복하지 않으며 멤버 수/문맥 길이를 늘리지 않는다. 기존 8-member 산술/기하 확률 혼합의 다중분류 악화(0.461474→0.462958)와 달리 `mirror8`은 **모델 입력 view**, `trim8`은 **회귀 point aggregation**을 바꾼다. 단순 온도 calibration은 단일 binary score의 순위를 바꾸지 못하고 회귀에도 닿지 않아 이번 후보에서 제외했다. 기존 checkpoint/seed ensemble은 상보성 원예측이 없고 추가 추론 비용이 들어 우선하지 않았다. real_tables 재학습, masked-feature, 다른 세션의 500K continuation은 재개하지 않는다.
 
-## 선택과 최종 평가를 분리하는 실행 순서
+## 선택 → 고정 → 확인 계약
 
-1. 개발셋은 기존 `dev`의 48개 테이블로 고정한다. `amlb.DEV_SUITE` / `TABARENA_OVERLAP`의 9개 제외를 유지한다. 각 OpenML task의 **outer fold 0 train 행만** 별도 parquet으로 내보내고 outer test는 보류한다. 그 파일에서 `validate.py`가 고정 seed의 80/20 train-only validation을 만든다. 같은 행/seed/weights로 세 arm을 비교한다. 클래스가 양쪽에 없거나 fit/predict가 실패하면 실패로 남기고 해당 실행을 선택에 쓰지 않는다. validation label은 멤버 fit에 전달되지 않는다.
-2. 각 데이터셋 오류를 먼저 평균하고 paired bootstrap/leave-one-dataset-out으로 비교한다. `mirror8`의 진행 조건은 개발 전체 G의 95% 상한<1, 분류/회귀 각각 G<1, 모든 leave-one-out G<1, 실패/대치 0이다. `trim8`은 회귀에서 같은 조건과 분류 동일성이 필요하며 회귀 보완 후보로만 판단한다. 둘 다 통과하면 **별도 보류한 dev outer fold 0**에서 한 번 확인하고, 전체 G가 작은 단일 arm을 선택한다. 통과하지 못하면 control 유지. 조합 후보는 만들지 않는다.
-3. 선택 결과·weight hash·arm/version·멤버 seed를 잠근 후 Lite를 중간 검증, 전체 816을 최종 검증으로 한 번씩 실행한다. Lite/전체 오류로 후보/부호 seed/절사율/혼합비/중단 시점을 다시 고르지 않는다. 데이터셋별 정책은 없다. 이미 관측된 v1.2/공개 점수는 격차 진단에만 썼다.
-4. 최종은 공식 adapter의 전체 train refit/validation 설정까지 맞춘 결과와 전체 원정밀도 pool로 집계한다. 기존 harness 결과나 이 PR의 Lite 삽입 순위를 공식 출품으로 보고하지 않는다. 공식 제출·배포는 별도 승인 대상이다.
+독립 리뷰에서 미실행 준비 패키지의 P1 두 건을 확인했다. 옛 timing이 `eval.py --suite dev --folds 1`로 보류한 outer test를 채점했고, 옛 절차는 outer G로 arm을 다시 골랐다. **해당 GPU 경로를 실행하지 않았으므로 실제 후보 평가가 이미 오염됐다는 뜻은 아니다.** 아래는 두 결함을 수정한 절차다.
 
-효과 크기와 설계 분해능(MDE)은 **미측정**이다. tiny random CPU 결과로 이를 추정하지 않는다. GPU 본실험은 현재 권고/승인하지 않았으며, timing 뒤 비용과 식별 가능한 효과를 함께 검토해야 한다. 미세한 개발 개선만으로 1위 도달을 주장하지 않는다.
+실행 진입점은 [run.py](../scripts/rank1_eval/run.py), 고정 규칙과 artifact 검사는 [protocol.py](../scripts/rank1_eval/protocol.py)다. `gpu.yaml`도 같은 runner만 호출한다. 범용 `evaluate` 분기, `TABSIL_ARM`, 자유로운 `TABSIL_EVAL_ARGS`는 제거했다.
 
-## CPU 재현
+| phase | 데이터와 실행 경로 | 결과/다음 조건 |
+|---|---|---|
+| `timing` | pc4(359958)/Moneyball(167210)의 **outer fold 0 train만** 추출하고, 그 안의 고정 80/20 분할에서 control/mirror8/trim8 fit·predict·score | `phase=timing_train_only`. 후보 선택에 사용 불가 |
+| `inner` | 고정 `amlb.DEV_SUITE` 48개 모두에서 같은 train-only 경로. outer query 행·label은 사용하지 않음 | 48 tasks×3 arm 점수와 행/데이터/설정 hash. 실패·누락은 완료로 처리하지 않음 |
+| `freeze` | **inner artifact만**으로 사전 규칙을 적용하고 후보 하나 선택 | `lock.json`. control이면 종료. 기존 lock 덮어쓰기 거부 |
+| `confirm` | lock과 model/source/config/seed를 먼저 검증한 뒤, 처음으로 outer fold 0을 **control과 고정 후보만** 평가 | 사전 규칙의 `passed` 또는 `keep_control_no_alternative`. 다른 후보 입력 불가 |
+| `final` | 같은 lock과 passed confirmation이 필요. control과 고정 후보를 별도 출력에서 한 번씩 실행 | suite는 `tabarena-lite`/`tabarena`만 허용. dev 우회·다른 arm·실패 confirmation 거부 |
 
-루트에서 `P`는 numpy/pandas/scipy/torch/scikit-learn/pytest/ruff를 갖춘 Python이다. 공개 원본 재취득과 parquet 입력에는 pyarrow, `--dev-task`에는 openml, 기존 run 다운로드에는 mlflow-skinny와 해당 workspace 읽기 권한이 추가로 필요하다. 검증 환경은 Python 3.14.2 / torch 2.11.0, numpy 2.5.3, pandas 3.0.6이다. 기존 `uv.lock`의 작업 전 변경은 포함하지 않았다.
+분할 seed **20261201**, member seed **0**, 8 members다. 데이터셋별 error 비율을 쓰고 dataset bootstrap 2,000회/seed20261201, error floor1e-6 및 floor 대상도 기록한다. inner와 confirmation에 같은 gate를 적용한다.
+
+- `mirror8`: 전체 G<1, 95% 상한<1, 모든 leave-one-dataset-out G<1, classification/regression 각각 G<1.
+- `trim8`: 전체 G<1·95% 상한<1, regression G<1·95% 상한<1·모든 regression leave-one-out G<1, classification은 데이터셋마다 control과 동일.
+- 공통: 전체 48개 같은 키, metric/problem type 일치, finite error, 실패/대치0. 클래스 부족이나 예외로 빠진 결과를 버리고 진행하지 않는다.
+- 둘 다 inner gate를 통과하면 **inner 전체 G를 소수점 12자리로 반올림한 값이 작은 arm**을 선택한다. 동률은 **mirror8 → trim8** 순서다. 통과 후보가 없으면 control 유지. 조합·데이터셋별 정책은 만들지 않는다.
+
+`lock.json`에는 arm, 위 policy, seed, weight+borders digest, model type/전체 config, 실제 inference 설정, 관련 source 파일 SHA-256, 48 task IDs, outer train/query·inner train/validation index hash, train 데이터 hash, inner score/receipt hash가 들어간다. outer query는 이때 행 ID만 검산하며 값/label을 평가하지 않는다. 봉인 hash 및 source/config/weight/seed 재검사는 파일 혼동과 의도하지 않은 변경을 탐지하며, 비밀키 서명에 의한 접근 통제는 아니다.
+
+**outer는 선택에 사용하지 않는다.** 고정 후보의 pass/fail만 판정하고 실패하면 control을 유지한다. 같은 outer로 다른 후보 전환, 재시도, seed/가중치/threshold 변경을 하지 않는다. 다른 가설은 새 독립 실험과 별도 확인 데이터로 다룬다. 출력 디렉터리는 새 경로여야 하며, outer 최초 접근 전에 started marker를 쓴다. 자동 retry는0이고, 다른 출력 이름으로 수동 재관측하는 것도 coordinator의 실험 기록으로 금지한다.
+
+Lite는 한 번의 중간 검증, 816은 최종 검증이다. 이 점수로 후보·seed·분할·중단 시점을 다시 고르지 않는다. 기존 공개 점수는 격차 진단에만 사용했다. 공식 순위에는 공식 adapter/전체 원정밀도 pool/공식 평가가 여전히 필요하다. 효과 크기·MDE·추가 Elo는 미측정이다.
+
+## 재현과 실행 위치
+
+현재 로컬에서는 편집·정적 검사·작은 mock/sentinel 회귀 테스트만 한다. 큰 CPU 검증, 실제 전체 48개 평가, 전체 pool 집계, 큰 다운로드는 coordinator가 지정한 **<workspace> / workspace<workspace_id>의 Jobs serverless CPU**에서 수행한다. 기존 OAuth CLI를 쓰고 raw token은 읽지 않는다. 제출 시 `environment_key`+`environments`, cluster 필드 생략, 고정 source/의존성, retry0, task timeout과 전용 결과 경로를 기록한다. 이번 수정은 작은 테스트로 검증할 수 있어 원격 job을 제출하지 않았다.
+
+로컬의 작은 검사(실제 모델 fit/download·pool 재집계 없음):
 
 ```sh
-P=.venv/bin/python
 export PYTHONPATH=src:training/src:training/scripts
-export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
-$P -m rank1_eval.audit --evidence training/scripts/rank1_eval/evidence --out-dir /tmp/rank1-audit
-$P -m rank1_eval.smoke --out /tmp/rank1-cpu-smoke.json
-$P -m pytest training/tests/test_rank1_eval.py tests/test_ensemble.py tests/test_recipe.py \
-  training/tests/test_paired_report.py training/tests/test_eval_benchmark.py \
-  training/tests/test_subsample_eval.py -q
-.venv/bin/ruff check training/scripts/rank1_eval training/scripts/eval.py training/tests/test_rank1_eval.py
-
-# 고정 dev task에서 outer fold 0 train만 추출하고, 그 안에서 80/20 검증한다.
-$P -m rank1_eval.validate --dev-task 359958 \
-  --model hf://aiden-jeon/tabsil@764735f3ab8c366be3f0ed445b0b6aa6ff63f397 \
-  --device cpu --out-dir /tmp/rank1-validation/pc4
-# 또는 train-only parquet. 원래 train 행만 있어야 한다. 테스트 테이블을 주지 않는다.
-$P -m rank1_eval.validate --train-table /tmp/dev-train/pc4.parquet --target target \
-  --problem-type binary --model hf://aiden-jeon/tabsil@764735f3ab8c366be3f0ed445b0b6aa6ff63f397 \
-  --device cpu --out-dir /tmp/rank1-validation/pc4
+export PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+.venv/bin/python -m pytest training/tests/test_rank1_eval_protocol.py \
+  training/tests/test_rank1_eval.py -k 'protocol or validation_labels or dev_validation_reads' \
+  -q -p no:cacheprovider
+.venv/bin/ruff check training/scripts/rank1_eval training/tests/test_rank1_eval_protocol.py \
+  training/tests/test_rank1_eval.py training/scripts/eval.py
 ```
 
-`validate`는 같은 분할로 만든 control/mirror8/trim8 CSV와 행 인덱스·입력·가중치 해시를 기록한다. 분할 seed는 20261201, 멤버 seed는 최종 harness와 같은 0이다. `--dev-task`는 고정 48개 외의 task를 거부한다. 48개 결과를 arm별로 합친 뒤 기존 `paired_report.py --a control.csv --b mirror8.csv`를 사용한다. 자동 승격은 없다.
-
-고정 원본을 새 cache에서 다시 가져오는 명령(기존 인증 사용, GPU 불사용):
+다음은 **승인된 원격 환경 안에서의 phase 명령 예시**이며, 지금 로컬/GPU에서 실행하라는 지시가 아니다. 모든 phase에서 source/의존성/weights를 고정한다. `R`은 run 전용 영속 결과 경로, `P`는 해당 환경의 Python이다. lock/confirmation은 다음 phase에 명시적으로 stage하며, 서로 다른 job 사이에 /tmp가 남아 있다고 가정하지 않는다.
 
 ```sh
-DATABRICKS_CONFIG_PROFILE=<workspace> MLFLOW_TRACKING_URI=databricks \
-  $P -m rank1_eval.acquire --cache-dir /tmp/rank1-public --out-dir /tmp/rank1-evidence --mlflow
-$P -m rank1_eval.audit --evidence /tmp/rank1-evidence --out-dir /tmp/rank1-rebuilt
-# 이미 받아 둔 full/와 lite/ artifact 폴더가 있으면 --mlflow 대신:
-# --artifacts-dir /tmp/rank1-artifacts --offline (공개 원본 cache도 필요)
+MODEL=hf://aiden-jeon/tabsil@764735f3ab8c366be3f0ed445b0b6aa6ff63f397
+$P -m rank1_eval.run --phase timing --model "$MODEL" --device cpu --out-dir "$R/timing"
+$P -m rank1_eval.run --phase inner --model "$MODEL" --device cpu \
+  --dev-tasks all --out-dir "$R/inner"
+$P -m rank1_eval.run --phase freeze --inner-dir "$R/inner" --out-dir "$R/frozen"
+# 여기서 lock을 검토한다. control이면 후속 실행하지 않는다.
+$P -m rank1_eval.run --phase confirm --model "$MODEL" --device cpu \
+  --lock "$R/frozen/lock.json" --out-dir "$R/confirmation"
+# passed인 경우에만 실행한다. 실패를 다른 후보 점수로 구제하지 않는다.
+$P -m rank1_eval.run --phase final --model "$MODEL" --device cpu --suite tabarena-lite \
+  --lock "$R/frozen/lock.json" --confirmation "$R/confirmation/confirmation.json" \
+  --out-dir "$R/final-lite"
+# 최종816은 같은 계약으로 --suite tabarena, 별도 out-dir. 공식 protocol 확인도 필요하다.
 ```
 
-전체 pool의 부족한 원점수는 [고정 upstream export 스크립트](https://github.com/autogluon/tabarena/blob/8e55fb9fd20f0ba453a7f4318c763911ec13d019/examples/plots/run_export_results_per_split.py)로 확보할 수 있다. 별도 `/tmp` clone을 해당 SHA에 checkout하고 upstream 의존성을 설치한 뒤 `python examples/plots/run_export_results_per_split.py`를 실행한다. 저장된 모델 결과를 집계하는 CPU 작업이며 모델 평가 명령이 아니다. export의 method 이름/pool/816개 키/imputed flag를 이 PR의 고정 CSV와 대조하기 전에는 순위를 확정하지 않는다. 다운로드 크기와 실행 시간은 미측정이다.
+기존 고정 자료의 재집계는 원격 CPU에서 `python -m rank1_eval.audit --evidence training/scripts/rank1_eval/evidence --out-dir <전용경로>`로 한다. 원본 재취득은 `rank1_eval.acquire --cache-dir <cache> --out-dir <evidence> --mlflow`와 기존 인증을 사용한다. 공개 페이지/raw hash와 full/Lite별 MLflow URI는 바꾸지 않았다. parquet에는 pyarrow, OpenML에는 openml, run 취득에는 mlflow-skinny/읽기 권한이 필요하다. 부족한 전체 pool의 816 raw export는 고정 upstream의 `examples/plots/run_export_results_per_split.py`로 원격 CPU에서 가져오고, pool/키/imputed를 확인하기 전 전체 순위를 확정하지 않는다.
 
-## 준비한 GPU package와 비용
+## GPU package와 비용(미실행·승인0 H100-h)
 
-[gpu.yaml](../scripts/rank1_eval/gpu.yaml)은 제출하지 않았다. 기본은 **1 H100·10분 timeout·retry 0**에서 실제 고정 v1.2 가중치로 128×12 합성 입력의 여섯 fit/predict(3 arms×2 tasks)를 확인한다. CPU tiny smoke는 [receipt](../scripts/rank1_eval/results/cpu_smoke.json)에 있으며 GPU나 큰 테이블 속도의 근거가 아니다. GPU kernel/큰 문맥 메모리/성능은 미측정이다.
+[gpu.yaml](../scripts/rank1_eval/gpu.yaml)은 미래의 별도 승인용이며 제출하지 않았다. 기본은 `run --phase smoke`의 실제 v1.2 합성128×12, 3 arms×2 tasks=**6 estimator fit/predict**다. `TABSIL_MODE=timing`은 같은 runner의 train-only 경로에서 **분류2 fits+회귀3 fits=총5 fits**를 한 job에서 수행한다. 분류 trim8은 control과 같은 classifier라 실제 control 결과를 재사용하고 `fit_count=0,reused_from=control`을 명시한다. 각 fit은 기존8-member estimator이며 native forward가 항상8회라는 뜻은 아니다.
 
-아래는 **추가 승인 후 실행할 명령**이다. `PROFILE`과 `MLFLOW_EXPERIMENT_DIR`는 이 프로젝트에서 승인받은 workspace 값이다.
+미래 GPU 승인 후 사용할 설정 예시(현재 실행 금지):
 
 ```sh
+# default smoke. PROFILE/MLFLOW_EXPERIMENT_DIR은 coordinator가 승인한 환경 값이다.
 databricks air run -p "$PROFILE" -f training/scripts/rank1_eval/gpu.yaml \
   --override mlflow_experiment_directory="$MLFLOW_EXPERIMENT_DIR"
-
-# smoke 통과 후 실제 dev 2개 테이블 timing. 전환 자체가 후속 실행 승인이다.
+# timing은 outer test를 쓰지 않는다. 한 job에 총5 fits이며 arm별3 job은 필요 없다.
 databricks air run -p "$PROFILE" -f training/scripts/rank1_eval/gpu.yaml \
   --override mlflow_experiment_directory="$MLFLOW_EXPERIMENT_DIR" \
-  --override env_variables.TABSIL_MODE=evaluate --override timeout_minutes=30
-
-# timing과 개발 선택을 통과한 단일 arm의 최종 816 harness 실행 예시.
-# 사전에 고정한 arm 값을 사용한다. 모든 데이터셋을 실행하므로 부분 --datasets는 없다.
-databricks air run -p "$PROFILE" -f training/scripts/rank1_eval/gpu.yaml \
-  --override mlflow_experiment_directory="$MLFLOW_EXPERIMENT_DIR" \
-  --override env_variables.TABSIL_MODE=evaluate --override env_variables.TABSIL_ARM="$LOCKED_ARM" \
-  --override env_variables.TABSIL_SUITE=tabarena \
-  --override 'env_variables.TABSIL_EVAL_ARGS=--heartbeat-minutes 1' \
-  --override compute.accelerator_type=GPU_8xH100 --override compute.num_accelerators=8 \
-  --override env_variables.TABSIL_SHARDS=8 --override timeout_minutes=30
-# Lite 중간 검증은 TABSIL_SUITE=tabarena-lite; 개발 outer 확인은 dev, EVAL_ARGS='--folds 1'.
+  --override env_variables.TABSIL_MODE=timing --override timeout_minutes=30
+# inner: MODE=inner, DEV_TASKS=all.
+# freeze는 위 CPU artifact 명령으로 실행한다. 이 단계에 GPU를 예약하지 않는다.
+# confirm: MODE=confirm, LOCK=<staged-lock>. 자유로운 arm/threshold 인자는 없다.
+# final: MODE=final, LOCK=<staged-lock>, CONFIRMATION=<staged-passed-confirmation>,
+# SUITE=tabarena-lite 또는 tabarena. 모델/source/config/seed는 lock과 같아야 한다.
+# 최종8 GPU harness라면 compute=GPU_8xH100/num_accelerators=8/SHARDS=8도 함께 지정한다.
 ```
 
-| 단계 | 측정/예산 산식 | 현재 상태 |
-|---|---|---|
-| 이번 조사·CPU 검증 | GPU 0 | 완료 |
-| 실제 가중치 GPU smoke | `1 × job_wall_s / 3600`; 10분 timeout 상한 **1/6 H100-h** | 미실행, 별도 승인 필요 |
-| dev 2개 timing (arm별 control/mirror8/trim8) | 각 `1 × job_wall_s / 3600`; 한 job 30분 상한 0.5, 세 arm이면 **1.5 H100-h 상한** | 미실행; YAML의 ARM을 각각 바꿔 별도 실행 |
-| train-only 48개 선택 + dev outer 확인 | `Σ_gpu job_wall_s / 3600`; 단일 GPU는 startup + `Σ_dataset Σ_arm (fit_s+predict_s)`로 사전 산정 | 실제 데이터/가중치 시간 미측정. timing 뒤 별도 cap 필요 |
-| control + 잠근 후보, Lite + 전체 | `Σ_jobs GPUs × job_wall_s / 3600` | #58의 전체 1회 약 1.7 H100-h는 과거 참고치. 이번 코드/하드웨어의 견적이 아님. 8 GPU×30분이면 job당 상한 **4 H100-h**, 두 arm의 전체만 최대8 |
+dev의 `C=23` classification, `Q=25` regression에 대한 호출 수는 다음과 같다. 실제 GPU/원격 CPU 시간은 미측정이며, fit 수를 시간 견적으로 바꾸지 않는다.
 
-10분·30분은 실행 예산 상한이지 완료 시간 추정이 아니다. 원격 job startup/다운로드/실패도 비용에 포함하고 timeout 시 점수를 대치해 통과시키지 않는다. 실제 workload에 재는 timing 전에는 48개 선택 또는 전체 평가 예산을 확정하지 않는다. 신규 GPU 승인 범위는 계속 **0 H100-h**다.
+| phase | estimator fit/predict 수 | 비용 처리 |
+|---|---:|---|
+| 이번 수정 | 실제 모델0, mock/sentinel만 | GPU0, 원격 job0 |
+| GPU smoke | 6 | 1 GPU×10분 task window=1/6 H100-h. 종료 유예/할당 종료를 포함한 엄격 상한은 별도 확정 |
+| dev2 timing | 5, 한 job | 1 GPU×30분 task window=0.5 H100-h. 옛3 job/1.5 H 기재 철회 |
+| inner 전체48 | `2C+3Q=121` | 동일 weights load/setup+실측 fit/predict 합+기록/전송. timing 후 cap 결정 |
+| 고정 후보 confirmation | mirror8: `2(C+Q)=96`; trim8: `C+2Q=73` | 후보 하나만 확인. 실패하면 중단 |
+| Lite / 전체 final | suite별 control+고정 후보, `2×51` / `2×816` | startup/저장/할당 종료 포함 `Σ GPUs×whole-job-wall-s/3600`. 시간 미측정 |
 
-## 검증과 충돌 지점
+timeout×GPU는 task window 계산이며 모든 rank/할당의 중단과 과금 종료를 보장하지 않는다. allocator/job 강제 종료와 유예 시간을 coordinator가 확인하고 whole-job 실측으로 정산한다. 10/30분은 완료 시간 예측이 아니며, 미완료 시 임의 연장/재시도하지 않는다. #58의 약1.7 H100-h는 과거 참고치로 이번 견적이 아니다. **신규 GPU 승인량은 계속0이다.**
 
-CPU: 후보 입력 불변성(범주/카운트/identifier), 숫자 부호 균형·feature subset, many-class 복원, cached/joint 및 query batch 동등성, 회귀 절사 수식/단위/추가 forward 없음, train-only 분할과 label 전달 경계, 누락/중복/metric/NaN/대치 상태, 후보 삽입의 양쪽 승점, 증거 재집계를 검증했다. 기존 관련 테스트와 함께 **102 passed, 2 skipped**(CUDA 전용), lint 통과. 가중치 성능·GPU 속도·추가 Elo 검증은 아니다.
+## 검증과 통합 지점
 
-공용 변경은 `training/scripts/eval.py`의 opt-in CLI/factory/cache metadata에 한정한다. `src/tabsil`, release defaults/weights, training 진입점은 그대로다. B/C 작업이 같은 factory를 수정하면 이 작은 접점만 조정하면 된다. 다른 worktree·예산·원격 학습 job은 변경하지 않았다.
+원 commit c0a1c0a의102 CPU pass/2 CUDA skip은 과거 검증이며, 이번 수정에서 전체 테스트를 반복하지 않았다. 위 작은 검사에서는 **11 passed, 16 deselected (1.54초)**와 Ruff 통과를 확인했다. 새 회귀 테스트는 실제 YAML에서 전개한 module/argv→main→train-only 경로를 통과해 sentinel outer 행/label이 fit/predict/score로 흐르지 않는지 확인한다. inner-only lock/동률 규칙, timing 결과의 선택 거부, 고정 pair confirmation, 실패 후 control 유지/다른 후보 거부, source/weight 변경과 outer partition 변경의 사전 거부, 덮어쓰기/변조 hash 거부, mock estimator 호출 수도 검사한다. 실제 v1.2의 새 성능, GPU kernel/timing/memory, 추가 Elo는 미측정이다.
+
+이번 수정은 `rank1_eval/`과 관련 test/doc만 바꾼다. `eval.py`는 원 PR의 opt-in CLI/factory/arm-version metadata에서 추가 변경하지 않았다. PR59의 accepted cache schema 수정(`499620a`)을 통합하면 canonical model_type/전체 config가 fingerprint에 추가되어 **release/control을 포함한 모든 옛 arena cache가 한 번 무효화**된다. PR60의 arm/version metadata도 함께 보존해야 한다. 통합/recompute는 이번에 하지 않았다. release defaults/weights, 원 score/evidence, 다른 checkout/job은 변경하지 않았다.
