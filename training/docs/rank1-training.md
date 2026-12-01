@@ -75,11 +75,16 @@ Read from `model.safetensors` at the Hub tag `v1.2` (HTTP range requests, about 
 - Permuting the rows changes the bootstrap's draws, so even without the cap the proxy's decision is not the filter's decision.
 - On the real side, categorical columns are integer codes and missing values the column median.
 - So the recorded 13.0% / 19.5% are records of this definition. They are not H1's rejection rate in training, and they are not a matched train-only comparison of prior and real tables. The stage-1 numbers use the same definition.
-- **Two measurements would close this. Neither has been run; both are proposed as remote CPU work (§7).**
-  - **H1's actual removal rate**, `--actual-filter`. It applies the training probe, with only the trivial check, to each table the control prior's generator delivers: the raw table, every row, generation order. On the H1 prior it rejects none, by construction (tested), so it reproduces the training decision.
-  - **A train-only proxy**, `--probe-rows train`, whose prior rows match the real side's outer-train scope.
+- **Two more diagnostics are implemented and not run. Neither is H1's removal rate.**
+  - **The post-hoc trivial-predicate share on generator deliveries** (`--delivered-trivial-predicate`). It takes the tables the chosen prior's generator delivers, after that prior's own bounded filters, and leaves out invalid deliveries (TabICL's NaN tables). On each of the others it evaluates the training probe's trivial check alone, on the delivered table: every row, generation order. It reports the counts: deliveries, invalid deliveries, evaluable deliveries, and true. With no evaluable delivery the share is null. `requested_classes` is the class count asked of the generator, not the classes present.
+    - It does not observe the generator's internal attempts, rejections or its unprobed fallback after 1,000 tries, the pipeline's later acceptance and redraws, or the final training tables.
+    - On the control prior it counts trivial deliveries, not the attempts H1 would spend on redraws.
+    - On H1's prior it is usually 0 but can be positive, through the fallback. Mocked tests show both.
+    - An operational removal rate needs a counter protocol across those stages, which is not implemented.
+    - Its scope is under A's review, so it is not run before that.
+  - **A train-only proxy** (`--probe-rows train`), whose prior rows match the real side's outer-train scope.
 
-  Each is about 400–600 tables at stage-2 sizes, a few minutes on 4 CPUs.
+  Each is about 400–600 tables at stage-2 sizes, a few minutes on 4 remote CPUs.
 
 ## 2. Candidates and why two
 
@@ -111,7 +116,7 @@ The coarse tail bucket (§1.4) is an inference property of the v1.2 weights, ind
 - **Expected effect: unknown.**
   - The change acts on every table, and on the live board breadth is what moves Elo: a uniform 0.73% error cut is about +107 Lite Elo.
   - Nothing measured gives its size, and TabSil's stage-2 response to more informative tables has never been measured.
-  - How many tables H1 replaces in training is not measured either. The proxy suggests a share of that order, and the `--actual-filter` protocol would measure it (§1.5).
+  - How many tables H1 replaces in training is not measured either. The proxy suggests a share of that order. The delivered-table diagnostic of §1.5 would not measure it either: an operational removal rate needs a counter protocol, which is not implemented.
 
 ## 4. H2: `graph_scm_hicard_missing_tails` with `redraw_borders`
 
@@ -250,7 +255,7 @@ $$\text{H100-h} = \frac{g \times (u + S \times t)}{3600}$$
 - `priors/graph_scm/variants.py`: the two variants. `priors/__init__.py`: their names.
 - `training/config.py`, `training/loop.py`, `scripts/train.py`: `redraw_borders` (`--redraw-borders`, `TABSIL_REDRAW_BORDERS=1`). A resumed run keeps its own borders.
 - `scripts/rank1_training/`:
-  - `prior_coverage.py`: §1.1, with `--openml-census` for §1.2, and the two proposed measurements of §1.5 (`--actual-filter`, `--probe-rows train`, `--probe-cap`). Its defaults reproduce the recorded runs' selection, and every run writes a `provenance.json`;
+  - `prior_coverage.py`: §1.1, with `--openml-census` for §1.2, and the two unexecuted diagnostics of §1.5 (`--delivered-trivial-predicate`, `--probe-rows train`, `--probe-cap`). Its defaults reproduce the recorded runs' selection, and every run writes a `provenance.json`;
   - `task_gradient_balance.py`: §1.3;
   - `swap_borders.py`: §2.4 and H2's cross terms;
   - `results/`: their small outputs.
@@ -264,7 +269,15 @@ $$\text{H100-h} = \frac{g \times (u + S \times t)}{3600}$$
   - A tiny CPU training run on the tails prior with finite losses and weights.
   - The train-script flag, and `swap_borders`.
 - **Tests: `tests/test_rank1_doc_commands.py`.** The three documented jobs of each arm run through `train.py`'s `main`, with MLflow, the Hub download and training replaced. It checks the environment each line gives, the 10,000-step schedule, the stops at 200 and 5,000, and that each job resumes the one before it. It also checks that a resume that also takes the stage-1 weights is refused.
-- **Tests: `tests/test_rank1_coverage_script.py`.** The probe's row selection, the actual-filter protocol on tiny tables (it rejects nothing the H1 generator delivered, so it repeats the training decision) and the provenance.
+- **Tests: `tests/test_rank1_coverage_script.py`.**
+  - The probe's row selection.
+  - The delivered-table diagnostic's contract, on mocked tables through the real `filtered`:
+    - the bounded fallback can deliver a trivial table on H1;
+    - the share counts deliveries, not attempts;
+    - invalid deliveries leave the denominator;
+    - the share is null without an evaluable delivery;
+    - `requested_classes` is the request.
+  - The provenance.
 - **Shared files with other units.** `training/config.py`, `training/loop.py` and `scripts/train.py` get one option each, a few lines; nothing else outside `priors/` and `scripts/rank1_training/` changes.
 
 ## 7. Reproduction (CPU)
@@ -282,12 +295,12 @@ DATABRICKS_CONFIG_PROFILE=<profile> MLFLOW_TRACKING_URI=databricks uv run --froz
   python training/scripts/rank1_training/task_gradient_balance.py --run "<label>=<run id>[+<run id>]" ...
 ```
 
-The coverage run is about 1,250 tables of CPU work, which takes a few minutes on 8 processes. Under the user's rule of 2026-12-01 against large local work, it is repeated on a remote CPU, not on a laptop. The stage-1 run was done that way, on Databricks serverless CPU. The two proposed measurements of §1.5, not run, are remote CPU jobs too:
+The coverage run is about 1,250 tables of CPU work, which takes a few minutes on 8 processes. Under the user's rule of 2026-12-01 against large local work, it is repeated on a remote CPU, not on a laptop. The stage-1 run was done that way, on Databricks serverless CPU. The two diagnostics of §1.5 are not run. If they are, they are remote CPU jobs too:
 
 ```bash
-# H1's actual removal rate: the training probe's trivial-table decision on the control prior's raw tables
-python training/scripts/rank1_training/prior_coverage.py --actual-filter --stage 2 --tables 300 \
-  --processes 4 --priors graph_scm_hicard_missing --out <dir>
+# the post-hoc trivial-predicate share on deliveries (not a removal rate; not run, under A's review)
+python training/scripts/rank1_training/prior_coverage.py --delivered-trivial-predicate --stage 2 \
+  --tables 300 --processes 4 --priors graph_scm_hicard_missing --out <dir>
 # a train-only proxy (prior probe rows = train rows, the real side's outer-train scope)
 python training/scripts/rank1_training/prior_coverage.py --stage 2 --tables 200 --processes 4 \
   --priors graph_scm_hicard_missing --probe-rows train --no-real --out <dir>
