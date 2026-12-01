@@ -71,7 +71,7 @@ Everything else in stage 2 is v1's stage-2 recipe: activation checkpointing for 
 
 ### TabArena (every split)
 
-[TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (up to 3 repeats of 3-fold cross-validation); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000. The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the pool shipped with the pinned `tabarena` package (99 methods, without the seven newest entrants). It is on the leaderboard's scale but not the official protocol.
+[TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (3-fold cross-validation, repeated 10 times on the 17 smaller datasets and 3 times on the other 34); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000. The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the 98 public methods shipped with the pinned `tabarena` package (without the seven newest entrants) plus the checkpoint. It is on the leaderboard's scale but not the official protocol.
 
 | Weights | Harness Elo, 816 splits | Classification | Regression | Binary | Multiclass | Against the leaderboard of 2026-12-01 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -82,9 +82,9 @@ Over the 816 splits v1.2 has a lower error than v1 on 40 of the 51 datasets (geo
 
 ### TabArena-Lite
 
-TabArena-Lite is the first split of each of the 51 datasets, the leaderboard's quicker table; Elo is Bradley-Terry on per-dataset wins against the pool of methods, with RandomForest (default) at 1000. The numbers below are Lite numbers and sit above the every-split ones for every method.
+TabArena-Lite is the first split of each of the 51 datasets, the leaderboard's quicker table; Elo is Bradley-Terry on per-dataset wins against the pool of methods, with RandomForest (default) at 1000. The numbers below are Lite numbers; for both checkpoints they are above the every-split ones.
 
-**Repository harness** (`training/scripts/eval.py --suite tabarena-lite`): each split is fit once without bagging, and Elo is computed against the public leaderboard v0.1.9.12 pool plus the checkpoint (99 methods). It is a quick check for comparing checkpoints, not the official protocol.
+**Repository harness** (`training/scripts/eval.py --suite tabarena-lite`): each split is fit once without bagging, and Elo is computed against the 98 public methods of the pinned `tabarena` package plus the checkpoint (99 methods). It is a quick check for comparing checkpoints, not the official protocol.
 
 | Weights | Elo (+CI) | Classification | Regression | Binary | Multiclass |
 | --- | --- | --- | --- | --- | --- |

@@ -369,6 +369,33 @@ def test_eval_script_accepts_the_three_split_suite():
     assert script.parse_args(["--suite", "tabarena-3split"]).suite == "tabarena-3split"
 
 
+def test_every_split_suite_is_the_three_split_suite_without_the_cap():
+    s = tabarena.SUITE_ALL
+    assert s.name == "tabarena" and s.subset == () and s.splits is None and s.folds() is None
+    assert s.public_csv == tabarena.SUITE_3SPLIT.public_csv and "splits_all" in s.public_csv
+    assert s.breakdown == tabarena.SUITE_3SPLIT.breakdown
+    grid = pd.DataFrame(
+        {
+            "dataset": ["d"] * 6 + ["e"] * 3,
+            "split": [0, 1, 2, 3, 4, 5, 0, 1, 2],
+            "problem_type": ["binary"] * 9,
+            "max_train_rows": [10] * 9,
+            "n_features": [2] * 9,
+            "n_classes": [2] * 9,
+        }
+    )
+    context = types.SimpleNamespace(
+        task_metadata_collection=types.SimpleNamespace(task_grid=lambda: grid),
+        subset_predicates={},
+    )
+    kept = arena.task_grid(context, s, arena.ModelLimits())
+    assert len(kept) == 9
+    script = helpers.load_script("scripts/eval.py", "eval_script_all_splits")
+    assert script.arena_suite("tabarena") is tabarena.SUITE_ALL
+    assert "tabarena" in script.ARENA_SUITES
+    assert script.parse_args(["--suite", "tabarena"]).suite == "tabarena"
+
+
 # the weights in the arena cache key
 
 
