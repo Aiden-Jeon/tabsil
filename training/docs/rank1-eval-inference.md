@@ -156,7 +156,7 @@ dev의 `C=23` classification, `Q=25` regression에 대한 호출 수는 다음�
 | 선택 분리 CPU 수정(f9b2a4c) | 실제 모델0, mock/sentinel만 | 당시 GPU0, 원격 job0 |
 | GPU smoke | 6, 완료 | 1 GPU×10분 task window=1/6 H100-h. 실제 elapsed/billing과 구분 |
 | dev2 timing | 5, 성공 job 하나(앞선 실패2개는 fit0) | 1 GPU×30분 task window=0.5 H100-h. 실패 시도도 실행 기록에 포함 |
-| inner 전체48 | `2C+3Q=121` | 미실행·미승인. weights load/setup+fit/predict+기록/전송의 별도 실측·예산 필요 |
+| inner 전체48 | `2C+3Q=121` | 후속 "진행해"로 inner48+freeze 승인, GPU 미실행. [고정 준비 패키지](rank1-inference-feasibility.md#authorized-inner48-followup-preparation-2026-12-01), one H100/60min/retry0. 실측 시간·과금 미확인 |
 | 고정 후보 confirmation | mirror8: `2(C+Q)=96`; trim8: `C+2Q=73` | 후보 하나만 확인. 실패하면 중단 |
 | Lite / 전체 final | suite별 control+고정 후보, `2×51` / `2×816` | 미실행·시간 미측정. `Σ GPUs×whole-job-wall-s/3600`도 할당·과금 자료 없이는 불완전한 proxy |
 
