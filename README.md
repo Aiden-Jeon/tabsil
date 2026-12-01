@@ -97,7 +97,7 @@ The module docstrings of `src/tabsil/tasks/forecast.py`, `unsupervised.py` and `
 
 ### TabArena
 
-[TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (up to 3 repeats of 3-fold cross-validation); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000. The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the pool shipped with the pinned `tabarena` package (99 methods, so without the seven newest entrants). It is on the leaderboard's scale but it is not the official protocol.
+[TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (3-fold cross-validation, repeated 10 times on the 17 smaller datasets and 3 times on the other 34); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000. The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the 98 public methods shipped with the pinned `tabarena` package (without the seven newest entrants) plus the checkpoint. It is on the leaderboard's scale but it is not the official protocol.
 
 | Weights | Harness Elo, 816 splits | Classification | Regression | Against the leaderboard of 2026-12-01 |
 | --- | --- | --- | --- | --- |

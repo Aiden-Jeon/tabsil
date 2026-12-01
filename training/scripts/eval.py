@@ -39,10 +39,11 @@ alpha = 0.1) coverage, set size, SSCS and class-conditional coverage gap. The pe
 widths and interval scores are averaged only as `_scaled`, divided by the training target standard
 deviation).
 
-`--suite tabarena-lite`, `tabarena-3split`, `tabarena` (every split), `beyondarena` and `beyondarena-lite` are TabArena-Lite,
-the same 51 datasets with their first 3 splits (153 splits; every baseline is scored on the same
-splits) and BeyondArena (`tabsil_train.benchmarks.tabular.arena`, needs the `arena` extra, which
-needs pandas 2.3 and is installed apart from the dev group:
+`--suite tabarena-lite`, `tabarena-3split`, `tabarena`, `beyondarena` and `beyondarena-lite` are
+TabArena-Lite (the first split of its 51 datasets), the same datasets with their first 3 splits
+(153 splits; every baseline is scored on the same splits), every split (816, the leaderboard's
+default table) and BeyondArena (`tabsil_train.benchmarks.tabular.arena`, needs the `arena` extra,
+which needs pandas 2.3 and is installed apart from the dev group:
 `uv sync --package tabsil-train --no-dev --extra arena --group arena-dev`, with the same options
 for `uv run`). The official splits run and Elo, normalized score,
 improvability and win rates are computed as on the public leaderboard. Splits of a task without a
