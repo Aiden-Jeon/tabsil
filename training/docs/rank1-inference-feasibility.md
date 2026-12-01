@@ -1,6 +1,8 @@
 # Two-job inference feasibility preparation
 
-GPU authorization is **0 H100-h**. This prepares two prospective jobs; it submits neither.
+The initial preparation at cdc798f had GPU authorization **0 H100-h** and submitted neither job.
+Root subsequently received bounded smoke/timing authorization and operates those jobs. The
+preparation record below is historical; the future-source correction at the end adds no execution.
 Scientific baseline is f9b2a4c. No inner48, outer confirmation, Lite, full816, training,
 architecture combination, recipe selection or performance claim is included.
 
@@ -129,3 +131,30 @@ Only small mocked/static tests are used: frozen-source rejection, two-phase argu
 smoke fits, five fake timing fits with outer row/label sentinels, persistent failure/completion
 handling, smoke receipt gating and imported-versus-metadata guards. No model/prior/tree fit or
 download is part of those checks. GPU timing/memory, candidate gains and Elo remain unmeasured.
+
+## Future automation: bind the actual smoke model witness
+
+B's review found that cdc798f checked the smoke completion header but did not bind its recorded
+actual tensor/borders state to the timing model. This is a future-source correction; the submitted
+`/private/tmp/rank1-inference-ready/package` and execution evidence remain unchanged. There is no
+evidence that the real loaded weights changed.
+
+New completions bind the actual `model.json` bytes with `model_sha256`. `require_smoke` creates
+the download directory (required by MLflow2.22), downloads complete.json and the corresponding
+model.json from that smoke run, checks the artifact hash and validates/returns the model witness.
+Timing persists that verified witness and compares its loaded tensor+borders digest, canonical
+model type, complete normalized config, effective inference, member/split seeds and source hashes
+**before any estimator fit**. Missing/mismatched/legacy witness data fail closed with an error;
+there is no fallback to a URI/config-only check. Main-process runtime/import paths remain separate
+evidence and are not cross-job equality requirements. Six/five fits and all partition/scoring/
+selection behavior are unchanged.
+
+Root reports smoke native<job_id> / MLflow<run_id> succeeded,
+with tensor+borders digest dcf7d8035e54a5301dba87e5daaccb2ea8a74b13. The first timing attempt
+<job_id> failed before model loading/fits because the download directory was missing.
+Root's corrected timing submission<job_id> uses a separately manifested operator overlay
+that creates the directory and enforces the pinned smoke identity before fits; root also owns
+the subsequent receipt comparison and outcome report. This source fix neither operates those
+jobs nor retroactively changes their package/receipts. Future automation rejects the original
+witness-less smoke completion normally. No new package export, upload, run, fit or GPU use is
+part of this correction, and it introduces no new approval or lifecycle-research step.
