@@ -38,9 +38,10 @@ sample, input or decision.
     `FILTER_ATTEMPTS` tries;
   - the pipeline's later acceptance and redraws (DropInvalid, the target transforms);
   - the population of tables that training finally uses.
-- **So it is no removal, redraw or cost rate of H1.** On H1's prior the share is usually 0 but can
-  be positive, through the fallback. On the control prior it counts trivial deliveries, not the
-  attempts H1 would spend. An operational removal rate needs a counter protocol across those
+- **So it is no removal, redraw or cost rate of H1.** On H1's prior a delivery kept without the
+  fallback should evaluate false under the same predicate, and a fallback delivery can be true; how
+  often the fallback occurs is not measured. On the control prior it counts trivial deliveries, not
+  the attempts H1 would spend. An operational removal rate needs a counter protocol across those
   stages, which is not implemented.
 
     PYTHONHASHSEED=0 uv run --frozen --package tabsil-train python \
