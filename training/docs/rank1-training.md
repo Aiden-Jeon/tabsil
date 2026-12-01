@@ -18,6 +18,7 @@ How to read it: **measured** is a number from a script of this pull request or f
 All on a CPU, without any benchmark score. Target and class statistics come from train rows only; the probe column is a diagnostic proxy with its own row scope (§1.5). Per-table files of `prior_coverage.py` (`PYTHONHASHSEED=0`), each folder with a `PROVENANCE.json` (argv, row scopes, cap, seeds, pipeline point, package versions):
 
 - `training/scripts/rank1_training/results/stage2/`: 200 tables per prior and task at stage-2 sizes, and the development suite. Run on a laptop before the user's rule of 2026-12-01 against large local work.
+- `results/stage1/`: the control's stage-1 prior (`graph_scm`), 200 tables per task at stage-1 sizes. Run on Databricks serverless CPU: job <job_id>, run <job_id>, attempt 0 only, 227.7 s, the source identical to this pull request's files.
 
 The census is `results/openml_binary_census.*`, and the gradient balance `results/task_gradient_balance.json`.
 
@@ -29,11 +30,13 @@ The census is `results/openml_binary_census.*`, and the gradient balance `result
 | `…_nontrivial` (H1) | 0.0% / 0.5% | 16.0% / 8.5% / 3.5% | 0.98 | 9.2% |
 | `…_tails` (H2) | 13.0% / 21.0% | 19.0% / 12.0% / 6.0% | 0.91 | 9.8% (same tables) |
 | Development suite, fold 0's train rows (23 / 25 tasks) | 0 of 23 / 0 of 25 | 40% / 32% / 20% | 0.47 | 3 of 13 |
+| `graph_scm` at stage-1 sizes (v1.2's stage-1 prior; the remote run) | 16.5% / 19.0% | 7.0% / 4.0% / 1.5% | 0.98 | 10.7% |
 
-- The rows in this table are stage-2 sizes.
+- The rows in this table are stage-2 sizes, except the last.
 - The proxy's scope is in §1.5. On the development suite its lowest ratio is 0.37 for classification and 0.065 for regression (`energy_efficiency`).
 - H1's 0.0% / 0.5% is the proxy applied to the tables H1's generator delivers. It does not show that the filter worked or failed: the proxy fits other rows than the filter, and after 1,000 attempts the generator accepts the next table.
 - H2's probe column is measured after the warp; the training filter sees the target before it.
+- The stage-1 tables have 1,024 rows, under the cap, so the probe saw every row, but permuted and after `_accept`. This is still the proxy, and that run used scikit-learn 1.6.1 where the stage-2 run used 1.9.1.
 - By the proxy, prior tables are also easier overall. The median probe ratio is 0.54 for classification and 0.36 for regression, against 0.77 and 0.65 on the development suite.
 - By the proxy, the near-deterministic classification tables are mostly binary: 22 of 122 binary tables (18%), against 4 of 78 multiclass (5%). The median binary ratio is 0.47, against 0.77 for the development suite's 13 binary tasks, whose lowest ratio is 0.37. So H1 mainly changes the binary tables. This describes the prior; it does not say what H1 does to binary accuracy.
 - The target |z| uses the train rows (ddof 0), as inference standardizes the target.
@@ -71,7 +74,7 @@ Read from `model.safetensors` at the Hub tag `v1.2` (HTTP range requests, about 
 
 - Permuting the rows changes the bootstrap's draws, so even without the cap the proxy's decision is not the filter's decision.
 - On the real side, categorical columns are integer codes and missing values the column median.
-- So the recorded 13.0% / 19.5% are records of this definition. They are not H1's rejection rate in training, and they are not a matched train-only comparison of prior and real tables.
+- So the recorded 13.0% / 19.5% are records of this definition. They are not H1's rejection rate in training, and they are not a matched train-only comparison of prior and real tables. The stage-1 numbers use the same definition.
 - **Two measurements would close this. Neither has been run; both are proposed as remote CPU work (§7).**
   - **H1's actual removal rate**, `--actual-filter`. It applies the training probe, with only the trivial check, to each table the control prior's generator delivers: the raw table, every row, generation order. On the H1 prior it rejects none, by construction (tested), so it reproduces the training decision.
   - **A train-only proxy**, `--probe-rows train`, whose prior rows match the real side's outer-train scope.
@@ -279,7 +282,7 @@ DATABRICKS_CONFIG_PROFILE=<profile> MLFLOW_TRACKING_URI=databricks uv run --froz
   python training/scripts/rank1_training/task_gradient_balance.py --run "<label>=<run id>[+<run id>]" ...
 ```
 
-The coverage run is about 1,250 tables of CPU work, which takes a few minutes on 8 processes. Under the user's rule of 2026-12-01 against large local work, it is repeated on a remote CPU, not on a laptop. The two proposed measurements of §1.5, not run, are remote CPU jobs too:
+The coverage run is about 1,250 tables of CPU work, which takes a few minutes on 8 processes. Under the user's rule of 2026-12-01 against large local work, it is repeated on a remote CPU, not on a laptop. The stage-1 run was done that way, on Databricks serverless CPU. The two proposed measurements of §1.5, not run, are remote CPU jobs too:
 
 ```bash
 # H1's actual removal rate: the training probe's trivial-table decision on the control prior's raw tables
@@ -292,8 +295,8 @@ python training/scripts/rank1_training/prior_coverage.py --stage 2 --tables 200 
 
 ## 8. Limits
 
-- **Stage-1 sizes not aggregated.** §1.1 is at stage-2 sizes only; the stage-1 aggregation was dropped under the same rule.
-- **The probe numbers are a diagnostic proxy** (§1.5).
+- **Stage 1 covers the control's stage-1 prior (`graph_scm`) only**, from the remote run, and not the variants.
+- **The probe numbers are a diagnostic proxy** (§1.5), and the two runs used different scikit-learn versions (1.9.1 and 1.6.1).
 - **The development suite is small.** It has 23 classification and 25 regression tasks, up to 10,000 rows. Its seed noise between two stage-2 runs is 0.9%, three times TabArena's, and nothing in it is longer than 10,000 rows. A selection set built from TabArena's inner train splits, or from BeyondArena without TabArena's data, would resolve finer; that is unit A's area.
 - **No property of TabArena's datasets was computed**, so how many board regression datasets have heavy tails is unknown here. Nothing in this document chose by a TabArena test score.
 - **The 200-table prior samples have a sampling error of about 2–3 points per share.** An earlier draw of the same prior gave 18% near-deterministic classification tables, against 13% here.

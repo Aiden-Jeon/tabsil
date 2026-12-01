@@ -1,0 +1,45 @@
+{
+ "stage": 1,
+ "tables_per_prior_and_task": 200,
+ "graph_scm": {
+  "classification": {
+   "tables": 200,
+   "probe_trivial_share": 0.165,
+   "probe_ratio_quantiles_10_50_90": [
+    0.021,
+    0.5248,
+    0.9596
+   ],
+   "binary_share": 0.61,
+   "binary_rarest_below_0.1": 0.10655737704918032,
+   "binary_rarest_below_0.2": 0.2540983606557377,
+   "binary_rarest_quantiles_10_50": [
+    0.097,
+    0.319
+   ]
+  },
+  "regression": {
+   "tables": 200,
+   "probe_trivial_share": 0.19,
+   "probe_ratio_quantiles_10_50_90": [
+    0.0146,
+    0.3393,
+    0.8683
+   ],
+   "share_max_abs_z_above_4.2": 0.07,
+   "share_max_abs_z_above_5.0": 0.04,
+   "share_max_abs_z_above_8.0": 0.015,
+   "max_abs_z_quantiles_10_50_90": [
+    1.77,
+    3.477,
+    4.047
+   ],
+   "excess_kurtosis_quantiles_10_50_90": [
+    -1.111,
+    0.673,
+    5.793
+   ],
+   "distinct_share_median": 0.983429434376716
+  }
+ }
+}
