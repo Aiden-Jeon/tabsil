@@ -106,29 +106,42 @@ The coarse tail bucket (§1.4) is an inference property of the v1.2 weights, ind
 
 ### Commands
 
+One 10,000-step schedule per arm, in three jobs.
+
+- **Steps 0–200**, the smoke and timing job, start from the weights of the 250K stage 1 (`TABSIL_INIT_HUB`).
+- **Steps 200–5,000** resume the smoke job's last checkpoint (`latest.pt` at step 200).
+- **Steps 5,000–10,000** resume that job's checkpoint (`latest.pt` at step 5,000).
+
+A resume keeps the run's weights, optimizer, scheduler, step, seed, prior, batch, table sizes and regression borders. `train.py` accepts only one of `TABSIL_INIT_HUB` and `TABSIL_RESUME_RUN_ID`, so `INIT` is given to the first job only. Every job gives `TABSIL_STEPS=10000`: `train.yaml`'s default of 300 would become a resumed run's step count. `tests/test_rank1_doc_commands.py` runs these three lines, for both arms, through `train.py`'s own argument and resume handling.
+
 ```bash
+# shared by the three jobs of an arm: item 2.1's recipe
 COMMON="--override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
   --override env_variables.TABSIL_CONFIG_NAME=stage2 --override env_variables.TABSIL_STEPS=10000 \
   --override env_variables.TABSIL_SEED=0 \
-  --override env_variables.TABSIL_INIT_HUB=aiden-jeon/tabsil@v1.2-stage1-250k \
   --override env_variables.TABSIL_WEIGHT_AVERAGE=10 --override env_variables.TABSIL_WEIGHT_AVERAGE_EVERY=100 \
   --override env_variables.TABSIL_NUM_WORKERS=16 --override env_variables.TABSIL_COMPILE=1 \
   --override env_variables.TABSIL_TF32=1 --override env_variables.TABSIL_MUON_DISTRIBUTED=all"
+# the first job only: the weights (and borders) of the 250K stage 1, the commit of the Hub branch
+# v1.2-stage1-250k on 2026-12-01
+INIT="--override env_variables.TABSIL_INIT_HUB=aiden-jeon/tabsil@502504a4b5d612619e84e549da644c89ab10cc40"
 H1="--override env_variables.TABSIL_PRIOR_TYPE=graph_scm_hicard_missing_nontrivial"
 H2="--override env_variables.TABSIL_PRIOR_TYPE=graph_scm_hicard_missing_tails --override env_variables.TABSIL_REDRAW_BORDERS=1"
+ARM="$H1"  # or "$H2", with run names tabsil-rank1-h2-*
 
-# 1. smoke and timing: the first 200 steps of the real schedule, with per-GPU timing
-databricks air run -f training/scripts/train.yaml $COMMON $H1 --override mlflow_run_name=tabsil-rank1-h1-s2 \
+# 1. smoke and timing: steps 0-200, with per-GPU timing
+databricks air run -f training/scripts/train.yaml $COMMON $INIT $ARM --override mlflow_run_name=tabsil-rank1-h1-s2 \
   --override env_variables.TABSIL_STOP_STEP=200 --override env_variables.TABSIL_RANK_TIMING=1 \
   --override timeout_minutes=90
-# 2. if the smoke passes, the same run continues: steps 200-5,000 and then 5,000-10,000
-databricks air run -f training/scripts/train.yaml $COMMON $H1 --override mlflow_run_name=tabsil-rank1-h1-s2-c1 \
-  --override env_variables.TABSIL_RESUME_RUN_ID=<smoke run> --override env_variables.TABSIL_STOP_STEP=5000 \
+# 2. if the smoke passes: steps 200-5,000; SMOKE_RUN is the MLflow run id of job 1
+databricks air run -f training/scripts/train.yaml $COMMON $ARM --override mlflow_run_name=tabsil-rank1-h1-s2-c1 \
+  --override env_variables.TABSIL_RESUME_RUN_ID=$SMOKE_RUN --override env_variables.TABSIL_STOP_STEP=5000 \
   --override timeout_minutes=1080
-#    (TABSIL_STEPS=10000 must stay in $COMMON on every resume: train.yaml's default is 300)
-# H2: the same commands with $H2 and run names tabsil-rank1-h2-*
+# 3. if the step-5,000 futility read passes: steps 5,000-10,000; CHUNK1_RUN is the run id of job 2
+databricks air run -f training/scripts/train.yaml $COMMON $ARM --override mlflow_run_name=tabsil-rank1-h1-s2-c2 \
+  --override env_variables.TABSIL_RESUME_RUN_ID=$CHUNK1_RUN --override timeout_minutes=1080
 
-# 3. evaluations, with item 2.1's inference flags
+# 4. evaluations, with item 2.1's inference flags
 #    development suite (the selection set), one H100:
 databricks air run -f training/scripts/eval.yaml --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
   --override env_variables.TABSIL_SUITE=dev --override mlflow_run_name=tabsil-rank1-h1-dev \
@@ -138,9 +151,9 @@ databricks air run -f training/scripts/eval.yaml --override mlflow_experiment_di
 #    compute.accelerator_type=GPU_8xH100 and compute.num_accelerators=8, TABSIL_CHECKPOINTS="--classifier-path
 #    runs:/<final run>/model/final.pt --regressor-path runs:/<final run>/model/final.pt" and the same
 #    TABSIL_EXTRA_ARGS flags (--member-kinds numeric-cycle --categories counts)
-#    step-5,000 reads: the same dev job on runs:/<chunk-1 run>/checkpoints/step_0005000.pt and, once,
+#    step-5,000 reads: the same dev job on runs:/<job 2's run>/checkpoints/step_0005000.pt and, once,
 #    on item 2.1's runs:/<run_id>/checkpoints/step_0005000.pt
-# 4. H2's cross terms (borders only, no training): swap_borders.py --weights <v1.2 final> --borders <H2 final>
+# 5. H2's cross terms (borders only, no training): swap_borders.py --weights <v1.2 final> --borders <H2 final>
 #    --log-run-name tabsil-rank1-h2-cross-v12w, then the dev job on its runs:/<id>/model/final.pt
 ```
 
