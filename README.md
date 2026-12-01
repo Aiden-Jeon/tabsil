@@ -95,9 +95,20 @@ The module docstrings of `src/tabsil/tasks/forecast.py`, `unsupervised.py` and `
 
 ## Benchmarks
 
+### TabArena
+
+[TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (up to 3 repeats of 3-fold cross-validation); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000. The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the pool shipped with the pinned `tabarena` package (99 methods, so without the seven newest entrants). It is on the leaderboard's scale but it is not the official protocol.
+
+| Weights | Harness Elo, 816 splits | Classification | Regression | Against the leaderboard of 2026-12-01 |
+| --- | --- | --- | --- | --- |
+| **v1.2** (tabsil 0.2.1) | **1827** (+90/−66) | 1812 | 2106 | between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th); not submitted yet |
+| v1 (`v1.1`) | 1759 (+80/−59) | 1748 | 2010 | the official entry `TabSil` (v1, tabsil 0.1.0, 8-fold bagging) is 1726, 16th |
+
+v1.2 has a lower error than v1 on 40 of the 51 datasets over the 816 splits (geometric-mean error ratio 0.973, 95% CI 0.938 to 0.992). The official entry comes from TabArena's own run of the v1 weights ([autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)); v1.2 will be submitted after the next weights decision.
+
 ### TabArena-Lite
 
-The v1.2 weights score 1861 Elo (+100/−79) in the repository's harness (one fit per split, no bagging, the public v0.1.9.12 pool; v1: 1768), and 1880.7 when inserted into a refit of the live leaderboard of 2026-11-27 (TabArena's Elo method on the published per-dataset errors; the script is in [#54](https://github.com/Aiden-Jeon/tabsil/pull/54)), which would place 6th of 115 (v1: 1780); they have not been submitted to the leaderboard yet. The official result below is the v1 weights: with TabArena's official pipeline (51 datasets, 8-fold bagging, [autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)), TabSil places 18th of 121 methods. Elo puts RandomForest (default) at 1000. Shown: a hand-picked subset (4 of the 17 methods above TabSil, TabPFN-3 and TabICLv2, RandomForest); the [full table](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite/blob/1c4beda3ed9683fa5bd15f4cc9569a8180b04ec4/leaderboard_website.md) has all 121. Measured with tabsil 0.1.0.
+TabArena-Lite is the first split of each dataset (51 splits), the leaderboard's quicker table. The v1.2 weights score 1861 Elo (+100/−79) in the repository's harness (v1: 1768), and 1880.7 when inserted into a refit of the Lite table of 2026-11-27 (TabArena's Elo method on the published per-dataset errors; the script is in [#54](https://github.com/Aiden-Jeon/tabsil/pull/54)), which would place 6th of 115 on that table (v1: 1780). The official Lite result below is the v1 weights: with TabArena's official pipeline (8-fold bagging, [autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)), TabSil places 18th of 121 methods. Elo puts RandomForest (default) at 1000. Shown: a hand-picked subset (4 of the 17 methods above TabSil, TabPFN-3 and TabICLv2, RandomForest); the [full table](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite/blob/1c4beda3ed9683fa5bd15f4cc9569a8180b04ec4/leaderboard_website.md) has all 121. Measured with tabsil 0.1.0.
 
 <p align="center">
   <picture>
