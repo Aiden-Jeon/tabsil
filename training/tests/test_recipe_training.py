@@ -29,6 +29,7 @@ EXPECTED_COMMON = {
     "target_train_rows": False,
     "missing_dataset_prob": 0.3,
     "border_datasets": 20_000,
+    "redraw_borders": False,
     "batch_size": 256,
     "stop_step": None,
     "deadline": None,

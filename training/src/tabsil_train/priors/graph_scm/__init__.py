@@ -54,6 +54,12 @@ rows, as inference standardizes it, and a table whose train-row sd is at most 0.
 (Kumo-Tabular's loader). It runs last in step 2, so the regression borders are drawn with it
 (`BORDER_PRIOR_FIELDS`).
 
+Heavy-tailed regression targets, off by default: with `tail_warp_prob` p
+(`transforms.WarpTargetTails`, Kumo-Tabular's stage-3 `y_heavy_tail_prob`), a share p of the
+regression targets get a random power or exponential warp and are then standardized with their
+train rows. It runs before the train-row scaling and changes y, so it is one of `TARGET_FIELDS`
+and the regression borders are drawn with it.
+
     prior = GraphSCMPrior(task="classification", seed=0)
     batch = prior.sample_batch(8)  # x (8, rows, features), y (8, rows), n_train
 
@@ -83,6 +89,7 @@ from tabsil_train.priors.transforms import (
     Relabel,
     StructuredMissing,
     TrainRowTargetScale,
+    WarpTargetTails,
 )
 from tabsil_train.priors.transforms.dependence import DISCRETE_LEVELS
 
@@ -148,6 +155,7 @@ class GraphSCMPrior:
         min_missing_rate: float = 0.0,
         correlate_discrete_levels: int = DISCRETE_LEVELS,
         reject_trivial_prob: float = 0.0,
+        tail_warp_prob: float = 0.0,
     ) -> None:
         self._task = task
         self.min_train_rows = MIN_TRAIN_ROWS[task]
@@ -191,6 +199,8 @@ class GraphSCMPrior:
         # Everything before the missing values (regression borders and `_one_dataset` stop here).
         # The train-row target scaling comes last, after every part that changes y
         last = [CoverClasses()] if classification else []
+        if tail_warp_prob and not classification:
+            last.append(WarpTargetTails(tail_warp_prob))
         if target_train_rows and not classification:
             last.append(TrainRowTargetScale())
         self._accept = [DropInvalid(), *dependence, *last]
@@ -303,6 +313,7 @@ TARGET_FIELDS = (
     "corrected_num_converters",
     "corrected_cat_sizes",
     "reject_trivial_prob",
+    "tail_warp_prob",
 )
 # Those that also change the regression target distribution (the regression borders follow the
 # training prior in these; binary_prob only affects classification)

@@ -12,11 +12,13 @@ group`. Returning None makes the `Pipeline` drop the group and draw again.
   recomputed from a few columns
 - `filters.DropInvalid`: drop a group with a dataset whose targets are all marked ignored
 - `target.TrainRowTargetScale`: standardize a regression target again with its train rows
+- `target.WarpTargetTails`: make some regression targets skewed or heavy-tailed, scaled with their
+  train rows
 
 The graph SCM prior uses DropInvalid -> [CorrelateColumns -> Relabel] -> CoverClasses
-(classification) or [TrainRowTargetScale] (regression) -> [MeasurementNoise -> Coarsen ->
-HighCardinality -> StructuredMissing] -> Missing, in that order. A bracketed part is only there
-when its option is on.
+(classification) or [WarpTargetTails -> TrainRowTargetScale] (regression) -> [MeasurementNoise ->
+Coarsen -> HighCardinality -> StructuredMissing] -> Missing, in that order. A bracketed part is
+only there when its option is on.
 """
 
 from tabsil_train.priors.transforms.categorical import HighCardinality
@@ -25,7 +27,7 @@ from tabsil_train.priors.transforms.dependence import CorrelateColumns, Relabel
 from tabsil_train.priors.transforms.features import Coarsen, MeasurementNoise
 from tabsil_train.priors.transforms.filters import DropInvalid
 from tabsil_train.priors.transforms.missing import Missing, StructuredMissing
-from tabsil_train.priors.transforms.target import TrainRowTargetScale
+from tabsil_train.priors.transforms.target import TrainRowTargetScale, WarpTargetTails
 
 __all__ = [
     "Coarsen",
@@ -38,4 +40,5 @@ __all__ = [
     "Relabel",
     "StructuredMissing",
     "TrainRowTargetScale",
+    "WarpTargetTails",
 ]
