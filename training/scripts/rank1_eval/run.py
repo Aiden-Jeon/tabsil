@@ -84,7 +84,7 @@ def write_results(output, phase, frames, data, model_identity, **extra):
     return receipt
 
 
-def run_inner(model, borders, uri, tasks, output, *, phase, device):
+def run_inner(model, borders, uri, tasks, output, *, phase, device, progress=None):
     allowed = protocol.development_tasks()
     if len(set(tasks)) != len(tasks) or not set(tasks) <= set(allowed):
         raise ValueError("unknown/duplicate development task")
@@ -107,6 +107,13 @@ def run_inner(model, borders, uri, tasks, output, *, phase, device):
             device=device,
             seed=protocol.POLICY["split_seed"],
             member_seed=protocol.POLICY["member_seed"],
+            progress=(
+                lambda row, task_id=task_id, source=source: progress(
+                    {**row, "task_id": task_id, "dataset": source["dataset"]}
+                )
+            )
+            if progress
+            else None,
         )
         scores["task_id"], scores["dataset"] = task_id, source["dataset"]
         frames.append(scores)
