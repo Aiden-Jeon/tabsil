@@ -183,8 +183,6 @@ TabSil puts together ideas from published work:
 - **Treatment effects**: the meta-learners of Künzel et al. (S/T/X) and Kennedy (DR), with EconML as the baseline. The benchmarks are IHDP (Hill 2011, in the 100-realization files of Shalit et al. 2017) and ACIC 2016 (Dorie et al. 2019, from causallib, CDLA-Sharing-1.0), with the ACIC split of CausalPFN (see `NOTICE`). The data is downloaded at run time.
 - **Muon** optimizer, and the **nanoTabPFN speedrun** for the training speed options.
 
-TabSil grew out of [minipfn](https://github.com/Aiden-Jeon/minipfn), a hands-on guide that reimplements PFN and TabPFN from scratch. TabSil is now trained in this repository; minipfn no longer holds code for it.
-
 ## License
 
 Apache License 2.0. See `LICENSE` and `NOTICE`.
