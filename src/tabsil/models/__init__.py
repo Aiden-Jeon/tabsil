@@ -1,6 +1,7 @@
 """Models (model axis) and the model registry.
 
 - `column_row_transformer`: column (inducing points) -> row (CLS) -> row ICL, the TabSil backbone
+- `grouped_kv_column_row_transformer`: opt-in query-facing grouped K/V experiment
 - `bar_distribution`: predictive distribution that treats regression as bucket classification
 - `quantile_distribution`: regression quantile head (TabSil's regression output)
 
@@ -40,6 +41,9 @@ from torch import nn
 # Name -> "module:Class" (imported on first use) or the class itself
 MODEL_TYPES: dict[str, str | type[nn.Module]] = {
     "column_row_transformer": "tabsil.models.column_row_transformer:ColumnRowTransformer",
+    "grouped_kv_column_row_transformer": (
+        "tabsil.models.grouped_kv_column_row_transformer:GroupedKVColumnRowTransformer"
+    ),
 }
 # Old name -> current name, accepted when reading checkpoints, run params and Hub config.json files
 MODEL_TYPE_ALIASES: dict[str, str] = {}
