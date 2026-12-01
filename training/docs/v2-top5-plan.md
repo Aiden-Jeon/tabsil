@@ -620,6 +620,11 @@ Still open:
 - **R3a** is unchanged. **R3b** applies §7's adoption rule against 2.1's weights. Its part (iii) is the every-split Elo, with the paired G on the 816 splits. Lite's live Elo becomes secondary.
 - On that table, 2.1's weights (Hub tag `v1.2`) are at 1826.7, 81 below the bar. The results and the reading are in `v2-top5-results.md` (PR #55).
 
+**2026-12-01, by the user: R3a without the development suite, and 3.2 on four nodes.** OpenML's split download fails, so the development suite cannot be read at the 500K end. The user said in the supervising session's chat, and confirmed in this plan's chat: "캐시로 사용 가능한 부분으로 확인 후 3.2 로 진행하고 4노드".
+
+- **R3a** is read on TabArena 3-split alone (51 datasets, 153 splits, capped at 1,024 rows) with §10's threshold: G at most 0.995 against the 250K end, with its CI below 1. The development suite is read later, as information.
+- **3.2** runs on four nodes (32 GPUs, #14's setup) if R3a passes: about 1,170 H100-h and 1.5 days, against §10's 648 on one node at micro batch 2. If R3a does not pass, nothing launches and the result goes to the user.
+
 Also recorded there: 3.0's warmup check was taken on the run's own validation tables (§7's numbers come from another table set). Item 2.1 met the adoption rule at R2, and tier 3A started.
 
 ## Appendix: the 51 datasets
