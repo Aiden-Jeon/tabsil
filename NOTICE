@@ -47,6 +47,9 @@ AFFILIATES, licensed under the Apache License 2.0:
 - training/src/tabsil_train/priors/transforms/target.py `TrainRowTargetScale`: adapted from
   train/kumo/tabular/loader.py (`PriorDataset`: the context-row target standardization and the
   `min_regression_train_std` check)
+- training/src/tabsil_train/priors/transforms/target.py `WarpTargetTails`, `warp_tails`: adapted
+  from sdm/prior/tabular/transform/warp.py (`WarpTargetTails`, commit c17f88f) and the
+  `--y-heavy-tail-prob` of train/kumo/tabular/prior.py
 - training/src/tabsil_train/training/muon.py `adamw_parameters` and the AdamW groups of
   `Muon.for_model`: adapted from train/kumo/tabular/optim.py (`configure_optimizers`)
 

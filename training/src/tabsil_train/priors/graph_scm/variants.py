@@ -8,6 +8,10 @@ the v1 training data) with some of its options turned on, at fixed values. Each 
   that TabSil's lacks
 - `BASE_REALISM` (`graph_scm_base_realism`): the realism parts that Kumo-Tabular's prior has in
   every stage
+- `HICARD_MISSING_NONTRIVIAL` (`graph_scm_hicard_missing_nontrivial`): `HICARD_MISSING` with
+  near-deterministic tables drawn again
+- `HICARD_MISSING_TAILS` (`graph_scm_hicard_missing_tails`): `HICARD_MISSING` with heavy-tailed
+  regression targets in 20% of the tables
 
     TrainConfig(prior_type="graph_scm_hicard_missing")
 
@@ -163,4 +167,47 @@ BASE_REALISM = Variant(
     }
 )
 
-__all__ = ["BASE_REALISM", "HICARD_MISSING", "REALISM", "Variant"]
+# ---------------------------------------------------------------------------
+# graph_scm_hicard_missing_nontrivial
+# ---------------------------------------------------------------------------
+# `graph_scm_hicard_missing` without near-deterministic tables (prior axis,
+# `prior_type="graph_scm_hicard_missing_nontrivial"`; `training/docs/rank1-training.md`, H1).
+#
+# `HICARD_MISSING` (unchanged, so that a stage-2 branch on it compares with item 2.1, the v1.2
+# weights) plus `reject_trivial_prob` 1 (`generator.GraphSCM`): a table that the ExtraTrees probe
+# of the dataset filter predicts with an OOB RMSE of at most 0.05 times the mean's is drawn again.
+# With the probe of TabICL and Kumo-Tabular (25 trees of depth 6, at most 3,000 rows), 13% of the
+# classification and 20% of the regression tables of `HICARD_MISSING` at stage-2 sizes are such
+# tables, and none of the 23 classification and 25 regression tables of the development suite
+# (fold 0's train rows). Kumo-Tabular draws them again in its stage 1 (its loader's
+# `keep_trivial_prob` 0) and keeps half in stages 2 and 3; 1 is its stage-1 value. The probe
+# already runs for every table (`filter_unpredictable` is on in the recipe), so the option adds
+# the redraws and no probe. The option changes y, so a run that draws its own regression borders
+# draws them with it.
+HICARD_MISSING_NONTRIVIAL = Variant({**HICARD_MISSING.OPTIONS, "reject_trivial_prob": 1.0})
+
+# ---------------------------------------------------------------------------
+# graph_scm_hicard_missing_tails
+# ---------------------------------------------------------------------------
+# `graph_scm_hicard_missing` with heavy-tailed regression targets (prior axis,
+# `prior_type="graph_scm_hicard_missing_tails"`; `training/docs/rank1-training.md`, H2).
+#
+# `HICARD_MISSING` (unchanged, for the same comparison as above) plus `tail_warp_prob` 0.2
+# (`transforms.WarpTargetTails`, Kumo-Tabular's stage-3 `--y-heavy-tail-prob`): 20% of the
+# regression targets get sdm's random power or exponential warp and are then standardized with
+# their train rows, as inference does. The SCM clips targets at 4 sds, so without it 5.0% of the
+# tables at stage-2 sizes reach 5 train-row sds and 0.5% reach 8 (with it 12% and 6%), against 32%
+# and 20% of the development suite's regression targets. Classification tables are unchanged
+# (the same tables, draw for draw). The option changes y, so the regression borders are drawn
+# with it: a stage-2 run that starts from stage-1 weights needs `redraw_borders`, or it keeps the
+# stage-1 borders, whose last bucket spans 4.2 to 22.6 sds (v1.2's).
+HICARD_MISSING_TAILS = Variant({**HICARD_MISSING.OPTIONS, "tail_warp_prob": 0.2})
+
+__all__ = [
+    "BASE_REALISM",
+    "HICARD_MISSING",
+    "HICARD_MISSING_NONTRIVIAL",
+    "HICARD_MISSING_TAILS",
+    "REALISM",
+    "Variant",
+]
