@@ -1,0 +1,69 @@
+{
+  "kind": "synthetic plumbing only",
+  "model": "tiny random",
+  "device": "cpu",
+  "torch": "2.11.0",
+  "python": "3.14.2",
+  "rows": 64,
+  "features": 6,
+  "experiment_version": "rank1-inference-v1",
+  "records": [
+    {
+      "task": "classification",
+      "arm": "control",
+      "shape": [
+        5,
+        3
+      ],
+      "fit_s": 0.04732716694707051,
+      "predict_s": 0.004907291964627802
+    },
+    {
+      "task": "classification",
+      "arm": "mirror8",
+      "shape": [
+        5,
+        3
+      ],
+      "fit_s": 0.04127687501022592,
+      "predict_s": 0.004490250023081899
+    },
+    {
+      "task": "classification",
+      "arm": "trim8",
+      "shape": [
+        5,
+        3
+      ],
+      "fit_s": 0.03620779101038352,
+      "predict_s": 0.003826708998531103
+    },
+    {
+      "task": "regression",
+      "arm": "control",
+      "shape": [
+        5
+      ],
+      "fit_s": 0.04613287502434105,
+      "predict_s": 0.006009875040035695
+    },
+    {
+      "task": "regression",
+      "arm": "mirror8",
+      "shape": [
+        5
+      ],
+      "fit_s": 0.04399183299392462,
+      "predict_s": 0.005882582976482809
+    },
+    {
+      "task": "regression",
+      "arm": "trim8",
+      "shape": [
+        5
+      ],
+      "fit_s": 0.045771082979626954,
+      "predict_s": 0.005640125018544495
+    }
+  ]
+}

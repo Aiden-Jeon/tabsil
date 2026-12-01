@@ -1,0 +1,266 @@
+{
+  "source_revision": "24383f9b5c3217cef64f1194fefb14e1a268815d",
+  "suites": {
+    "all": {
+      "v12_vs_causilo15_exact": {
+        "all": {
+          "datasets": 51,
+          "splits": 816,
+          "split_wins": 152,
+          "split_ties": 0,
+          "split_losses": 664,
+          "dataset_mean_wins": 6,
+          "dataset_mean_losses": 45,
+          "G_candidate_over_reference": 1.0562723623258299,
+          "dataset_bootstrap_95": [
+            1.0240259089227681,
+            1.1016572147490038
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 816,
+          "observed_only_datasets": 51,
+          "observed_only_G": 1.0562723623258299,
+          "observed_only_wins": 152
+        },
+        "classification": {
+          "datasets": 38,
+          "splits": 594,
+          "split_wins": 122,
+          "split_ties": 0,
+          "split_losses": 472,
+          "dataset_mean_wins": 6,
+          "dataset_mean_losses": 32,
+          "G_candidate_over_reference": 1.064808188901729,
+          "dataset_bootstrap_95": [
+            1.0224338946968883,
+            1.1261462324584393
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 594,
+          "observed_only_datasets": 38,
+          "observed_only_G": 1.064808188901729,
+          "observed_only_wins": 122
+        },
+        "binary": {
+          "datasets": 30,
+          "splits": 438,
+          "split_wins": 93,
+          "split_ties": 0,
+          "split_losses": 345,
+          "dataset_mean_wins": 6,
+          "dataset_mean_losses": 24,
+          "G_candidate_over_reference": 1.074953022335976,
+          "dataset_bootstrap_95": [
+            1.0207435692146374,
+            1.1525848496277333
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 438,
+          "observed_only_datasets": 30,
+          "observed_only_G": 1.074953022335976,
+          "observed_only_wins": 93
+        },
+        "multiclass": {
+          "datasets": 8,
+          "splits": 156,
+          "split_wins": 29,
+          "split_ties": 0,
+          "split_losses": 127,
+          "dataset_mean_wins": 0,
+          "dataset_mean_losses": 8,
+          "G_candidate_over_reference": 1.027610415225983,
+          "dataset_bootstrap_95": [
+            1.015825881240371,
+            1.044388997557976
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 156,
+          "observed_only_datasets": 8,
+          "observed_only_G": 1.027610415225983,
+          "observed_only_wins": 29
+        },
+        "regression": {
+          "datasets": 13,
+          "splits": 222,
+          "split_wins": 30,
+          "split_ties": 0,
+          "split_losses": 192,
+          "dataset_mean_wins": 0,
+          "dataset_mean_losses": 13,
+          "G_candidate_over_reference": 1.0317118071202687,
+          "dataset_bootstrap_95": [
+            1.016200546501892,
+            1.053454638286636
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 222,
+          "observed_only_datasets": 13,
+          "observed_only_G": 1.0317118071202687,
+          "observed_only_wins": 30
+        }
+      },
+      "public_methods": 114,
+      "public_display_missing_cells": 215,
+      "public_partial_coverage_caveat": "An explorer mean is not proof that all of a method's splits ran; inspect published imputed %. No missing all-splits mean is silently RF-filled.",
+      "candidate_failed": 0,
+      "candidate_other_skip_reasons": {},
+      "public_comparison_unit": "dataset mean"
+    },
+    "lite": {
+      "v12_vs_causilo15_exact": {
+        "all": {
+          "datasets": 51,
+          "splits": 51,
+          "split_wins": 5,
+          "split_ties": 0,
+          "split_losses": 46,
+          "dataset_mean_wins": 5,
+          "dataset_mean_losses": 46,
+          "G_candidate_over_reference": 1.0445518327337284,
+          "dataset_bootstrap_95": [
+            1.024401736317771,
+            1.0717895194199338
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 51,
+          "observed_only_datasets": 51,
+          "observed_only_G": 1.0445518327337284,
+          "observed_only_wins": 5
+        },
+        "classification": {
+          "datasets": 38,
+          "splits": 38,
+          "split_wins": 3,
+          "split_ties": 0,
+          "split_losses": 35,
+          "dataset_mean_wins": 3,
+          "dataset_mean_losses": 35,
+          "G_candidate_over_reference": 1.0484371049765622,
+          "dataset_bootstrap_95": [
+            1.0232320935584405,
+            1.0827930288540895
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 38,
+          "observed_only_datasets": 38,
+          "observed_only_G": 1.0484371049765622,
+          "observed_only_wins": 3
+        },
+        "binary": {
+          "datasets": 30,
+          "splits": 30,
+          "split_wins": 3,
+          "split_ties": 0,
+          "split_losses": 27,
+          "dataset_mean_wins": 3,
+          "dataset_mean_losses": 27,
+          "G_candidate_over_reference": 1.052694862627973,
+          "dataset_bootstrap_95": [
+            1.0202939903607915,
+            1.0978950347486147
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 30,
+          "observed_only_datasets": 30,
+          "observed_only_G": 1.052694862627973,
+          "observed_only_wins": 3
+        },
+        "multiclass": {
+          "datasets": 8,
+          "splits": 8,
+          "split_wins": 0,
+          "split_ties": 0,
+          "split_losses": 8,
+          "dataset_mean_wins": 0,
+          "dataset_mean_losses": 8,
+          "G_candidate_over_reference": 1.0326233210270905,
+          "dataset_bootstrap_95": [
+            1.0155435902533818,
+            1.049734167592636
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 8,
+          "observed_only_datasets": 8,
+          "observed_only_G": 1.0326233210270905,
+          "observed_only_wins": 0
+        },
+        "regression": {
+          "datasets": 13,
+          "splits": 13,
+          "split_wins": 2,
+          "split_ties": 0,
+          "split_losses": 11,
+          "dataset_mean_wins": 2,
+          "dataset_mean_losses": 11,
+          "G_candidate_over_reference": 1.0332772410631006,
+          "dataset_bootstrap_95": [
+            1.0102277801019448,
+            1.0632419314331756
+          ],
+          "floored_datasets": [],
+          "candidate_imputed": 0,
+          "reference_imputed": 0,
+          "observed_only_splits": 13,
+          "observed_only_datasets": 13,
+          "observed_only_G": 1.0332772410631006,
+          "observed_only_wins": 2
+        }
+      },
+      "public_methods": 114,
+      "public_display_missing_cells": 215,
+      "public_partial_coverage_caveat": "An explorer mean is not proof that all of a method's splits ran; inspect published imputed %. No missing all-splits mean is silently RF-filled.",
+      "candidate_failed": 0,
+      "candidate_other_skip_reasons": {},
+      "public_comparison_unit": "split 0",
+      "lite_rf_stand_in_cells": 215,
+      "published_ranks_within_reconstructed_bounds": 114,
+      "same_opponent_point_bounds": {
+        "opponents": 113,
+        "v12": [
+          5187,
+          5190
+        ],
+        "causilo15": [
+          5570,
+          5570
+        ],
+        "caveat": "Conservative bounds: overlaps/ties count as 0..1 here."
+      },
+      "insertion_rank_with_display_bounds": {
+        "rank_min": 6,
+        "rank_max_including_ties": 6,
+        "points_min": 5192.0,
+        "points_max": 5195.0,
+        "methods_including_candidate": 115
+      },
+      "regression_only_oracle_insertion": {
+        "rank_min": 5,
+        "rank_max_including_ties": 5,
+        "points_min": 5320.0,
+        "points_max": 5323.0,
+        "methods_including_candidate": 115
+      },
+      "oracle_caveat": "Structural ceiling on Lite only, not a predicted gain or selection rule."
+    }
+  },
+  "all_splits_public_insertion_rank": null,
+  "limitation": "No full public per-split pool: mean-error comparisons are descriptive; they cannot reconstruct all-splits Elo or rank. No official v1.2 submission."
+}

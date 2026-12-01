@@ -1,0 +1,49 @@
+# Prepared package only. No GPU execution is authorized by this file.
+# Default: one H100, actual v1.2 weights, tiny synthetic plumbing/timing.
+# Evaluation mode reuses eval.py, including status reporting and arm-specific caches.
+experiment_name: tabsil
+mlflow_run_name: tabsil-rank1-inference-smoke
+environment:
+  version: databricks_ai_v6
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/eval.py
+      - training/scripts/rank1_eval
+env_variables:
+  TABSIL_MODE: smoke
+  TABSIL_MODEL: hf://aiden-jeon/tabsil@764735f3ab8c366be3f0ed445b0b6aa6ff63f397
+  TABSIL_ARM: mirror8
+  TABSIL_SUITE: dev
+  TABSIL_SHARDS: "1"
+  TABSIL_EVAL_ARGS: --tasks 359958,167210 --folds 1
+max_retries: 0
+timeout_minutes: 10
+command: >-
+  export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src:$CODE_SOURCE_PATH/training/scripts
+  && if [ "$TABSIL_MODE" = smoke ]; then
+  python -m rank1_eval.smoke --model "$TABSIL_MODEL" --device cuda
+  --rows 128 --features 12 --out /tmp/rank1-smoke.json;
+  elif [ "$TABSIL_MODE" = evaluate ]; then
+  python $CODE_SOURCE_PATH/training/scripts/eval.py --suite "$TABSIL_SUITE"
+  --classifier-path "$TABSIL_MODEL" --regressor-path "$TABSIL_MODEL"
+  --rank1-inference "$TABSIL_ARM" --n-estimators 8 --member-kinds numeric-cycle
+  --categories counts --device cuda --seed 0 --shards "$TABSIL_SHARDS"
+  --mlflow --out-dir /tmp/rank1-eval $TABSIL_EVAL_ARGS;
+  else exit 2; fi

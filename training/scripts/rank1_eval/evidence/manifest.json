@@ -1,0 +1,71 @@
+{
+  "space_revision": "24383f9b5c3217cef64f1194fefb14e1a268815d",
+  "upstream_revision": "8e55fb9fd20f0ba453a7f4318c763911ec13d019",
+  "pool": "entrants_models/imputation_yes/tasks_all/datasets_all",
+  "sources": [
+    {
+      "url": "https://huggingface.co/spaces/TabArena/leaderboard/resolve/24383f9b5c3217cef64f1194fefb14e1a268815d/data/pages.sqlite",
+      "bytes": 11169792,
+      "sha256": "285350d72681bfae879b267fb890eabcee71b4b20b7c3f0fc96a5021b322b69d"
+    },
+    {
+      "url": "https://huggingface.co/spaces/TabArena/leaderboard/resolve/24383f9b5c3217cef64f1194fefb14e1a268815d/data/entrants_models/imputation_yes/splits_all/tasks_all/datasets_all/website_leaderboard.csv",
+      "bytes": 24343,
+      "sha256": "b91c73978f1de02e3ec51acc54864bc8ccac71cfb66a805fff71a62672b57ae2"
+    },
+    {
+      "url": "https://huggingface.co/spaces/TabArena/leaderboard/resolve/24383f9b5c3217cef64f1194fefb14e1a268815d/data/entrants_models/imputation_yes/splits_lite/tasks_all/datasets_all/website_leaderboard.csv",
+      "bytes": 24347,
+      "sha256": "63f1a2ac0f897d4b7e0babc27a40a7eab2dee370a3cc9c4d4a7f3c1a2f6ca156"
+    },
+    {
+      "url": "https://data.tabarena.ai/cache/artifacts/tabarena-2026-11-26/methods/Causilo-1.5/results/model_results.parquet",
+      "bytes": 36014,
+      "sha256": "2cf02070ac8e226006dd01088991649b5b807812b5603fd250efb07079938105"
+    },
+    {
+      "url": "runs:/fd8a85ffc1dc4fb3af38094bb11221e2/eval/tabarena/results_per_split.csv",
+      "bytes": 150599,
+      "sha256": "0b40ed28d51fec280bee56f9eb37cbd3a4d7bfb953ecaa7c6992f06717c05dfe"
+    },
+    {
+      "url": "runs:/fd8a85ffc1dc4fb3af38094bb11221e2/eval/tabarena/tasks.csv",
+      "bytes": 78134,
+      "sha256": "334496e84cd635c76f33e9398cce276c9a81d1afbaca9e4e495e8a06261f2457"
+    },
+    {
+      "url": "runs:/fd8a85ffc1dc4fb3af38094bb11221e2/eval/tabarena/summary.json",
+      "bytes": 20334,
+      "sha256": "b7ef913afba64f460dae8aed25f234ee50ed7e82842cfa40342ae586db44a9e4"
+    },
+    {
+      "url": "runs:/1772c7aa917e4e269acf09b2529daf64/eval/tabarena-lite/results_per_split.csv",
+      "bytes": 10100,
+      "sha256": "a2bb9fe8649dbeff02ced901ab40ae6abeab85af097da9574ae878d336501ea2"
+    },
+    {
+      "url": "runs:/1772c7aa917e4e269acf09b2529daf64/eval/tabarena-lite/tasks.csv",
+      "bytes": 5136,
+      "sha256": "d8ded4bf65ecc57bad080f13d424f30650d7a72b5463e5f2a7af642b526a3be1"
+    },
+    {
+      "url": "runs:/1772c7aa917e4e269acf09b2529daf64/eval/tabarena-lite/summary.json",
+      "bytes": 19939,
+      "sha256": "58dae2b98ffc2c9379a7abc5471b806b159f66ebff6ca3f66c3db76c40946b1c"
+    }
+  ],
+  "note": "Public explorer errors have six significant digits and are dataset means. Only Lite means are split scores. v1.2 is a single-fit harness result. Causilo raw scores describe the hosted Causilo 1.5 entry, not an evaluation of arbitrary current defaults. The pinned registry documents classification 1.5.1/E4 and regression 1.5.0/E8; the current model card says 1.5.1 is pending.",
+  "files": {
+    "causilo15.csv": "547b62d970c3675b25d8f739c969b128616079dd2a3f4f709d981e25e4430c4d",
+    "datasets_all.csv": "60d2c50dd9d8bc36bf7767d902669d2c483a49ce1e80247b9aa0c0656b5c1654",
+    "datasets_lite.csv": "8f9d4c7bd041ee21e471a7ef3abed1fd27ed3d5db46d4ecd4b58bb87ad868049",
+    "leaderboard_all.csv": "ff54939e4966d32c393f49df968679d6f5840a7b07f1833d2016ea58b609c739",
+    "leaderboard_lite.csv": "db86bf5c95434354a2dd60a7eb7d4abeab1aaeead4f9d43120c1e3dc82e9763d",
+    "public_all.csv": "c29f25c8159cef25ae942d4e4c53333d16068b54c6e10956753da5a95b0e30c0",
+    "public_lite.csv": "2850dc5b4c5de8f8fe1cc9cf1668fcfb78a723f64113ff4dcb4f8cee3de05576",
+    "tasks_all.csv": "1e15e036dc27c2301ead979ae271a18029fc4439b4d8ce12abfc73dd0a8a055f",
+    "tasks_lite.csv": "a3d66d66302fc809ac68ee1e76824979cf4d698dca0ceb6b8a895116cb0bd7c1",
+    "v12_all.csv": "953bc5f61b0606504193ef903f58e1782a3d09626a4c49f57a102a60bd39e533",
+    "v12_lite.csv": "1eb72d8a81c1a724edef3d92b16690a8cbadf43393d8441393bf3a2e5c594b81"
+  }
+}

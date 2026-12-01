@@ -1,0 +1,50 @@
+{
+  "read_date": "2026-12-01",
+  "sources": [
+    {
+      "url": "https://github.com/nums-ai/causilo/tree/9507adc1a700b8f39a80355f7e18be3eb232b85c",
+      "bytes": 5457,
+      "sha256": "a4eddc69a5ba4467e331431d4f4cbda6992ce48502f3040c72ca96358342e34a"
+    },
+    {
+      "url": "https://huggingface.co/nums-ai/causilo-1.5/blob/c2109e225b6cad0e827acf2e454c82fc550f5e7e/README.md",
+      "bytes": 5240,
+      "sha256": "451e0ef33c65d1c0fe08b390de332d70307118cff30e22f7bc75588ce0df9246"
+    },
+    {
+      "url": "https://nums.world/blog/causilo-1-5/",
+      "bytes": 709830,
+      "sha256": "351d028bfc3174746ad97be9f8427cfff494d3d58ddd6a0c5dd574ce6e245836"
+    },
+    {
+      "url": "https://arxiv.org/html/2609.22866v1",
+      "bytes": 210457,
+      "sha256": "60d159a40ff19ec3ba47a98eb1bb0e8c810c07941fa96c88415a30c4700fcb4d"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/nums-ai/causilo/d06b19e304e09ae94f672f3131f42cf3b7a15515/src/causilo/v1_5/data/ensemble.py",
+      "bytes": 4436,
+      "sha256": "07f3a6d90cc3e433b9d913ba0c48dad11c79b7e03f6b60d0cbf3938863ec7570"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/nums-ai/causilo/d06b19e304e09ae94f672f3131f42cf3b7a15515/src/causilo/model_selection.py",
+      "bytes": 3914,
+      "sha256": "ea103fe2b6fa8c14b9ae7c8b59d87badf5df456d7563731838752f474f5c2cfe"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/autogluon/tabarena/8e55fb9fd20f0ba453a7f4318c763911ec13d019/packages/tabarena/src/tabarena/models/causilo/info.py",
+      "bytes": 4027,
+      "sha256": "802927928686dd18da497332cbddfc1180ccebe1e2aac600b607ca6e2ffebcf8"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/autogluon/tabarena/8e55fb9fd20f0ba453a7f4318c763911ec13d019/packages/tabarena/src/tabarena/models/tabsil/model.py",
+      "bytes": 9753,
+      "sha256": "a7c135552920eb3f62dedd573f7a534f832bbccf724f95b6dc5e4b86a78f4647"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/autogluon/tabarena/8e55fb9fd20f0ba453a7f4318c763911ec13d019/packages/tabarena/src/tabarena/plot/interactive/per_dataset_explorer.py",
+      "bytes": 23723,
+      "sha256": "99f57af56abafe7ed6907d9a190e1a9ebe56f0f74678b8c8c9b006ab6d1f5e87"
+    }
+  ]
+}

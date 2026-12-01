@@ -1,0 +1,571 @@
+method,group,datasets,public_observed_means,public_missing_means,published_imputed_pct,floored_means,candidate_wins_certain,candidate_losses_certain,rounding_overlap_or_tie,G_on_observed_means
+Causilo 1.5 (default),all,51,51,0,0.0,0,5,46,0,1.0445518713805804
+Causilo 1.5 (default),classification,38,38,0,0.0,0,3,35,0,1.0484372552879255
+Causilo 1.5 (default),binary,30,30,0,0.0,0,3,27,0,1.0526949591802335
+Causilo 1.5 (default),multiclass,8,8,0,0.0,0,0,8,0,1.0326236690695705
+Causilo 1.5 (default),regression,13,13,0,0.0,0,2,11,0,1.0332769580226686
+Kumo-Tabular (default),all,51,51,0,0.0,0,9,42,0,1.0376289975829656
+Kumo-Tabular (default),classification,38,38,0,0.0,0,6,32,0,1.040318028909197
+Kumo-Tabular (default),binary,30,30,0,0.0,0,5,25,0,1.043795636951876
+Kumo-Tabular (default),multiclass,8,8,0,0.0,0,1,7,0,1.0273798747842582
+Kumo-Tabular (default),regression,13,13,0,0.0,0,3,10,0,1.0298085393247403
+LimiX-2-1016 (default),all,51,51,0,0.0,0,14,37,0,1.0448632856769668
+LimiX-2-1016 (default),classification,38,38,0,0.0,0,12,26,0,1.047037454393129
+LimiX-2-1016 (default),binary,30,30,0,0.0,0,9,21,0,1.043186833566295
+LimiX-2-1016 (default),multiclass,8,8,0,0.0,0,3,5,0,1.0616043000239905
+LimiX-2-1016 (default),regression,13,13,0,0.0,0,2,11,0,1.038533874621168
+Seldon (default),all,51,51,0,0.0,0,14,37,0,1.0238477574542821
+Seldon (default),classification,38,38,0,0.0,0,10,28,0,1.0295118209810705
+Seldon (default),binary,30,30,0,0.0,0,8,22,0,1.0341083459023734
+Seldon (default),multiclass,8,8,0,0.0,0,2,6,0,1.0124560776391383
+Seldon (default),regression,13,13,0,0.0,0,4,9,0,1.0074693089819196
+Kumo-Tabular-Medium (default),all,51,51,0,0.0,0,17,34,0,1.0150516860169188
+Kumo-Tabular-Medium (default),classification,38,38,0,0.0,0,14,24,0,1.0143164864771244
+Kumo-Tabular-Medium (default),binary,30,30,0,0.0,0,11,19,0,1.0144591322055752
+Kumo-Tabular-Medium (default),multiclass,8,8,0,0.0,0,3,5,0,1.013781743612063
+Kumo-Tabular-Medium (default),regression,13,13,0,0.0,0,3,10,0,1.0172037876874136
+TabPFN-3.5 (default),all,51,51,0,0.0,0,24,27,0,0.9893108727497814
+TabPFN-3.5 (default),classification,38,38,0,0.0,0,18,20,0,0.9869635442983582
+TabPFN-3.5 (default),binary,30,30,0,0.0,0,12,18,0,0.9860126253141475
+TabPFN-3.5 (default),multiclass,8,8,0,0.0,0,6,2,0,0.990537665406447
+TabPFN-3.5 (default),regression,13,13,0,0.0,0,6,7,0,0.9962043530586643
+Lattice (default),all,51,51,0,0.0,0,34,17,0,0.9686534533378255
+Lattice (default),classification,38,38,0,0.0,0,27,11,0,0.9563764362976053
+Lattice (default),binary,30,30,0,0.0,0,21,9,0,0.9413381726137564
+Lattice (default),multiclass,8,8,0,0.0,0,6,2,0,1.0149411372582744
+Lattice (default),regression,13,13,0,0.0,0,7,6,0,1.0054512132803124
+Seldon-Mini (default),all,51,51,0,0.0,0,28,23,0,0.9701182081959981
+Seldon-Mini (default),classification,38,38,0,0.0,0,21,17,0,0.959206606188783
+Seldon-Mini (default),binary,30,30,0,0.0,0,17,13,0,0.9492743002105211
+Seldon-Mini (default),multiclass,8,8,0,0.0,0,4,4,0,0.9973872288082949
+Seldon-Mini (default),regression,13,13,0,0.0,0,7,6,0,1.0027305718358537
+Inpriora (default),all,51,51,0,0.0,0,30,21,0,0.9850508495126302
+Inpriora (default),classification,38,38,0,0.0,0,24,14,0,0.9774835254261143
+Inpriora (default),binary,30,30,0,0.0,0,18,12,0,0.974948568429281
+Inpriora (default),multiclass,8,8,0,0.0,0,6,2,0,0.9870484564341139
+Inpriora (default),regression,13,13,0,0.0,0,6,7,0,1.0075082916105753
+TabFM (default),all,51,51,0,0.0,0,24,27,0,0.9865055418124056
+TabFM (default),classification,38,38,0,0.0,0,15,23,0,0.9856443356848447
+TabFM (default),binary,30,30,0,0.0,0,12,18,0,0.9828210438247427
+TabFM (default),multiclass,8,8,0,0.0,0,3,5,0,0.9963041029959421
+TabFM (default),regression,13,13,0,0.0,0,9,4,0,0.989027230492787
+Kumo-Tabular-Small (default),all,51,51,0,0.0,0,31,19,1,0.9656794998189686
+Kumo-Tabular-Small (default),classification,38,38,0,0.0,0,24,13,1,0.9524124147741875
+Kumo-Tabular-Small (default),binary,30,30,0,0.0,0,19,10,1,0.9442670696783767
+Kumo-Tabular-Small (default),multiclass,8,8,0,0.0,0,5,3,0,0.9835882019188498
+Kumo-Tabular-Small (default),regression,13,13,0,0.0,0,7,6,0,1.0055293539747245
+Causilo (default),all,51,51,0,0.0,0,32,19,0,0.9667613292409142
+Causilo (default),classification,38,38,0,0.0,0,24,14,0,0.9580155815726485
+Causilo (default),binary,30,30,0,0.0,0,19,11,0,0.9502010908063477
+Causilo (default),multiclass,8,8,0,0.0,0,5,3,0,0.9878966275420765
+Causilo (default),regression,13,13,0,0.0,0,8,5,0,0.9927862886339441
+TabPFN-3.5-Fast (default),all,51,51,0,0.0,0,30,21,0,0.9615420921440697
+TabPFN-3.5-Fast (default),classification,38,38,0,0.0,0,21,17,0,0.9557878447767376
+TabPFN-3.5-Fast (default),binary,30,30,0,0.0,0,14,16,0,0.9484848138853011
+TabPFN-3.5-Fast (default),multiclass,8,8,0,0.0,0,7,1,0,0.9836785647036649
+TabPFN-3.5-Fast (default),regression,13,13,0,0.0,0,9,4,0,0.9785616010331132
+Mitra-v2 (default),all,51,51,0,0.0,0,34,17,0,0.9772626149486346
+Mitra-v2 (default),classification,38,38,0,0.0,0,24,14,0,0.970600803280834
+Mitra-v2 (default),binary,30,30,0,0.0,0,19,11,0,0.9804256703732743
+Mitra-v2 (default),multiclass,8,8,0,0.0,0,5,3,0,0.9346263988000688
+Mitra-v2 (default),regression,13,13,0,0.0,0,10,3,0,0.9969989270759421
+EXAONE-Tabular (default),all,51,51,0,0.0,0,37,14,0,0.9563659234226346
+EXAONE-Tabular (default),classification,38,38,0,0.0,0,25,13,0,0.9490245145299517
+EXAONE-Tabular (default),binary,30,30,0,0.0,0,19,11,0,0.9457869085710189
+EXAONE-Tabular (default),multiclass,8,8,0,0.0,0,6,2,0,0.9612645544425017
+EXAONE-Tabular (default),regression,13,13,0,0.0,0,12,1,0,0.9781526694825827
+TabSil (default),all,51,51,0,0.0,0,39,12,0,0.9633270500344728
+TabSil (default),classification,38,38,0,0.0,0,28,10,0,0.9562257690984116
+TabSil (default),binary,30,30,0,0.0,0,21,9,0,0.948294115374144
+TabSil (default),multiclass,8,8,0,0.0,0,7,1,0,0.9865648701273204
+TabSil (default),regression,13,13,0,0.0,0,11,2,0,0.9843884602763889
+Lattice-tiny (default),all,51,51,0,0.0,0,43,8,0,0.9446453931230341
+Lattice-tiny (default),classification,38,38,0,0.0,0,33,5,0,0.9290024770588676
+Lattice-tiny (default),binary,30,30,0,0.0,0,26,4,0,0.9143200250164392
+Lattice-tiny (default),multiclass,8,8,0,0.0,0,7,1,0,0.9861926772549705
+Lattice-tiny (default),regression,13,13,0,0.0,0,10,3,0,0.991897478668405
+TabAbax (default),all,51,51,0,0.0,0,39,12,0,0.9340433478430921
+TabAbax (default),classification,38,38,0,0.0,0,31,7,0,0.9140959029609821
+TabAbax (default),binary,30,30,0,0.0,0,24,6,0,0.9104445845634948
+TabAbax (default),multiclass,8,8,0,0.0,0,7,1,0,0.9279192462217541
+TabAbax (default),regression,13,13,0,0.0,0,8,5,0,0.9948822106130956
+TabPFN-3 (default),all,51,51,0,0.0,0,41,10,0,0.9311866731346737
+TabPFN-3 (default),classification,38,38,0,0.0,0,30,8,0,0.9147813897600965
+TabPFN-3 (default),binary,30,30,0,0.0,0,23,7,0,0.9079827459213387
+TabPFN-3 (default),multiclass,8,8,0,0.0,0,7,1,0,0.9407328056928819
+TabPFN-3 (default),regression,13,13,0,0.0,0,11,2,0,0.9808469426947254
+Xiaomi-TabLDM (default),all,51,51,0,0.0,0,42,9,0,0.9121905240096315
+Xiaomi-TabLDM (default),classification,38,38,0,0.0,0,30,8,0,0.8914578401388032
+Xiaomi-TabLDM (default),binary,30,30,0,0.0,0,23,7,0,0.8914800921012412
+Xiaomi-TabLDM (default),multiclass,8,8,0,0.0,0,7,1,0,0.8913744002262962
+Xiaomi-TabLDM (default),regression,13,13,0,0.0,0,12,1,0,0.9755998875791887
+TabPFN-2.6 (default),all,51,51,0,0.0,0,49,2,0,0.9146144718573398
+TabPFN-2.6 (default),classification,38,38,0,0.0,0,37,1,0,0.8966647181314864
+TabPFN-2.6 (default),binary,30,30,0,0.0,0,29,1,0,0.8925821186649006
+TabPFN-2.6 (default),multiclass,8,8,0,0.0,0,8,0,0,0.9121414755502835
+TabPFN-2.6 (default),regression,13,13,0,0.0,0,12,1,0,0.9691698120403255
+RealTabPFN-2.5 (tuned + ensemble),all,51,51,0,0.0,0,45,6,0,0.9314538118036095
+RealTabPFN-2.5 (tuned + ensemble),classification,38,38,0,0.0,0,34,4,0,0.9167162416145891
+RealTabPFN-2.5 (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.8910615627254692
+RealTabPFN-2.5 (tuned + ensemble),multiclass,8,8,0,0.0,0,5,3,0,1.0196755010533187
+RealTabPFN-2.5 (tuned + ensemble),regression,13,13,0,0.0,0,11,2,0,0.9759053968984963
+TabICLv2 (default),all,51,51,0,0.0,0,43,8,0,0.9087800859276249
+TabICLv2 (default),classification,38,38,0,0.0,0,30,8,0,0.8923428064149791
+TabICLv2 (default),binary,30,30,0,0.0,0,23,7,0,0.8969964536967012
+TabICLv2 (default),multiclass,8,8,0,0.0,0,7,1,0,0.875105634881591
+TabICLv2 (default),regression,13,13,0,0.0,0,13,0,0,0.9585841667352067
+TabH2O (default),all,51,51,0,0.0,0,45,6,0,0.8898299156460903
+TabH2O (default),classification,38,38,0,0.0,0,32,6,0,0.8696758399453975
+TabH2O (default),binary,30,30,0,0.0,0,25,5,0,0.8684587927663341
+TabH2O (default),multiclass,8,8,0,0.0,0,7,1,0,0.8742549764872394
+TabH2O (default),regression,13,13,0,0.0,0,13,0,0,0.9514597922190621
+RealTabPFN-2.5 (tuned),all,51,51,0,0.0,0,50,1,0,0.9073126457687264
+RealTabPFN-2.5 (tuned),classification,38,38,0,0.0,0,37,1,0,0.8878951451432202
+RealTabPFN-2.5 (tuned),binary,30,30,0,0.0,0,30,0,0,0.8812465535988169
+RealTabPFN-2.5 (tuned),multiclass,8,8,0,0.0,0,7,1,0,0.9132772052021177
+RealTabPFN-2.5 (tuned),regression,13,13,0,0.0,0,13,0,0,0.9665405915417278
+RealTabPFN-2.5 (default),all,51,51,0,0.0,0,46,5,0,0.901321687816132
+RealTabPFN-2.5 (default),classification,38,38,0,0.0,0,33,5,0,0.8847108941403948
+RealTabPFN-2.5 (default),binary,30,30,0,0.0,0,26,4,0,0.8751952484546319
+RealTabPFN-2.5 (default),multiclass,8,8,0,0.0,0,7,1,0,0.9213252314962207
+RealTabPFN-2.5 (default),regression,13,13,0,0.0,0,13,0,0,0.9516861321617206
+TabDPT-1.3 (default),all,51,51,0,0.0,0,45,6,0,0.8797470302639478
+TabDPT-1.3 (default),classification,38,38,0,0.0,0,33,5,0,0.8554854503759534
+TabDPT-1.3 (default),binary,30,30,0,0.0,0,26,4,0,0.8694800642182962
+TabDPT-1.3 (default),multiclass,8,8,0,0.0,0,7,1,0,0.8049823787300106
+TabDPT-1.3 (default),regression,13,13,0,0.0,0,12,1,0,0.9546828260725715
+FTFM (default),all,51,38,13,25.49,0,27,11,0,0.9475269179706229
+FTFM (default),classification,38,38,0,25.49,0,27,11,0,0.9475269179706229
+FTFM (default),binary,30,30,0,25.49,0,21,9,0,0.9501347820781759
+FTFM (default),multiclass,8,8,0,25.49,0,6,2,0,0.9378110172753084
+FTFM (default),regression,13,0,13,25.49,0,0,0,0,
+RealMLP (tuned + ensemble),all,51,51,0,0.0,0,46,5,0,0.8692513530154057
+RealMLP (tuned + ensemble),classification,38,38,0,0.0,0,33,5,0,0.8446394590321593
+RealMLP (tuned + ensemble),binary,30,30,0,0.0,0,26,4,0,0.8455313762541798
+RealMLP (tuned + ensemble),multiclass,8,8,0,0.0,0,7,1,0,0.8413031407764675
+RealMLP (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.9453831616122821
+TabM-A (tuned + ensemble),all,51,51,0,0.0,0,49,2,0,0.8647424765500162
+TabM-A (tuned + ensemble),classification,38,38,0,0.0,0,36,2,0,0.8366757981754087
+TabM-A (tuned + ensemble),binary,30,30,0,0.0,0,28,2,0,0.8424501777228216
+TabM-A (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.8153721684859356
+TabM-A (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.9522988789825868
+RealMLP (tuned),all,51,51,0,0.0,0,46,5,0,0.8514559272002098
+RealMLP (tuned),classification,38,38,0,0.0,0,33,5,0,0.8250323099472732
+RealMLP (tuned),binary,30,30,0,0.0,0,26,4,0,0.8218676361223552
+RealMLP (tuned),multiclass,8,8,0,0.0,0,7,1,0,0.8370087507937185
+RealMLP (tuned),regression,13,13,0,0.0,0,13,0,0,0.9336468827827651
+TabDPT (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.8661464517663848
+TabDPT (tuned + ensemble),classification,38,38,0,0.0,0,38,0,0,0.8354260096964959
+TabDPT (tuned + ensemble),binary,30,30,0,0.0,0,30,0,0,0.8494195684377731
+TabDPT (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7849725704941746
+TabDPT (tuned + ensemble),regression,13,13,0,0.0,0,12,1,0,0.962575791489258
+TabDPT-Turbo (default),all,51,51,0,0.0,0,47,4,0,0.8470889627104929
+TabDPT-Turbo (default),classification,38,38,0,0.0,0,34,4,0,0.8151368066885079
+TabDPT-Turbo (default),binary,30,30,0,0.0,0,26,4,0,0.8301589479233134
+TabDPT-Turbo (default),multiclass,8,8,0,0.0,0,8,0,0,0.7611849495011741
+TabDPT-Turbo (default),regression,13,13,0,0.0,0,13,0,0,0.9478510153180013
+LightPFN (default),all,51,51,0,0.0,0,48,3,0,0.8528092222632598
+LightPFN (default),classification,38,38,0,0.0,0,35,3,0,0.832636665828409
+LightPFN (default),binary,30,30,0,0.0,0,27,3,0,0.8071655030111302
+LightPFN (default),multiclass,8,8,0,0.0,0,8,0,0,0.9355221022865258
+LightPFN (default),regression,13,13,0,0.0,0,13,0,0,0.9146211468981562
+TabM-A (tuned),all,51,51,0,0.0,0,48,3,0,0.8412664079962489
+TabM-A (tuned),classification,38,38,0,0.0,0,35,3,0,0.809774325011564
+TabM-A (tuned),binary,30,30,0,0.0,0,28,2,0,0.8140408958020652
+TabM-A (tuned),multiclass,8,8,0,0.0,0,7,1,0,0.7939728919161163
+TabM-A (tuned),regression,13,13,0,0.0,0,13,0,0,0.9405190627240956
+MLP-A (tuned + ensemble),all,51,51,0,0.0,0,51,0,0,0.8522687895628804
+MLP-A (tuned + ensemble),classification,38,38,0,0.0,0,38,0,0,0.8240771810378907
+MLP-A (tuned + ensemble),binary,30,30,0,0.0,0,30,0,0,0.831544831752356
+MLP-A (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7966658722460985
+MLP-A (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.9403270452025341
+TabM (tuned + ensemble),all,51,51,0,0.0,0,47,4,0,0.8517905658755589
+TabM (tuned + ensemble),classification,38,38,0,0.0,0,34,4,0,0.8263890576561798
+TabM (tuned + ensemble),binary,30,30,0,0.0,0,28,2,0,0.8246695403116683
+TabM (tuned + ensemble),multiclass,8,8,0,0.0,0,6,2,0,0.8328692409288071
+TabM (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.9306068040738015
+CatBoost (tuned),all,51,51,0,0.0,0,49,2,0,0.8461605070071965
+CatBoost (tuned),classification,38,38,0,0.0,0,36,2,0,0.8239416459326864
+CatBoost (tuned),binary,30,30,0,0.0,0,28,2,0,0.8061240119551168
+CatBoost (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.8943369902525846
+CatBoost (tuned),regression,13,13,0,0.0,0,13,0,0,0.9146031571297335
+LightGBM (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.8292115339456559
+LightGBM (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.803206516589627
+LightGBM (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.8017315613766188
+LightGBM (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.8087618064725202
+LightGBM (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.9101546601501928
+CatBoost (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.843057108491628
+CatBoost (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.8197795342375868
+CatBoost (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.803946851560321
+CatBoost (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.8819796638427834
+CatBoost (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.914958474339291
+iLTM (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.8386845076402838
+iLTM (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.8141092817833004
+iLTM (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.8228982764321299
+iLTM (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7819784449322378
+iLTM (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.9148561929003848
+TabDPT (tuned),all,51,51,0,0.0,0,50,1,0,0.8474086537347749
+TabDPT (tuned),classification,38,38,0,0.0,0,38,0,0,0.8127598499827603
+TabDPT (tuned),binary,30,30,0,0.0,0,30,0,0,0.8253352188170416
+TabDPT (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.7672850395012615
+TabDPT (tuned),regression,13,13,0,0.0,0,12,1,0,0.9573928696983854
+ModernNCA (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.8379831671280435
+ModernNCA (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.8132202800482884
+ModernNCA (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.8178600450644824
+ModernNCA (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.796054372294325
+ModernNCA (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.9147754351903837
+ChimeraBoost (tuned + ensemble),all,51,51,0,0.0,0,49,2,0,0.829293976593542
+ChimeraBoost (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.8077379250546021
+ChimeraBoost (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.8163993384746566
+ChimeraBoost (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7760681102793824
+ChimeraBoost (tuned + ensemble),regression,13,13,0,0.0,0,12,1,0,0.8956591596780513
+TabM (tuned),all,51,51,0,0.0,0,48,3,0,0.845973123699604
+TabM (tuned),classification,38,38,0,0.0,0,35,3,0,0.8199427989690244
+TabM (tuned),binary,30,30,0,0.0,0,29,1,0,0.816605530685986
+TabM (tuned),multiclass,8,8,0,0.0,0,6,2,0,0.8325794797086113
+TabM (tuned),regression,13,13,0,0.0,0,13,0,0,0.9268970874238526
+LimiX (default),all,51,51,0,0.0,0,49,2,0,0.8550106347106007
+LimiX (default),classification,38,38,0,0.0,0,37,1,0,0.841821651133749
+LimiX (default),binary,30,30,0,0.0,0,29,1,0,0.8221900536559371
+LimiX (default),multiclass,8,8,0,0.0,0,8,0,0,0.9197072582884689
+LimiX (default),regression,13,13,0,0.0,0,12,1,0,0.8947597753807341
+TabPack (default),all,51,51,0,0.0,0,51,0,0,0.8439837681345107
+TabPack (default),classification,38,38,0,0.0,0,38,0,0,0.8158836908705253
+TabPack (default),binary,30,30,0,0.0,0,30,0,0,0.8185337707825637
+TabPack (default),multiclass,8,8,0,0.0,0,8,0,0,0.8060220793168261
+TabPack (default),regression,13,13,0,0.0,0,13,0,0,0.9317950572760934
+XGBoost (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.8246018232078854
+XGBoost (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.7992147875173989
+XGBoost (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.7957755276908133
+XGBoost (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.8122449209559325
+XGBoost (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.9035287055580111
+ChimeraBoost (tuned),all,51,51,0,0.0,0,48,3,0,0.8211599518858251
+ChimeraBoost (tuned),classification,38,38,0,0.0,0,36,2,0,0.7993545996386225
+ChimeraBoost (tuned),binary,30,30,0,0.0,0,28,2,0,0.8073035826955615
+ChimeraBoost (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.7702367261763997
+ChimeraBoost (tuned),regression,13,13,0,0.0,0,12,1,0,0.8883692322604249
+CatBoost (default),all,51,51,0,0.0,0,49,2,0,0.8213492471423364
+CatBoost (default),classification,38,38,0,0.0,0,36,2,0,0.799331130226038
+CatBoost (default),binary,30,30,0,0.0,0,28,2,0,0.8068370128233642
+CatBoost (default),multiclass,8,8,0,0.0,0,8,0,0,0.7718006774263936
+CatBoost (default),regression,13,13,0,0.0,0,13,0,0,0.8892492196169124
+ModernNCA (tuned),all,51,51,0,0.0,0,50,1,0,0.8322795463353341
+ModernNCA (tuned),classification,38,38,0,0.0,0,37,1,0,0.8142159262038147
+ModernNCA (tuned),binary,30,30,0,0.0,0,29,1,0,0.8197495024065343
+ModernNCA (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.7937956420595519
+ModernNCA (tuned),regression,13,13,0,0.0,0,13,0,0,0.8874115148299785
+LightGBM (tuned),all,51,51,0,0.0,0,51,0,0,0.8199843657315706
+LightGBM (tuned),classification,38,38,0,0.0,0,38,0,0,0.7937972416898016
+LightGBM (tuned),binary,30,30,0,0.0,0,30,0,0,0.7896844630738549
+LightGBM (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.8094118451621743
+LightGBM (tuned),regression,13,13,0,0.0,0,13,0,0,0.9015902879669233
+XGBoost (tuned),all,51,51,0,0.0,0,50,1,0,0.8224904794166668
+XGBoost (tuned),classification,38,38,0,0.0,0,37,1,0,0.7963741448785955
+XGBoost (tuned),binary,30,30,0,0.0,0,29,1,0,0.7914296205726503
+XGBoost (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.8151928169572976
+XGBoost (tuned),regression,13,13,0,0.0,0,13,0,0,0.9038452580865186
+xRFM (tuned + ensemble),all,51,51,0,0.0,0,49,2,0,0.8275698408049591
+xRFM (tuned + ensemble),classification,38,38,0,0.0,0,36,2,0,0.7978846943860229
+xRFM (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.7949393321574993
+xRFM (tuned + ensemble),multiclass,8,8,0,0.0,0,7,1,0,0.809027327131522
+xRFM (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.920826630417829
+TabSwift (default),all,51,51,0,0.0,0,49,2,0,0.8167204024199377
+TabSwift (default),classification,38,38,0,0.0,0,36,2,0,0.7810466021014791
+TabSwift (default),binary,30,30,0,0.0,0,28,2,0,0.8009062009324069
+TabSwift (default),multiclass,8,8,0,0.0,0,8,0,0,0.7108603472755392
+TabSwift (default),regression,13,13,0,0.0,0,13,0,0,0.9306164861235213
+TabPFNv2 (tuned + ensemble),all,51,33,18,35.29,0,31,2,0,0.868689464629349
+TabPFNv2 (tuned + ensemble),classification,38,26,12,35.29,0,25,1,0,0.843419786542016
+TabPFNv2 (tuned + ensemble),binary,30,20,10,35.29,0,19,1,0,0.8335249400041682
+TabPFNv2 (tuned + ensemble),multiclass,8,6,2,35.29,0,6,0,0,0.8772588129805954
+TabPFNv2 (tuned + ensemble),regression,13,7,6,35.29,0,6,1,0,0.9693587932488057
+CTBoost (tuned + ensemble),all,51,51,0,0.0,0,49,2,0,0.8107149509460468
+CTBoost (tuned + ensemble),classification,38,38,0,0.0,0,36,2,0,0.7942733821344127
+CTBoost (tuned + ensemble),binary,30,30,0,0.0,0,28,2,0,0.7981943484558355
+CTBoost (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7797405304267858
+CTBoost (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8607523718334286
+Mitra (default),all,51,33,18,35.29,0,32,1,0,0.8550177195634181
+Mitra (default),classification,38,26,12,35.29,0,25,1,0,0.836611012556953
+Mitra (default),binary,30,20,10,35.29,0,19,1,0,0.8307913661883499
+Mitra (default),multiclass,8,6,2,35.29,0,6,0,0,0.8563058648595374
+Mitra (default),regression,13,7,6,35.29,0,7,0,0,0.9270023360065275
+iLTM (tuned),all,51,51,0,0.0,0,48,3,0,0.8223500074684129
+iLTM (tuned),classification,38,38,0,0.0,0,35,3,0,0.7969994454992735
+iLTM (tuned),binary,30,30,0,0.0,0,27,3,0,0.8053933407990506
+iLTM (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.766294065653357
+iLTM (tuned),regression,13,13,0,0.0,0,13,0,0,0.9011699316430214
+ChimeraBoost (default),all,51,51,0,0.0,0,47,4,0,0.8004021881678132
+ChimeraBoost (default),classification,38,38,0,0.0,0,35,3,0,0.7754198381710934
+ChimeraBoost (default),binary,30,30,0,0.0,0,28,2,0,0.7919287151041143
+ChimeraBoost (default),multiclass,8,8,0,0.0,0,7,1,0,0.7165186050147265
+ChimeraBoost (default),regression,13,13,0,0.0,0,12,1,0,0.8781384844622212
+xRFM (tuned),all,51,51,0,0.0,0,50,1,0,0.8138891513428539
+xRFM (tuned),classification,38,38,0,0.0,0,37,1,0,0.7818596735929233
+xRFM (tuned),binary,30,30,0,0.0,0,30,0,0,0.7781840178995141
+xRFM (tuned),multiclass,8,8,0,0.0,0,7,1,0,0.795798679214024
+xRFM (tuned),regression,13,13,0,0.0,0,13,0,0,0.9152365005385035
+TabDPT (default),all,51,51,0,0.0,0,51,0,0,0.8069842546825589
+TabDPT (default),classification,38,38,0,0.0,0,38,0,0,0.7644004152653211
+TabDPT (default),binary,30,30,0,0.0,0,30,0,0,0.7869663316339163
+TabDPT (default),multiclass,8,8,0,0.0,0,8,0,0,0.685391589538658
+TabDPT (default),regression,13,13,0,0.0,0,13,0,0,0.945554168220142
+MLP-A (tuned),all,51,51,0,0.0,0,50,1,0,0.8168496035917139
+MLP-A (tuned),classification,38,38,0,0.0,0,37,1,0,0.7829958750438076
+MLP-A (tuned),binary,30,30,0,0.0,0,29,1,0,0.7923039728137778
+MLP-A (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.7490539975802729
+MLP-A (tuned),regression,13,13,0,0.0,0,13,0,0,0.9244340630947121
+TabM (default),all,51,51,0,0.0,0,49,2,0,0.8009966926256072
+TabM (default),classification,38,38,0,0.0,0,36,2,0,0.7690294926203959
+TabM (default),binary,30,30,0,0.0,0,29,1,0,0.7736175846831782
+TabM (default),multiclass,8,8,0,0.0,0,7,1,0,0.7520651775948056
+TabM (default),regression,13,13,0,0.0,0,13,0,0,0.9022633371883135
+CTBoost (tuned),all,51,51,0,0.0,0,50,1,0,0.8033927677668204
+CTBoost (tuned),classification,38,38,0,0.0,0,37,1,0,0.7863346888972974
+CTBoost (tuned),binary,30,30,0,0.0,0,29,1,0,0.7860764610662361
+CTBoost (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.7873037989942984
+CTBoost (tuned),regression,13,13,0,0.0,0,13,0,0,0.855406225406698
+TabICL (default),all,51,36,15,29.41,0,33,2,1,0.8225739978257913
+TabICL (default),classification,38,36,2,29.41,0,33,2,1,0.8225739978257913
+TabICL (default),binary,30,29,1,29.41,0,27,1,1,0.8417629783907457
+TabICL (default),multiclass,8,7,1,29.41,0,6,1,0,0.7476268819544976
+TabICL (default),regression,13,0,13,29.41,0,0,0,0,
+TabM-A (default),all,51,51,0,0.0,0,50,1,0,0.7949182792134579
+TabM-A (default),classification,38,38,0,0.0,0,37,1,0,0.7605812982717761
+TabM-A (default),binary,30,30,0,0.0,0,29,1,0,0.7647120472350277
+TabM-A (default),multiclass,8,8,0,0.0,0,8,0,0,0.7452887339167273
+TabM-A (default),regression,13,13,0,0.0,0,13,0,0,0.9044360527867068
+TabPFNv2 (tuned),all,51,33,18,35.29,0,31,2,0,0.8438696617946064
+TabPFNv2 (tuned),classification,38,26,12,35.29,0,25,1,0,0.8194403733959452
+TabPFNv2 (tuned),binary,30,20,10,35.29,0,19,1,0,0.8061943103453705
+TabPFNv2 (tuned),multiclass,8,6,2,35.29,0,6,0,0,0.8651859407069964
+TabPFNv2 (tuned),regression,13,7,6,35.29,0,6,1,0,0.9411574637350189
+EBM (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.79363564201078
+EBM (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.7777339968792498
+EBM (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.7821221480575612
+EBM (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7614965771471499
+EBM (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8420061118602822
+TorchMLP (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.8101911856744689
+TorchMLP (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.784201047020057
+TorchMLP (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.7966839009956873
+TorchMLP (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7391074501246696
+TorchMLP (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8912069498664875
+SAP-RPT-OSS (default),all,51,51,0,0.0,0,47,4,0,0.798820804400215
+SAP-RPT-OSS (default),classification,38,38,0,0.0,0,34,4,0,0.7698740908987833
+SAP-RPT-OSS (default),binary,30,30,0,0.0,0,27,3,0,0.7634244441462504
+SAP-RPT-OSS (default),multiclass,8,8,0,0.0,0,7,1,0,0.7945493276052416
+SAP-RPT-OSS (default),regression,13,13,0,0.0,0,13,0,0,0.889826436705824
+RealMLP (default),all,51,51,0,0.0,0,49,2,0,0.810170118989251
+RealMLP (default),classification,38,38,0,0.0,0,36,2,0,0.7861137946938109
+RealMLP (default),binary,30,30,0,0.0,0,28,2,0,0.798853768488219
+RealMLP (default),multiclass,8,8,0,0.0,0,8,0,0,0.740122149257107
+RealMLP (default),regression,13,13,0,0.0,0,13,0,0,0.8847929395449099
+BetaTabPFN (default),all,51,38,13,25.49,0,37,1,0,0.7770812631078033
+BetaTabPFN (default),classification,38,38,0,25.49,0,37,1,0,0.7770812631078033
+BetaTabPFN (default),binary,30,30,0,25.49,0,29,1,0,0.7842858865862673
+BetaTabPFN (default),multiclass,8,8,0,25.49,0,8,0,0,0.7506484261362266
+BetaTabPFN (default),regression,13,0,13,25.49,0,0,0,0,
+TabPFNv2 (default),all,51,33,18,35.29,0,31,2,0,0.8235408444543357
+TabPFNv2 (default),classification,38,26,12,35.29,0,24,2,0,0.7995527644378941
+TabPFNv2 (default),binary,30,20,10,35.29,0,18,2,0,0.772340138636787
+TabPFNv2 (default),multiclass,8,6,2,35.29,0,6,0,0,0.897378252719227
+TabPFNv2 (default),regression,13,7,6,35.29,0,7,0,0,0.9191136079214884
+ModernNCA (default),all,51,51,0,0.0,0,49,2,0,0.7715868278373526
+ModernNCA (default),classification,38,38,0,0.0,0,36,2,0,0.7355887782072837
+ModernNCA (default),binary,30,30,0,0.0,0,28,2,0,0.7606398219525083
+ModernNCA (default),multiclass,8,8,0,0.0,0,8,0,0,0.6487766835968899
+ModernNCA (default),regression,13,13,0,0.0,0,13,0,0,0.8872332368845085
+EBM (tuned),all,51,51,0,0.0,0,50,1,0,0.7790732188496495
+EBM (tuned),classification,38,38,0,0.0,0,37,1,0,0.7605566733323427
+EBM (tuned),binary,30,30,0,0.0,0,29,1,0,0.7710001677317175
+EBM (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.7226379067404538
+EBM (tuned),regression,13,13,0,0.0,0,13,0,0,0.8358238626358186
+ExtraTrees (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.7640965694494619
+ExtraTrees (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.7339200624578364
+ExtraTrees (tuned + ensemble),binary,30,30,0,0.0,0,30,0,0,0.7203682740282572
+ExtraTrees (tuned + ensemble),multiclass,8,8,0,0.0,0,7,1,0,0.787049310077466
+ExtraTrees (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8596083105178826
+PrismBoost (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.7557357444575294
+PrismBoost (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.7154779735952366
+PrismBoost (tuned + ensemble),binary,30,30,0,0.0,0,30,0,0,0.7430059168324378
+PrismBoost (tuned + ensemble),multiclass,8,8,0,0.0,0,7,1,0,0.6210281031141639
+PrismBoost (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8868747786443134
+EBM (default),all,51,51,0,0.0,0,50,1,0,0.7672439513556893
+EBM (default),classification,38,38,0,0.0,0,37,1,0,0.7484475769127743
+EBM (default),binary,30,30,0,0.0,0,29,1,0,0.7570445867631524
+EBM (default),multiclass,8,8,0,0.0,0,8,0,0,0.7170692810445246
+EBM (default),regression,13,13,0,0.0,0,13,0,0,0.8249376232582908
+TorchMLP (tuned),all,51,51,0,0.0,0,49,2,0,0.7886946655671693
+TorchMLP (tuned),classification,38,38,0,0.0,0,36,2,0,0.7581164878841105
+TorchMLP (tuned),binary,30,30,0,0.0,0,29,1,0,0.770201546161795
+TorchMLP (tuned),multiclass,8,8,0,0.0,0,7,1,0,0.7144622327947525
+TorchMLP (tuned),regression,13,13,0,0.0,0,13,0,0,0.8853332818633534
+MLP-A (default),all,51,51,0,0.0,0,50,1,0,0.7731784149322855
+MLP-A (default),classification,38,38,0,0.0,0,37,1,0,0.7391124215110497
+MLP-A (default),binary,30,30,0,0.0,0,29,1,0,0.7605668626401443
+MLP-A (default),multiclass,8,8,0,0.0,0,8,0,0,0.6639106444315238
+MLP-A (default),regression,13,13,0,0.0,0,13,0,0,0.8820273599166104
+XGBoost (default),all,51,51,0,0.0,0,50,1,0,0.7890225771117475
+XGBoost (default),classification,38,38,0,0.0,0,37,1,0,0.7643235502464164
+XGBoost (default),binary,30,30,0,0.0,0,29,1,0,0.7645396976134086
+XGBoost (default),multiclass,8,8,0,0.0,0,8,0,0,0.7635135417245353
+XGBoost (default),regression,13,13,0,0.0,0,13,0,0,0.8658915897816312
+Nori-30M (default),all,51,13,38,74.51,0,11,2,0,0.9710634541478035
+Nori-30M (default),classification,38,0,38,74.51,0,0,0,0,
+Nori-30M (default),binary,30,0,30,74.51,0,0,0,0,
+Nori-30M (default),multiclass,8,0,8,74.51,0,0,0,0,
+Nori-30M (default),regression,13,13,0,74.51,0,11,2,0,0.9710634541478035
+TabSTAR-v1.1 (default),all,51,51,0,0.0,0,49,2,0,0.7436257758183661
+TabSTAR-v1.1 (default),classification,38,38,0,0.0,0,36,2,0,0.7092213190089413
+TabSTAR-v1.1 (default),binary,30,30,0,0.0,0,28,2,0,0.7104431178394318
+TabSTAR-v1.1 (default),multiclass,8,8,0,0.0,0,8,0,0,0.7046582578442324
+TabSTAR-v1.1 (default),regression,13,13,0,0.0,0,13,0,0,0.8540629508329217
+Nori (default),all,51,13,38,74.51,0,12,1,0,0.9615219045370212
+Nori (default),classification,38,0,38,74.51,0,0,0,0,
+Nori (default),binary,30,0,30,74.51,0,0,0,0,
+Nori (default),multiclass,8,0,8,74.51,0,0,0,0,
+Nori (default),regression,13,13,0,74.51,0,12,1,0,0.9615219045370212
+ExtraTrees (tuned),all,51,51,0,0.0,0,49,2,0,0.7449409274554691
+ExtraTrees (tuned),classification,38,38,0,0.0,0,36,2,0,0.7095807433194311
+ExtraTrees (tuned),binary,30,30,0,0.0,0,29,1,0,0.7034121252380758
+ExtraTrees (tuned),multiclass,8,8,0,0.0,0,7,1,0,0.7331987423729436
+ExtraTrees (tuned),regression,13,13,0,0.0,0,13,0,0,0.8587312381767466
+CTBoost (default),all,51,51,0,0.0,0,49,2,0,0.7446580832956156
+CTBoost (default),classification,38,38,0,0.0,0,36,2,0,0.7305142211499965
+CTBoost (default),binary,30,30,0,0.0,0,28,2,0,0.7313852683548101
+CTBoost (default),multiclass,8,8,0,0.0,0,8,0,0,0.7272570232015445
+CTBoost (default),regression,13,13,0,0.0,0,13,0,0,0.7875914168904335
+FastaiMLP (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.7516057354216729
+FastaiMLP (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.724125673160752
+FastaiMLP (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.7401187152626424
+FastaiMLP (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.6671692806633147
+FastaiMLP (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8380582154205465
+APLR (tuned + ensemble),all,51,51,0,0.0,0,51,0,0,0.754706775805826
+APLR (tuned + ensemble),classification,38,38,0,0.0,0,38,0,0,0.7289469576752955
+APLR (tuned + ensemble),binary,30,30,0,0.0,0,30,0,0,0.7368409934294307
+APLR (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7000901767603783
+APLR (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8353433791136068
+PrismBoost (tuned),all,51,51,0,0.0,0,50,1,0,0.7499665285030498
+PrismBoost (tuned),classification,38,38,0,0.0,0,37,1,0,0.7099331047779536
+PrismBoost (tuned),binary,30,30,0,0.0,0,30,0,0,0.7411967951894399
+PrismBoost (tuned),multiclass,8,8,0,0.0,0,7,1,0,0.6039931811713554
+PrismBoost (tuned),regression,13,13,0,0.0,0,13,0,0,0.8804051801518208
+RandomForest (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.7610713862271168
+RandomForest (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.7346342404521424
+RandomForest (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.7198030721279826
+RandomForest (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.7930246391819966
+RandomForest (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8439310835622087
+LightGBM (default),all,51,51,0,0.0,0,51,0,0,0.7754323583579742
+LightGBM (default),classification,38,38,0,0.0,0,38,0,0,0.7447002261807771
+LightGBM (default),binary,30,30,0,0.0,0,30,0,0,0.7535780674474802
+LightGBM (default),multiclass,8,8,0,0.0,0,8,0,0,0.7123298106234595
+LightGBM (default),regression,13,13,0,0.0,0,13,0,0,0.8727307252267412
+RandomForest (tuned),all,51,51,0,0.0,0,50,1,0,0.7524161892201159
+RandomForest (tuned),classification,38,38,0,0.0,0,37,1,0,0.7258364696880314
+RandomForest (tuned),binary,30,30,0,0.0,0,29,1,0,0.7123394182763536
+RandomForest (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.7787679439752304
+RandomForest (tuned),regression,13,13,0,0.0,0,13,0,0,0.8358236985342515
+APLR (tuned),all,51,51,0,0.0,0,51,0,0,0.7394109357032601
+APLR (tuned),classification,38,38,0,0.0,0,38,0,0,0.7131831346147878
+APLR (tuned),binary,30,30,0,0.0,0,30,0,0,0.7179415419287138
+APLR (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.6956182909149018
+APLR (tuned),regression,13,13,0,0.0,0,13,0,0,0.8217387382350131
+FastaiMLP (tuned),all,51,51,0,0.0,0,49,2,0,0.7358850021906822
+FastaiMLP (tuned),classification,38,38,0,0.0,0,36,2,0,0.7050236726226271
+FastaiMLP (tuned),binary,30,30,0,0.0,0,28,2,0,0.7177772549338605
+FastaiMLP (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.6591833469425623
+FastaiMLP (tuned),regression,13,13,0,0.0,0,13,0,0,0.8340603162344371
+PrismBoost (default),all,51,51,0,0.0,0,51,0,0,0.7313781691987369
+PrismBoost (default),classification,38,38,0,0.0,0,38,0,0,0.6886618595106606
+PrismBoost (default),binary,30,30,0,0.0,0,30,0,0,0.715457615005103
+PrismBoost (default),multiclass,8,8,0,0.0,0,8,0,0,0.5968139729880603
+PrismBoost (default),regression,13,13,0,0.0,0,13,0,0,0.872046052792836
+PerpetualBooster (tuned + ensemble),all,51,51,0,0.0,0,51,0,0,0.680112228971349
+PerpetualBooster (tuned + ensemble),classification,38,38,0,0.0,0,38,0,0,0.6332827004180752
+PerpetualBooster (tuned + ensemble),binary,30,30,0,0.0,0,30,0,0,0.6906115076771746
+PerpetualBooster (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.4575746179747197
+PerpetualBooster (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.8378111920656102
+iLTM (default),all,51,51,0,0.0,0,50,1,0,0.7249031994222569
+iLTM (default),classification,38,38,0,0.0,0,37,1,0,0.7021493784801291
+iLTM (default),binary,30,30,0,0.0,0,29,1,0,0.725729822299167
+iLTM (default),multiclass,8,8,0,0.0,0,8,0,0,0.6203461095829057
+iLTM (default),regression,13,13,0,0.0,0,13,0,0,0.7957306669078164
+APLR (default),all,51,51,0,0.0,0,49,2,0,0.7110147644286069
+APLR (default),classification,38,38,0,0.0,0,36,2,0,0.6880519346772586
+APLR (default),binary,30,30,0,0.0,0,28,2,0,0.6984941543291631
+APLR (default),multiclass,8,8,0,0.0,0,8,0,0,0.6502650120518991
+APLR (default),regression,13,13,0,0.0,0,13,0,0,0.7826256766501322
+OrionMSP (default),all,51,38,13,25.49,0,38,0,0,0.7127770926795828
+OrionMSP (default),classification,38,38,0,25.49,0,38,0,0,0.7127770926795828
+OrionMSP (default),binary,30,30,0,25.49,0,30,0,0,0.7345634917173074
+OrionMSP (default),multiclass,8,8,0,25.49,0,8,0,0,0.636678539548573
+OrionMSP (default),regression,13,0,13,25.49,0,0,0,0,
+PerpetualBooster (tuned),all,51,51,0,0.0,0,51,0,0,0.6655548646574839
+PerpetualBooster (tuned),classification,38,38,0,0.0,0,38,0,0,0.6174726435937022
+PerpetualBooster (tuned),binary,30,30,0,0.0,0,30,0,0,0.6857733239440633
+PerpetualBooster (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.41663617377307594
+PerpetualBooster (tuned),regression,13,13,0,0.0,0,13,0,0,0.8286615660226062
+TorchMLP (default),all,51,51,0,0.0,0,50,1,0,0.7254706322370278
+TorchMLP (default),classification,38,38,0,0.0,0,37,1,0,0.6893952201570295
+TorchMLP (default),binary,30,30,0,0.0,0,29,1,0,0.698381010711326
+TorchMLP (default),multiclass,8,8,0,0.0,0,8,0,0,0.6567161392778572
+TorchMLP (default),regression,13,13,0,0.0,0,13,0,0,0.8421133944465328
+xRFM (default),all,51,51,0,0.0,0,51,0,0,0.7074347516792366
+xRFM (default),classification,38,38,0,0.0,0,38,0,0,0.6643058292990551
+xRFM (default),binary,30,30,0,0.0,0,30,0,0,0.6580313102266555
+xRFM (default),multiclass,8,8,0,0.0,0,8,0,0,0.6883728079988127
+xRFM (default),regression,13,13,0,0.0,0,13,0,0,0.8502369216587167
+ExtraTrees (default),all,51,51,0,0.0,0,50,1,0,0.6778807065747132
+ExtraTrees (default),classification,38,38,0,0.0,0,37,1,0,0.6322219502411502
+ExtraTrees (default),binary,30,30,0,0.0,0,29,1,0,0.6588582437580689
+ExtraTrees (default),multiclass,8,8,0,0.0,0,8,0,0,0.5415773801249771
+ExtraTrees (default),regression,13,13,0,0.0,0,13,0,0,0.8311413087853768
+RandomForest (default),all,51,51,0,0.0,0,50,1,0,0.6951611621280668
+RandomForest (default),classification,38,38,0,0.0,0,37,1,0,0.6558789734792358
+RandomForest (default),binary,30,30,0,0.0,0,29,1,0,0.6745344238612371
+RandomForest (default),multiclass,8,8,0,0.0,0,8,0,0,0.5904011180935432
+RandomForest (default),regression,13,13,0,0.0,0,13,0,0,0.8240008556407078
+TabFlex (default),all,51,38,13,25.49,0,37,0,1,0.5929286623361971
+TabFlex (default),classification,38,38,0,25.49,0,37,0,1,0.5929286623361971
+TabFlex (default),binary,30,30,0,25.49,0,29,0,1,0.6234655697685019
+TabFlex (default),multiclass,8,8,0,25.49,0,8,0,0,0.4911507723492235
+TabFlex (default),regression,13,0,13,25.49,0,0,0,0,
+FastaiMLP (default),all,51,51,0,0.0,0,51,0,0,0.6911866067420449
+FastaiMLP (default),classification,38,38,0,0.0,0,38,0,0,0.6629926019533241
+FastaiMLP (default),binary,30,30,0,0.0,0,30,0,0,0.6885358334497496
+FastaiMLP (default),multiclass,8,8,0,0.0,0,8,0,0,0.5753626807800717
+FastaiMLP (default),regression,13,13,0,0.0,0,13,0,0,0.7806636004123972
+KNN (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.653295075191487
+KNN (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.618137511182179
+KNN (tuned + ensemble),binary,30,30,0,0.0,0,30,0,0,0.6454382788423718
+KNN (tuned + ensemble),multiclass,8,8,0,0.0,0,7,1,0,0.5256528544967868
+KNN (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.7679522509457455
+Linear (tuned + ensemble),all,51,51,0,0.0,0,50,1,0,0.6010087799906467
+Linear (tuned + ensemble),classification,38,38,0,0.0,0,37,1,0,0.6073195551576642
+Linear (tuned + ensemble),binary,30,30,0,0.0,0,29,1,0,0.6080986672039426
+Linear (tuned + ensemble),multiclass,8,8,0,0.0,0,8,0,0,0.6044067649356389
+Linear (tuned + ensemble),regression,13,13,0,0.0,0,13,0,0,0.5829353979409598
+PerpetualBooster (default),all,51,51,0,0.0,0,51,0,0,0.5570085808180013
+PerpetualBooster (default),classification,38,38,0,0.0,0,38,0,0,0.492360057769001
+PerpetualBooster (default),binary,30,30,0,0.0,0,30,0,0,0.5546551607811745
+PerpetualBooster (default),multiclass,8,8,0,0.0,0,8,0,0,0.3149610850889932
+PerpetualBooster (default),regression,13,13,0,0.0,0,13,0,0,0.7988727980078019
+Linear (tuned),all,51,51,0,0.0,0,50,1,0,0.5903387949781514
+Linear (tuned),classification,38,38,0,0.0,0,37,1,0,0.5935047754563334
+Linear (tuned),binary,30,30,0,0.0,0,29,1,0,0.5986487291645519
+Linear (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.5746055160779628
+Linear (tuned),regression,13,13,0,0.0,0,13,0,0,0.5811808941114361
+KNN (tuned),all,51,51,0,0.0,0,51,0,0,0.5868425285886395
+KNN (tuned),classification,38,38,0,0.0,0,38,0,0,0.5413419710130497
+KNN (tuned),binary,30,30,0,0.0,0,30,0,0,0.5793887405215797
+KNN (tuned),multiclass,8,8,0,0.0,0,8,0,0,0.41961681455438826
+KNN (tuned),regression,13,13,0,0.0,0,13,0,0,0.742976495231814
+Linear (default),all,51,51,0,0.0,0,51,0,0,0.5496409747795318
+Linear (default),classification,38,38,0,0.0,0,38,0,0,0.5497250150549043
+Linear (default),binary,30,30,0,0.0,0,30,0,0,0.5738332315586759
+Linear (default),multiclass,8,8,0,0.0,0,8,0,0,0.46799882952317945
+Linear (default),regression,13,13,0,0.0,0,13,0,0,0.5493953922486634
+KNN (default),all,51,51,0,0.0,0,51,0,0,0.45227604180879827
+KNN (default),classification,38,38,0,0.0,0,38,0,0,0.39649284600756035
+KNN (default),binary,30,30,0,0.0,0,30,0,0,0.4502049205494259
+KNN (default),multiclass,8,8,0,0.0,0,8,0,0,0.24622352777579315
+KNN (default),regression,13,13,0,0.0,0,13,0,0,0.6645240570102255
