@@ -1,6 +1,6 @@
 # Task-suite results
 
-Zero-shot results of the v1.2 weights (Hub tag `v1.2`, tabsil 0.2.1) on forecasting, outlier detection, treatment effects and imputation (`TabSilForecaster`, `TabSilUnsupervised`, `TabSilCATE`; tabsil ≥ 0.1.2), with the protocol, the comparison methods, the caveats and how to reproduce each. The v1 weights' numbers (tag `v1.1`) are kept where they differ. The summary is in the [README](../README.md#other-tasks), next to the TabArena-Lite result. The suites, their job specs and environments are listed in [`training/README.md`](../training/README.md#evaluation).
+Zero-shot results of the v1.2 weights (Hub tag `v1.2`, tabsil 0.2.1) on forecasting, outlier detection, treatment effects and imputation (`TabSilForecaster`, `TabSilUnsupervised`, `TabSilCATE`; tabsil ≥ 0.1.2), with the protocol, the comparison methods, the caveats and how to reproduce each. The v1 weights' numbers (tag `v1.1`) are kept where they differ. The summary is in the [README](../README.md#other-tasks), next to the TabArena results. The suites, their job specs and environments are listed in [`training/README.md`](../training/README.md#evaluation).
 
 <p align="center">
   <picture>
