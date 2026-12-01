@@ -1,4 +1,6 @@
 # Prepared package only. No GPU execution is authorized by this file.
+# Legacy research template. The separate two-job feasibility package is exported
+# by prepare_feasibility.py; this /tmp-only template is not its execution config.
 # Default: one H100, actual v1.2 weights, tiny synthetic plumbing/timing.
 # All phases use run.py: timing/inner never enter the outer evaluator.
 experiment_name: tabsil

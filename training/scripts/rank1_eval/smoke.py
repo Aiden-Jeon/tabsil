@@ -23,14 +23,14 @@ from tabsil.recipe import default_inference
 from .inference import ARMS, VERSION, estimator_classes
 
 
-def main():
+def main(argv=None, *, progress=None, on_model=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--rows", type=int, default=64)
     parser.add_argument("--features", type=int, default=6)
     parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.rows < 20 or args.features < 1:
         parser.error("--rows >= 20 and --features >= 1 are required")
     torch.manual_seed(20261201)
@@ -41,6 +41,11 @@ def main():
     else:
         model = randomize_zero_weights(ColumnRowTransformer(ColumnRowTransformerConfig.tiny()))
         borders = torch.linspace(-4, 4, 33)
+    from .run import identity
+
+    model_identity = identity(model, borders, args.model) if args.model else None
+    if on_model:
+        on_model(model_identity)
     rng = np.random.default_rng(20261201)
     X = pd.DataFrame(rng.normal(size=(args.rows + 5, args.features)))
     y = {"classification": np.arange(args.rows) % 3, "regression": rng.normal(size=args.rows)}
@@ -90,8 +95,12 @@ def main():
                     "shape": list(pred.shape),
                     "fit_s": fit_seconds,
                     "predict_s": predict_seconds,
+                    "fit_count": 1,
+                    "finite_outputs": True,
                 }
             )
+            if progress:
+                progress({**records[-1], "identity": model_identity})
             del estimator
     receipt = {
         "kind": "synthetic plumbing only",
@@ -103,10 +112,13 @@ def main():
         "features": args.features,
         "experiment_version": VERSION,
         "records": records,
+        "identity": model_identity,
+        "fit_count": len(records),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt, indent=2))
+    return receipt
 
 
 if __name__ == "__main__":

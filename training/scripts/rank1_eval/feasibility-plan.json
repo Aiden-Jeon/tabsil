@@ -1,0 +1,87 @@
+{
+  "version": "feasibility-two-jobs-v1",
+  "scientific_baseline": "f9b2a4cd676ca438d44ebbe3a3a2d4e109488e42",
+  "model": "hf://aiden-jeon/tabsil@764735f3ab8c366be3f0ed445b0b6aa6ff63f397",
+  "hub_config_sha256": "0b8d2571eafd8318fae0cb90cde0ad057946fabb619333bd98cc589288b749ea",
+  "hub_config": {
+    "task": "multitask",
+    "model_type": "column_row_transformer",
+    "model": {
+      "emsize": 256,
+      "features_per_group": 3,
+      "n_inducing": 256,
+      "column_blocks": 6,
+      "column_heads": 4,
+      "n_cls": 4,
+      "row_blocks": 6,
+      "row_heads": 4,
+      "rope_base": 100000.0,
+      "nlayers": 24,
+      "nhead": 16,
+      "ff_factor": 2,
+      "decoder_heads": 6,
+      "decoder_head_dim": 64,
+      "gate_hidden": 64,
+      "n_out": 10,
+      "max_features": 100
+    },
+    "inference": {
+      "n_estimators": 8,
+      "member_kinds": [
+        "standard",
+        "power",
+        "robust",
+        "quantile"
+      ],
+      "max_features_per_member": 768,
+      "feature_subsampling": "balanced",
+      "categories": "counts",
+      "softmax_temperature": 1.0
+    }
+  },
+  "profile": "<workspace>",
+  "host": "<workspace-url>",
+  "workspace_id": "<job_id>",
+  "experiment_id": "<experiment_id>",
+  "experiment_name": "tabsil",
+  "mlflow_experiment_directory": "/Workspace/Users/<user>/pfn-cookbook",
+  "existing_experiment_path": "/Users/<user>/pfn-cookbook/tabsil",
+  "managed_artifact_root": "dbfs:/databricks/mlflow-tracking/<experiment_id>",
+  "device": "cuda",
+  "member_seed": 0,
+  "split_seed": 20261201,
+  "smoke_seed": 20261201,
+  "smoke_rows": 128,
+  "smoke_features": 12,
+  "dev_tasks": [
+    359958,
+    167210
+  ],
+  "arms": [
+    "control",
+    "mirror8",
+    "trim8"
+  ],
+  "fits": {
+    "smoke": 6,
+    "timing": 5
+  },
+  "timeout_minutes": {
+    "smoke": 10,
+    "timing": 30
+  },
+  "environment_version": "databricks_ai_v6",
+  "expected_torch_prefix": "2.11.0",
+  "dependencies": [
+    "numpy==2.4.6",
+    "pandas==3.0.6",
+    "scipy==1.17.1",
+    "scikit-learn==1.9.1",
+    "openml==0.15.1",
+    "safetensors==0.8.0",
+    "huggingface-hub==2.2.0",
+    "mlflow-skinny==2.22.0"
+  ],
+  "new_gpu_authorization_h100_hours": 0,
+  "native_allocation_release_semantics": "UNVERIFIED: execution blocker; CLI terminal status is not release/billing evidence"
+}

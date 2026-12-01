@@ -53,7 +53,18 @@ def score_error(kind, y, prediction, classes=None):
 
 
 def evaluate_split(
-    model, borders, X_train, y_train, X_query, y_query, kind, arms, *, device="cpu", member_seed=0
+    model,
+    borders,
+    X_train,
+    y_train,
+    X_query,
+    y_query,
+    kind,
+    arms,
+    *,
+    device="cpu",
+    member_seed=0,
+    progress=None,
 ):
     """Shared computation; callers decide the split before any estimator is built."""
     task = "regression" if kind == "regression" else "classification"
@@ -72,6 +83,8 @@ def evaluate_split(
             rows.append(
                 {**rows[0], "arm": arm, "seconds": 0.0, "fit_count": 0, "reused_from": "control"}
             )
+            if progress:
+                progress(rows[-1])
             continue
         classifier, regressor = estimator_classes(arm)
         estimator = (
@@ -103,6 +116,8 @@ def evaluate_split(
                 "reused_from": None,
             }
         )
+        if progress:
+            progress(rows[-1])
         del estimator
     return pd.DataFrame(rows)
 
@@ -121,7 +136,16 @@ def validation_indices(y, problem_type, seed):
 
 
 def validate_table(
-    model, borders, X, y, problem_type, *, device="cpu", seed=20261201, member_seed=0
+    model,
+    borders,
+    X,
+    y,
+    problem_type,
+    *,
+    device="cpu",
+    seed=20261201,
+    member_seed=0,
+    progress=None,
 ):
     if problem_type not in ("binary", "multiclass", "regression"):
         raise ValueError("unknown problem type")
@@ -143,6 +167,7 @@ def validate_table(
         ARMS,
         device=device,
         member_seed=member_seed,
+        progress=progress,
     )
     receipt = {
         "train_rows": len(train),

@@ -121,6 +121,10 @@ $P -m rank1_eval.run --phase final --model "$MODEL" --device cpu --suite tabaren
 
 ## GPU package와 비용(미실행·승인0 H100-h)
 
+최초 smoke/timing 두 job만의 영속 artifact·고정 dependency·실행 차단 조건은
+[별도 feasibility 준비 문서](rank1-inference-feasibility.md)를 따른다. 아래 legacy YAML은
+그 승인 패키지가 아니며, inner/confirmation/final은 이번 두-job 범위에 포함되지 않는다.
+
 [gpu.yaml](../scripts/rank1_eval/gpu.yaml)은 미래의 별도 승인용이며 제출하지 않았다. 기본은 `run --phase smoke`의 실제 v1.2 합성128×12, 3 arms×2 tasks=**6 estimator fit/predict**다. `TABSIL_MODE=timing`은 같은 runner의 train-only 경로에서 **분류2 fits+회귀3 fits=총5 fits**를 한 job에서 수행한다. 분류 trim8은 control과 같은 classifier라 실제 control 결과를 재사용하고 `fit_count=0,reused_from=control`을 명시한다. 각 fit은 기존8-member estimator이며 native forward가 항상8회라는 뜻은 아니다.
 
 미래 GPU 승인 후 사용할 설정 예시(현재 실행 금지):
