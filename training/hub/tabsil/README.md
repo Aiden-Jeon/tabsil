@@ -164,7 +164,11 @@ uv run --package tabsil-train python training/scripts/eval.py --suite tabarena-l
 | tag `v1.1` | `sha256:e03c8c32849a` | v1: 150k / 10k / 2k, `graph_scm` | tabsil 0.1.1's | tabsil 0.1.1 to 0.2.0 |
 | tag `v1` | `sha256:e03c8c32849a` | v1 | tabsil 0.1.0's | tabsil 0.1.0 |
 
-The v1 card (the recipe, the TabPFN v2 benchmark by stage, the official TabArena-Lite table) is the `README.md` at the tag `v1.1`. v1's intermediate weights stay as branches of this repo, each with the weights, config and a short README: `stage1-150k` (`sha256:46ff015e71f8`; TabPFN v2 benchmark 0.9380 / 1.138, harness Elo 1444) and `stage2-10k` (`sha256:f7d460f62732`; 0.9387 / 0.994, 1762).
+Intermediate checkpoints are branches of this repo, each with the weights, config and a short README that points back here; this card on `main` describes them. v1.2's stage-1 weights are the branch below. v1's stages stay as `stage1-150k` (`sha256:46ff015e71f8`; TabPFN v2 benchmark 0.9380 / 1.138, harness Elo 1444) and `stage2-10k` (`sha256:f7d460f62732`; 0.9387 / 0.994, 1762). The v1 card (the v1 recipe, its TabPFN v2 benchmark by stage and the official TabArena-Lite table) is the `README.md` at the tag `v1.1`.
+
+| Branch | Weights | What it is | TabArena-Lite (harness, context capped at 1,024 rows) |
+| --- | --- | --- | --- |
+| `v1.2-stage1-250k` | `sha256:a722099c5da1` | the end of v1.2's stage 1 (250k steps, 1,024-row tables), the start of its stage 2 | 1239 Elo against 1222 for `stage1-150k` read the same way (ratio 0.987) |
 
 ```python
 clf = TabSilClassifier("aiden-jeon/tabsil@v1.1")   # the v1 weights
