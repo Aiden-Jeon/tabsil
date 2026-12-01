@@ -60,8 +60,8 @@ Read from `model.safetensors` at the Hub tag `v1.2` (HTTP range requests, about 
 | Class imbalance | §1.2 | no gap |
 | Discrete regression targets | median distinct-value share 0.47 real against 0.96 prior | measured gap, no published remedy and no reason to expect an RMSE effect; noted only |
 | Context-size curriculum | stage 3 on tables up to 60K rows: 1.000, 0.999 above 10K rows (v2 results); 2,048 → 4,096 context rows negative for TabSil and Kumo-M (Codex line); the 500K/40K plan holds the length lever | not proposed |
-| More real tables | the 79-table continuation was 1.4% worse than its control. A plausible cause, not tested: 27 classification tables drawn about 32,000 times in 2,000 steps. No larger leakage-checked corpus exists | not proposed |
-| A second prior family (tree or MLP SCMs) | TabICLv2 reports its architecture trained on TabICL v1's mixed prior worsening in validation loss; Kumo-Tabular's other prior parts measured 1.003 (R10) | not proposed |
+| More real tables | the 79-table continuation was 1.4% worse than its control. A plausible cause, not tested: 32,000 classification draws from 27 tables in 2,000 steps, about 1,200 per table. No larger leakage-checked corpus exists | not proposed |
+| A second prior family (tree or MLP SCMs) | reported (arXiv 2602.11139, through a search summary, not opened): TabICLv2's architecture trained on TabICL v1's mixed prior worsens in validation loss; Kumo-Tabular's other prior parts measured 1.003 (R10) | not proposed |
 | Ranking loss, masked-feature reconstruction | Codex line: both stopped for futility | not repeated |
 
 ### 2.3 Why the task balance is not run
@@ -96,7 +96,7 @@ The coarse tail bucket (§1.4) is an inference property of the v1.2 weights, ind
 
 ### Control and arms
 
-- **Control: item 2.1, the v1.2 weights.** Stage 2 on `graph_scm_hicard_missing`, 10K steps, seed 0, from the 250K stage 1 (Hub branch `v1.2-stage1-250k`), one 8xH100 node, micro batch 1, weight average 10 every 100. The MLflow runs are `1802820c…` (steps 0–5,000) and `c58eaed2…` (final weights `runs:/c58eaed2…/model/final.pt`). Evaluations exist: development suite `da9665b3…`, full TabArena of the tag `v1.2` `fd8a85ff…` (harness 1827). Its seed-1 replication on 32 GPUs has no development-suite evaluation yet; when it has one, the control is the mean of both seeds (`paired_report.py --a runs:/x+runs:/y`).
+- **Control: item 2.1, the v1.2 weights.** Stage 2 on `graph_scm_hicard_missing`, 10K steps, seed 0, from the 250K stage 1 (Hub branch `v1.2-stage1-250k`), one 8xH100 node, micro batch 1, weight average 10 every 100. The MLflow runs are `1802820c…` (steps 0–5,000) and `c58eaed2…` (final weights `runs:/c58eaed2…/model/final.pt`). Evaluations exist: development suite `da9665b3…`, full TabArena of the tag `v1.2` `fd8a85ff…` (harness 1827). Its seed-1 replication on 32 GPUs had no development-suite evaluation in the records read on 2026-12-01; once it has one, the control is the mean of both seeds (`paired_report.py --a runs:/x+runs:/y`).
 - **Arms: the control's recipe with one change each, seed 0.**
   - H1: `TABSIL_PRIOR_TYPE=graph_scm_hicard_missing_nontrivial`.
   - H2: `TABSIL_PRIOR_TYPE=graph_scm_hicard_missing_tails` and `TABSIL_REDRAW_BORDERS=1`.
@@ -165,7 +165,7 @@ databricks air run -f training/scripts/eval.yaml --override mlflow_experiment_di
 
 ### Budget
 
-$$\text{H100-h} = \frac{g\,(u + S\,t)}{3600}$$
+$$\text{H100-h} = \frac{g \times (u + S \times t)}{3600}$$
 
 - g = 8 GPUs, S = 10,000 steps.
 - t ≈ 9.0 s per step all-in, measured for item 2.1: its two 5,000-step chunks took 45,228 s and 44,995 s on the node.
