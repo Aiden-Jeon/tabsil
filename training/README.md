@@ -80,7 +80,7 @@ Set `PYTHONHASHSEED=0` for reproducible data: the `tabicl` prior iterates over a
 |---|---|---|
 | `all`, `classification`, `regression` | AMLB (classification / CTR23 regression); `--uncertainty` adds CRPS, coverage, PIT and calibration metrics | `eval.yaml` |
 | `dev` | the development suite of the v2 plan: the AMLB tasks without the 9 whose data is also in TabArena-Lite (23 classification, 25 regression) | `eval.yaml` |
-| `tabarena-lite`, `tabarena-3split`, `beyondarena`, `beyondarena-lite` | TabArena-Lite (`tabarena-3split`: the first 3 splits of its 51 datasets) and BeyondArena (the `arena` extra) | `eval_arena.yaml` |
+| `tabarena-lite`, `tabarena-3split`, `tabarena`, `beyondarena`, `beyondarena-lite` | TabArena-Lite (`tabarena-3split`: the first 3 splits of its 51 datasets; `tabarena`: every split, 816, the leaderboard's default view; 13 minutes on one 8xH100 node with `TABSIL_SHARDS=8`) and BeyondArena (the `arena` extra) | `eval_arena.yaml` |
 | `fev` | forecasting on 10 fev-bench tasks (the `fev` extra) | `eval_fev.yaml` |
 | `adbench` | unsupervised outlier detection on 12 ADBench tables | `eval.yaml` |
 | `causal` | treatment effects on IHDP and ACIC 2016 (the `causal` extra, for the EconML baselines) | `eval_causal.yaml` |
