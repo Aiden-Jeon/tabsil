@@ -219,6 +219,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--n-estimators", type=int, default=None, help="ensemble members (default: the model's)"
     )
     parser.add_argument(
+        "--rank1-inference",
+        choices=("control", "mirror8", "trim8"),
+        default="control",
+        help="opt-in frozen-weight experiments (training/scripts/rank1_eval); eight members",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=0,
@@ -421,6 +427,16 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
     if getattr(args, "member_kinds", None):
         member_kinds = resolve_member_kinds(args.member_kinds)
     n_estimators = args.n_estimators or inference["n_estimators"]
+    arm = getattr(args, "rank1_inference", "control")
+    classifier, regressor = EnsembleClassifier, EnsembleRegressor
+    if arm != "control":
+        from rank1_eval.inference import VERSION, estimator_classes
+
+        if n_estimators != 8:
+            raise ValueError("rank1 inference experiments require exactly eight members")
+        if args.uncertainty and arm == "trim8":
+            raise ValueError("trim8 defines point predictions only")
+        classifier, regressor = estimator_classes(arm)
     fits_log = fits_path(args)
     options = inference_options(args, suite)
 
@@ -443,9 +459,9 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
             **inference_options(args, suite),
         }
         if suite == "classification":
-            estimator = EnsembleClassifier(model, **kw)
+            estimator = classifier(model, **kw)
         else:
-            estimator = EnsembleRegressor(model, borders, **kw)
+            estimator = regressor(model, borders, **kw)
         if args.latency:
             record = {"suite": args.suite, "task": suite, "dataset": getattr(task, "name", None)}
             estimator = RecordedEstimator(estimator, record, fits_log, latency=args.latency)
@@ -473,6 +489,8 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
         suite, n_estimators, member_kinds, make.max_features_per_member,
         make.feature_subsampling, {**inference, **options},
     )  # fmt: skip
+    if arm != "control":
+        make.inference["rank1_experiment"] = {"arm": arm, "version": VERSION}
     return make
 
 
@@ -1342,6 +1360,14 @@ def mlflow_run(use_mlflow: bool):
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
+    if args.rank1_inference != "control" and args.suite not in (
+        "classification",
+        "regression",
+        "all",
+        DEV_SUITE,
+        *ARENA_SUITES,
+    ):
+        raise SystemExit("--rank1-inference is for tabular evaluation only")
     args.argv = list(sys.argv[1:] if argv is None else argv)  # for `--shards` worker commands
     args.script = __file__  # the script the ADBench / impute `--shards` workers run
     if args.shards < 1:
