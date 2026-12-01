@@ -28,6 +28,7 @@ All on a CPU, from train rows only, without any benchmark score. Per-table files
 
 - "Near-deterministic" uses the probe of `tabicl.prior._dataset.should_filter` with `remove_trivial_datasets`: 25 trees of depth 6, bootstrap OOB, at most 3,000 rows, OOB RMSE ≤ 0.05 × RMSE of the mean. On the development suite the lowest ratio is 0.37 for classification and 0.065 for regression (`energy_efficiency`).
 - Prior tables are also easier overall. The median probe ratio is 0.54 for classification and 0.36 for regression, against 0.77 and 0.65 on the development suite.
+- The near-deterministic classification tables are mostly binary: 22 of 122 binary tables (18%), against 4 of 78 multiclass (5%). The median binary ratio is 0.47, against 0.77 for the development suite's 13 binary tasks, whose lowest ratio is 0.37. So H1 mainly changes the binary tables. This describes the prior; it does not say what H1 does to binary accuracy.
 - The target |z| uses the train rows (ddof 0), as inference standardizes the target.
 
 ### 1.2 Class balance: no gap
@@ -75,7 +76,7 @@ The coarse tail bucket (§1.4) is an inference property of the v1.2 weights, ind
 ## 3. H1: `graph_scm_hicard_missing_nontrivial`
 
 - **Change.** `graph_scm_hicard_missing` plus `reject_trivial_prob` 1. A table the probe solves is drawn again. The probe already runs for every table, because `filter_unpredictable` is on in the recipe, so the option adds redraws and no probe. Classification and regression change alike.
-- **Why it could help.** No real table of the development suite is near-deterministic, while 13–20% of the prior's stage-2 tables are. Those tables use stage-2 compute, and their answer can be read off one or two features. They also teach the model confident answers on tables that look clean. Removing them aims the same compute at tables shaped more like real ones.
+- **Why it could help.** No real table of the development suite is near-deterministic, while 13–20% of the prior's stage-2 tables are; among classification tables they are mostly binary (§1.1). Those tables use stage-2 compute, and their answer can be read off one or two features. They also teach the model confident answers on tables that look clean. Removing them aims the same compute at tables shaped more like real ones.
 - **Why it could fail.** Kumo-Tabular keeps half of them in stages 2 and 3 and gives no ablation, so the published evidence is a design choice and not a measurement. Removing them also removes practice with sharp functions. The probe sees the SCM table before missing values, and Kumo's sees the finished table.
 - **Expected effect: unknown.** The change acts on every table, and on the live board breadth is what moves Elo (a uniform 0.73% error cut is about +107 Lite Elo). Nothing measured gives its size. TabSil's stage-2 response to more informative tables has never been measured.
 
