@@ -6,11 +6,11 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 
 | | |
 |---|---|
-| Best weights so far | **2.1's: 1880.7 live, rank 6** (adopted by the rule; the release decision is the user's). #14's run 1817.4 alone (1816.9 in the plan's two-run fit) |
-| The bar | Kumo-Tabular-Medium + 25 = 1949.3 live, +132.4 over #14 |
-| Where the plan is expected to end | R2 passed (+63.4 over #14). After tier 3A: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (1946 to 1983, rank 4, the bar at 1948.9); by 2.1's own change extended, +91 (1908, rank 6). Scenarios by analogy; a flat continuation is plausible. Item 2.2 adds nothing |
-| Spent | 388.2 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 172.8 (chunks 1 and 2, and the intermediate read of step 45,000); item 3.1 running |
-| Left of the cap | about 1,763 of 2,150 H100-h. What is left of the plan: 3.1 about 790 (205K steps at 3.84 per 1K), R3a about 1, 3.2 648 at micro batch 2, evaluations about 8; the plan would end near 1,835 |
+| Best weights so far | **2.1's** (adopted by the rule). On the full TabArena: **1826.7** by the every-split harness (`--suite tabarena`, Hub tag `v1.2`), between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th) among the published values. On Lite: 1880.7 live, rank 6 |
+| The bar | **5th on the full TabArena (every split): Seldon at 1908** (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). That is +81 over 2.1's 1826.7 on the harness scale. The user's decision of 2026-12-01; before it, the plan's Lite bar (Kumo-Tabular-Medium + 25 = 1948.9 live) |
+| Where the plan is expected to end | R2 passed (+63.4 live over #14 on Lite). After tier 3A, in Lite's live units: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (rank 4); by 2.1's own change extended, +91 (rank 6). Scenarios by analogy; a flat continuation is plausible. They cannot be restated on the every-split board, which cannot be refit. Item 2.2 adds nothing |
+| Spent | 524.9 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 309.5 (chunks 1 to 3, and the intermediate read of step 45,000); item 3.1 running on four nodes |
+| Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.1 about 1,070 on four nodes (estimated), R3a about 1, 3.2 (on four nodes, about 1,170 at #14's 32-GPU rate) and evaluations |
 
 ## Code before the runs
 
@@ -182,4 +182,21 @@ Results:
   - Capped repo Elo 1203, against 1239 for the 250K end and 1222 for the 150K end.
   - Reading: mid-schedule, the weights are behind the end of the 250K schedule (whose learning rate had reached 0) and a little behind the 150K end. That is the expected direction for a checkpoint at a high learning rate and says nothing about the 500K end. R3a remains the read that decides.
   - GPU time: 332 s on 8 H100, 0.7 H100-h, counted with 3.1. The supervising session reports two failed attempts before it, about 0.5 H100-h, which are not in these job records.
-- Chunk 3 (steps 45,000 to 86,000): job `<job_id>`, MLflow run name `tabsil-top5-3-1-s1-500k-c3`, started 2026-11-30 15:31 UTC, about 20 hours. The rest of the stage runs in chunks of 41K steps (timeout 22 hours each), each resuming the last chunk's run: 86K to 127K, 127K to 168K, 168K to 209K, 209K to 250K. The 500K end is expected about 2026-12-04 18:00 UTC.
+- Chunk 3 (steps 45,000 to 80,000 kept): job `<job_id>`, MLflow run `<run_id>`, started 2026-11-30 15:31 UTC. It was cancelled at step 80,800 on 2026-12-01 at 08:38 UTC for the move to four nodes: 61,528 s on the node, 136.7 H100-h. The 800 steps after its step-80,000 checkpoint are run again.
+- **On four nodes from step 80,000, by the user's decision of 2026-12-01** ("4개로 빨리 바꿔"; the cap no longer binds: "캡 상관없지 ... 유일하게 1900을 넘을 수 있는 방법"). Job `<job_id>`, MLflow run name `tabsil-top5-3-1-s1-500k-c4-32gpu`, started 08:38 UTC.
+  - Setup: 32 GPUs with the run's batch of 256 at micro batch 4, so 2 accumulation steps instead of 8; one chunk to step 250,000 with a timeout of 45 hours.
+  - Cost: stage 1 on several nodes has not been measured with today's code. v1's 32-GPU record (6.31 H100-h per 1K steps, older code) puts it at about 0.71 s per step and 34 hours, ending about 2026-12-02 19:00 UTC.
+  - The GPU count changes which tables a step draws, as a seed does.
+
+## The reference board (the user's decision of 2026-12-01)
+
+On 2026-12-01 the user set the reference board to the full TabArena: the leaderboard's default table, every split of the 51 datasets (`splits_all`), not Lite ("전체 tab arena 기준임"). The plan's reading points change accordingly:
+
+- **The bar:** 5th place on that table, Seldon at 1908 (4th Kumo-Tabular-Medium 1910, 6th TabPFN-3.5 1868, 7th Inpriora 1835; TabSil v1's official entry 1726, 16th). Read at Space revision `24383f9b…` (last modified 2026-11-30 21:06 UTC). Lite's top five are unchanged at this revision.
+- **The Elo read:** `training/scripts/eval.py --suite tabarena` (every split, 816; PR #58). While OpenML's split download fails, it runs on one 8xH100 node with `eval_arena.yaml`'s OpenML cache option (`TABSIL_OPENML_CACHE_RUN=<run_id>`), about 1.7 H100-h.
+  - Its Elo is TabArena's comparison against the pinned pool of 99 methods, which lacks the 7 newest entrants. It is placed among the published every-split values and not given as a position in that pool.
+  - The board cannot be refit as Lite's is: its Space holds per-dataset means only. So there is no insertion into the live board, and the exact rank needs an official submission (the user decides after R3b).
+- **2.1's weights there:** Hub tag `v1.2` (the same weights as `runs:/<run_id>/model/final.pt`: weights digest `dcf7d803…` for both), evaluation run `<run_id>` (no split imputed): 1826.7, classification 1811.8, regression 2105.5. v1.1 is 1758.8 (`<run_id>`). 1826.7 sits between Inpriora (1835) and Seldon-Mini (1818), so the bar is 81 above it.
+- **R3a is unchanged** (the capped stage-1 read of the 500K end against the 250K end).
+- **R3b:** the adoption rule against 2.1's weights. (i) the pooled G on 3-split and the development suite; (ii) neither task worse by more than 0.5%; (iii) the every-split Elo against 2.1's 1826.7, with the paired G on the 816 every-split splits. Lite's live Elo is reported as secondary.
+- **Where the plan is expected to end** is not restated on this board: the scenarios of R2 are in Lite's live units, and the every-split board cannot be refit to translate them.
