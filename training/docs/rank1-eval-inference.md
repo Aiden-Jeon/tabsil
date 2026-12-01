@@ -1,6 +1,6 @@
 # Rank 1: 평가 정렬과 고정 가중치 추론
 
-2026-12-01. **신규 GPU 사용 0 H100-h, 추가 Elo 미측정.** v1.2는 같은 816개 split에서 Causilo 1.5에 152승·664패, 데이터셋 평균 오류로는 6승·45패다. 오류비의 데이터셋 균등 기하평균은 **1.05627** (dataset bootstrap 95%: 1.02403–1.10166)이다. 추론 후보의 개선은 아직 측정하지 않았다. 이 PR은 공식 1위 달성을 주장하거나 새 GPU 실행을 승인하지 않는다.
+2026-12-01. **초기 준비·CPU 수정의 GPU 사용은 0 H100-h였고, 이후 root가 별도 승인받은 smoke 6 fits와 train-only dev2 timing 5 fits를 완료했다.** [실행 기록](rank1-inference-feasibility.md#execution-addendum-2026-12-01)에 실패한 두 시도도 남겼다. 추가 Elo와 일반화 성능 개선은 미확인이다. v1.2는 같은 816개 split에서 Causilo 1.5에 152승·664패, 데이터셋 평균 오류로는 6승·45패다. 오류비의 데이터셋 균등 기하평균은 **1.05627** (dataset bootstrap 95%: 1.02403–1.10166)이다. 이 PR은 공식 1위 달성을 주장하거나 새 GPU 실행을 승인하지 않는다.
 
 ## 근거와 비교 단위
 
@@ -85,7 +85,7 @@ Lite는 한 번의 중간 검증, 816은 최종 검증이다. 이 점수로 후�
 
 ## 재현과 실행 위치
 
-현재 로컬에서는 편집·정적 검사·작은 mock/sentinel 회귀 테스트만 한다. 큰 CPU 검증, 실제 전체 48개 평가, 전체 pool 집계, 큰 다운로드는 coordinator가 지정한 **<workspace> / workspace<workspace_id>의 Jobs serverless CPU**에서 수행한다. 기존 OAuth CLI를 쓰고 raw token은 읽지 않는다. 제출 시 `environment_key`+`environments`, cluster 필드 생략, 고정 source/의존성, retry0, task timeout과 전용 결과 경로를 기록한다. 이번 수정은 작은 테스트로 검증할 수 있어 원격 job을 제출하지 않았다.
+현재 로컬에서는 편집·정적 검사·작은 mock/sentinel 회귀 테스트만 한다. 큰 CPU 검증, 실제 전체 48개 평가, 전체 pool 집계, 큰 다운로드는 coordinator가 지정한 **<workspace> / workspace<workspace_id>의 Jobs serverless CPU**에서 수행한다. 기존 OAuth CLI를 쓰고 raw token은 읽지 않는다. 제출 시 `environment_key`+`environments`, cluster 필드 생략, 고정 source/의존성, retry0, task timeout과 전용 결과 경로를 기록한다. 선택 분리 수정(f9b2a4c)은 작은 테스트로 검증해 원격 job을 제출하지 않았다. 이후 root의 승인된 한정 GPU 실행은 아래 별도 기록과 구분한다.
 
 로컬의 작은 검사(실제 모델 fit/download·pool 재집계 없음):
 
@@ -119,10 +119,14 @@ $P -m rank1_eval.run --phase final --model "$MODEL" --device cpu --suite tabaren
 
 기존 고정 자료의 재집계는 원격 CPU에서 `python -m rank1_eval.audit --evidence training/scripts/rank1_eval/evidence --out-dir <전용경로>`로 한다. 원본 재취득은 `rank1_eval.acquire --cache-dir <cache> --out-dir <evidence> --mlflow`와 기존 인증을 사용한다. 공개 페이지/raw hash와 full/Lite별 MLflow URI는 바꾸지 않았다. parquet에는 pyarrow, OpenML에는 openml, run 취득에는 mlflow-skinny/읽기 권한이 필요하다. 부족한 전체 pool의 816 raw export는 고정 upstream의 `examples/plots/run_export_results_per_split.py`로 원격 CPU에서 가져오고, pool/키/imputed를 확인하기 전 전체 순위를 확정하지 않는다.
 
-## GPU package와 비용(미실행·승인0 H100-h)
+## GPU package와 비용(한정 실행 기록 포함)
 
-최초 smoke/timing 두 job만의 영속 artifact·고정 dependency·실행 차단 조건은
-[별도 feasibility 준비 문서](rank1-inference-feasibility.md)를 따른다. 아래 legacy YAML은
+최초 smoke/timing 두 phase의 영속 artifact·고정 dependency·2026-12-01 실행 결과는
+[별도 feasibility 문서](rank1-inference-feasibility.md)를 따른다. root가 검증한 성공 pair는
+합성 smoke 6 fits와 outer train 내부 dev2 timing 5 fits/6행이다. 실제 실행 소스는
+`cdc798f60ea9c4a19c7f9deb339e5a822001b6cc`와 별도 operator overlay이며, 이후 재사용 수정
+`c4531644f1ba18749237d06ba25d90dcf8a5952e`는 GPU에서 실행하지 않았다. 두 timing 실패도
+기록했다. 이 결과로 arm을 고르거나 성능 향상을 주장하지 않는다. 아래 legacy YAML은
 그 승인 패키지가 아니며, inner/confirmation/final은 이번 두-job 범위에 포함되지 않는다.
 
 [gpu.yaml](../scripts/rank1_eval/gpu.yaml)은 미래의 별도 승인용이며 제출하지 않았다. 기본은 `run --phase smoke`의 실제 v1.2 합성128×12, 3 arms×2 tasks=**6 estimator fit/predict**다. `TABSIL_MODE=timing`은 같은 runner의 train-only 경로에서 **분류2 fits+회귀3 fits=총5 fits**를 한 job에서 수행한다. 분류 trim8은 control과 같은 classifier라 실제 control 결과를 재사용하고 `fit_count=0,reused_from=control`을 명시한다. 각 fit은 기존8-member estimator이며 native forward가 항상8회라는 뜻은 아니다.
@@ -145,21 +149,23 @@ databricks air run -p "$PROFILE" -f training/scripts/rank1_eval/gpu.yaml \
 # 최종8 GPU harness라면 compute=GPU_8xH100/num_accelerators=8/SHARDS=8도 함께 지정한다.
 ```
 
-dev의 `C=23` classification, `Q=25` regression에 대한 호출 수는 다음과 같다. 실제 GPU/원격 CPU 시간은 미측정이며, fit 수를 시간 견적으로 바꾸지 않는다.
+dev의 `C=23` classification, `Q=25` regression에 대한 호출 수는 다음과 같다. smoke/dev2의 한정 실측은 별도 문서에 있으며, fit 수를 전체 시간 견적으로 바꾸거나 dev48/전체로 외삽하지 않는다.
 
 | phase | estimator fit/predict 수 | 비용 처리 |
 |---|---:|---|
-| 이번 수정 | 실제 모델0, mock/sentinel만 | GPU0, 원격 job0 |
-| GPU smoke | 6 | 1 GPU×10분 task window=1/6 H100-h. 종료 유예/할당 종료를 포함한 엄격 상한은 별도 확정 |
-| dev2 timing | 5, 한 job | 1 GPU×30분 task window=0.5 H100-h. 옛3 job/1.5 H 기재 철회 |
-| inner 전체48 | `2C+3Q=121` | 동일 weights load/setup+실측 fit/predict 합+기록/전송. timing 후 cap 결정 |
+| 선택 분리 CPU 수정(f9b2a4c) | 실제 모델0, mock/sentinel만 | 당시 GPU0, 원격 job0 |
+| GPU smoke | 6, 완료 | 1 GPU×10분 task window=1/6 H100-h. 실제 elapsed/billing과 구분 |
+| dev2 timing | 5, 성공 job 하나(앞선 실패2개는 fit0) | 1 GPU×30분 task window=0.5 H100-h. 실패 시도도 실행 기록에 포함 |
+| inner 전체48 | `2C+3Q=121` | 미실행·미승인. weights load/setup+fit/predict+기록/전송의 별도 실측·예산 필요 |
 | 고정 후보 confirmation | mirror8: `2(C+Q)=96`; trim8: `C+2Q=73` | 후보 하나만 확인. 실패하면 중단 |
-| Lite / 전체 final | suite별 control+고정 후보, `2×51` / `2×816` | startup/저장/할당 종료 포함 `Σ GPUs×whole-job-wall-s/3600`. 시간 미측정 |
+| Lite / 전체 final | suite별 control+고정 후보, `2×51` / `2×816` | 미실행·시간 미측정. `Σ GPUs×whole-job-wall-s/3600`도 할당·과금 자료 없이는 불완전한 proxy |
 
-timeout×GPU는 task window 계산이며 모든 rank/할당의 중단과 과금 종료를 보장하지 않는다. allocator/job 강제 종료와 유예 시간을 coordinator가 확인하고 whole-job 실측으로 정산한다. 10/30분은 완료 시간 예측이 아니며, 미완료 시 임의 연장/재시도하지 않는다. #58의 약1.7 H100-h는 과거 참고치로 이번 견적이 아니다. **신규 GPU 승인량은 계속0이다.**
+timeout×GPU는 task window 계산이며 모든 rank/할당의 중단과 과금 종료를 보장하지 않는다. 10/30분 합계0.666667 H100-h는 startup/shutdown과 실패 시도를 포함한 사용량이 아니며 실제 과금량은 측정하지 않았다. 사용자는 추가 lifecycle/billing 조사를 면제하고 root의 한정 실행을 승인했다. 두 timing 수정 재제출은 명시적으로 수행됐고 모든 native attempt는0이다. 자동 재시도·연장·후속 phase 실행은 없다. #58의 약1.7 H100-h는 과거 참고치로 이번 견적이 아니다. 이번 문서 수정은 추가 실행을 승인하지 않는다.
+
+dev2 초는 CUDA 동기화를 포함한 단일 고정 순서 fit+predict 관측이다. pc4 control에는 warmup이 포함됐을 수 있고 분류 trim8의0초는 control 결과 재사용이지 배포 추론 비용0이 아니다. cache의 현재 task XML/parquet는 일치했으나 split ARFF는 조건부 과거 provenance여서 이 timing에만 사용했다. 공식 split 검증이나 outer 채점은 수행하지 않았다. inner 선택 → 단일 arm 고정 → outer pass/fail → 최종 평가 계약은 바꾸지 않았다.
 
 ## 검증과 통합 지점
 
-원 commit c0a1c0a의102 CPU pass/2 CUDA skip은 과거 검증이며, 이번 수정에서 전체 테스트를 반복하지 않았다. 위 작은 검사에서는 **11 passed, 16 deselected (1.54초)**와 Ruff 통과를 확인했다. 새 회귀 테스트는 실제 YAML에서 전개한 module/argv→main→train-only 경로를 통과해 sentinel outer 행/label이 fit/predict/score로 흐르지 않는지 확인한다. inner-only lock/동률 규칙, timing 결과의 선택 거부, 고정 pair confirmation, 실패 후 control 유지/다른 후보 거부, source/weight 변경과 outer partition 변경의 사전 거부, 덮어쓰기/변조 hash 거부, mock estimator 호출 수도 검사한다. 실제 v1.2의 새 성능, GPU kernel/timing/memory, 추가 Elo는 미측정이다.
+원 commit c0a1c0a의102 CPU pass/2 CUDA skip은 과거 검증이며, 선택 분리 수정에서 전체 테스트를 반복하지 않았다. 위 작은 검사에서는 **11 passed, 16 deselected (1.54초)**와 Ruff 통과를 확인했다. 새 회귀 테스트는 실제 YAML에서 전개한 module/argv→main→train-only 경로를 통과해 sentinel outer 행/label이 fit/predict/score로 흐르지 않는지 확인한다. inner-only lock/동률 규칙, timing 결과의 선택 거부, 고정 pair confirmation, 실패 후 control 유지/다른 후보 거부, source/weight 변경과 outer partition 변경의 사전 거부, 덮어쓰기/변조 hash 거부, mock estimator 호출 수도 검사한다. 이후 한정 GPU smoke/timing은 별도 실행 기록으로 확인했다. 일반 성능 개선·peak memory·추가 Elo는 미확인이다. 이번 문서 변경은 작은 JSON/hash/문서 검사만 했고 기존 passing suite를 반복하지 않았다.
 
 이번 수정은 `rank1_eval/`과 관련 test/doc만 바꾼다. `eval.py`는 원 PR의 opt-in CLI/factory/arm-version metadata에서 추가 변경하지 않았다. PR59의 accepted cache schema 수정(`499620a`)을 통합하면 canonical model_type/전체 config가 fingerprint에 추가되어 **release/control을 포함한 모든 옛 arena cache가 한 번 무효화**된다. PR60의 arm/version metadata도 함께 보존해야 한다. 통합/recompute는 이번에 하지 않았다. release defaults/weights, 원 score/evidence, 다른 checkout/job은 변경하지 않았다.

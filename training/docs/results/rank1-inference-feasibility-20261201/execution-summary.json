@@ -1,0 +1,352 @@
+{
+  "record_kind": "compact documentation summary derived from preserved local receipts",
+  "date": "2026-12-01",
+  "verification": {
+    "root_pair_verification_sha256": "cfdffde15c883cbfe3e0bd414a7e84321db7e3ef27141489cbf763df381c5adf",
+    "scope": "root independently verified native pair and small receipts; author checked JSON/hash consistency only"
+  },
+  "execution_scope": "authorized bounded synthetic smoke and train-only dev2 timing; no arm selection or later phase",
+  "source": {
+    "package_id": "rank1-inf-cdc798f60ea9-20261201T103958Z",
+    "source_commit": "cdc798f60ea9c4a19c7f9deb339e5a822001b6cc",
+    "source_sha256": "e3396c040712c755039daed995859fbb791cb2df5b983b05be0ab77602068867",
+    "plan_sha256": "8d78423b5b3d61358ab99ea317a271949755f16da2766e0267baae26fed0068c"
+  },
+  "frozen_manifest_sha256": "d44d413708492b5d2bef5e56922f31ff33c8920f134b05556bc794d2935cd5b8",
+  "scientific_baseline_commit": "f9b2a4cd676ca438d44ebbe3a3a2d4e109488e42",
+  "later_reusable_source_fix": {
+    "commit": "c4531644f1ba18749237d06ba25d90dcf8a5952e",
+    "gpu_executed": false
+  },
+  "model": {
+    "model": "hf://aiden-jeon/tabsil@764735f3ab8c366be3f0ed445b0b6aa6ff63f397",
+    "model_type": "column_row_transformer",
+    "model_config": {
+      "column_blocks": 6,
+      "column_heads": 4,
+      "decoder_head_dim": 64,
+      "decoder_heads": 6,
+      "emsize": 256,
+      "features_per_group": 3,
+      "ff_factor": 2,
+      "gate_hidden": 64,
+      "max_features": 100,
+      "n_cls": 4,
+      "n_inducing": 256,
+      "n_out": 10,
+      "nhead": 16,
+      "nlayers": 24,
+      "rope_base": 100000.0,
+      "row_blocks": 6,
+      "row_heads": 4
+    },
+    "model_config_sha256": "1e8eb438f3601a0b462669faa94fe777d41ba663826e821a42c3def41ce7e413",
+    "inference": {
+      "classification": {
+        "categories": "counts",
+        "feature_subsampling": "balanced",
+        "max_features_per_member": 768,
+        "member_kinds": [
+          "standard",
+          "power",
+          "robust",
+          "quantile"
+        ],
+        "n_estimators": 8,
+        "softmax_temperature": 1.0
+      },
+      "regression": {
+        "categories": "counts",
+        "feature_subsampling": "balanced",
+        "max_features_per_member": 768,
+        "member_kinds": [
+          "standard",
+          "power",
+          "robust",
+          "quantile"
+        ],
+        "n_estimators": 8,
+        "softmax_temperature": 1.0
+      }
+    },
+    "member_seed": 0,
+    "split_seed": 20261201,
+    "weights_digest": "dcf7d8035e54a5301dba87e5daaccb2ea8a74b13",
+    "weight_hash_scope": "weights_digest is SHA1 over all tensor names/dtypes/shapes/bytes + borders; not Hub-file SHA"
+  },
+  "public_hub_config_sha256": "0b8d2571eafd8318fae0cb90cde0ad057946fabb619333bd98cc589288b749ea",
+  "operator": {
+    "original_source_files_unchanged": 85,
+    "guard": {
+      "compared_fields": [
+        "model",
+        "weights_digest",
+        "model_type",
+        "model_config",
+        "inference",
+        "source_sha256",
+        "split_seed",
+        "member_seed"
+      ],
+      "operator_script_sha256": "84c1edf3bfb21c1632e6441fd69faa9de75a7c45cc9db496d75e17f12d4a43f4",
+      "pre_fit_identity_match": true,
+      "smoke_complete_sha256": "b9aaeb09e51b5da0479bb28f7ea1baabc4fbeedf4abdc4d05ce9928946cc6b9a",
+      "smoke_model_sha256": "b2ad26c6854bf73367b7795050b684b6eaa849d5bc82f402a2e6cff1373b0d04",
+      "smoke_run_id": "<run_id>",
+      "weights_digest": "dcf7d8035e54a5301dba87e5daaccb2ea8a74b13"
+    },
+    "cache_entry_sha256": "acce6e9452338492d5a100c22b5ecd13f938c16a69cd0d47828472dc7cc6fae9",
+    "scope": "separate destination/pre-fit identity/cache overlays, not a new scientific source revision"
+  },
+  "runtime": {
+    "import_scope": "successful payload main processes only; no claim about arbitrary child interpreters",
+    "imported_versions": {
+      "huggingface_hub": "2.2.0",
+      "mlflow": "2.22.0",
+      "numpy": "2.4.6",
+      "openml": "0.15.1",
+      "pandas": "3.0.6",
+      "safetensors": "0.8.0",
+      "scipy": "1.17.1",
+      "sklearn": "1.9.1",
+      "torch": "2.11.0+cu130"
+    },
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "requested_gpus_per_attempt": 1,
+    "requested_environment_sha256": "67b05e0ed164b32169129405755cdf14de96c583a1c3602ae997a6b639a83f68",
+    "command_sha256": {
+      "smoke": "a90352c6c66bbb718d4a9bceec66ed0fa8fb72ef897f0c959fcca4fadf19a4e8",
+      "timing-op2": "ed4caf145e58a23a499f91dd44489f8d8c717bcc59c4e75fe47585b4176fc954"
+    }
+  },
+  "attempts": [
+    {
+      "phase": "smoke",
+      "native_run_id": 0,
+      "task_run_id": 0,
+      "native_run_url": "<workspace-url>",
+      "parent_life_cycle_state": "TERMINATED",
+      "task_life_cycle_state": "TERMINATED",
+      "result_state": "SUCCESS",
+      "attempt_number": 0,
+      "mlflow_run_id": "<run_id>",
+      "mlflow_run_url": "<workspace-url>",
+      "artifact_prefix": "runs:/<run_id>/rank1-inference-feasibility/rank1-inf-cdc798f60ea9-20261201T103958Z/smoke/",
+      "fit_count": 6,
+      "parent_wall_seconds": 152.904,
+      "task_execution_seconds": 152.0,
+      "payload_wall_seconds": 85.33120343399997,
+      "finite_outputs": true,
+      "result_records": 6,
+      "receipt_sha256": {
+        "complete.json": "b9aaeb09e51b5da0479bb28f7ea1baabc4fbeedf4abdc4d05ce9928946cc6b9a",
+        "model.json": "b2ad26c6854bf73367b7795050b684b6eaa849d5bc82f402a2e6cff1373b0d04",
+        "smoke.json": "2cc4ee8e44cc7a1c6e7350934166dffb564b36fe818494cfd0a0f3a49424b00f"
+      }
+    },
+    {
+      "phase": "timing",
+      "native_run_id": 0,
+      "task_run_id": 0,
+      "native_run_url": "<workspace-url>",
+      "parent_life_cycle_state": "INTERNAL_ERROR",
+      "task_life_cycle_state": "TERMINATED",
+      "result_state": "FAILED",
+      "attempt_number": 0,
+      "mlflow_run_id": "<run_id>",
+      "mlflow_run_url": "<workspace-url>",
+      "artifact_prefix": "runs:/<run_id>/rank1-inference-feasibility/rank1-inf-cdc798f60ea9-20261201T103958Z/timing/",
+      "fit_count": 0,
+      "parent_wall_seconds": 92.313,
+      "task_execution_seconds": 91.0,
+      "failure_stage": "MLflow download destination missing; before model load or estimator fit"
+    },
+    {
+      "phase": "timing-op1",
+      "native_run_id": 0,
+      "task_run_id": 0,
+      "native_run_url": "<workspace-url>",
+      "parent_life_cycle_state": "INTERNAL_ERROR",
+      "task_life_cycle_state": "TERMINATED",
+      "result_state": "FAILED",
+      "attempt_number": 0,
+      "mlflow_run_id": "<run_id>",
+      "mlflow_run_url": "<workspace-url>",
+      "artifact_prefix": "runs:/<run_id>/rank1-inference-feasibility/rank1-inf-cdc798f60ea9-20261201T103958Z/timing/",
+      "fit_count": 0,
+      "parent_wall_seconds": 112.338,
+      "task_execution_seconds": 111.0,
+      "failure_stage": "OpenML split acquisition failed; after model identity check, before estimator fits"
+    },
+    {
+      "phase": "timing-op2",
+      "native_run_id": 0,
+      "task_run_id": 0,
+      "native_run_url": "<workspace-url>",
+      "parent_life_cycle_state": "TERMINATED",
+      "task_life_cycle_state": "TERMINATED",
+      "result_state": "SUCCESS",
+      "attempt_number": 0,
+      "mlflow_run_id": "<run_id>",
+      "mlflow_run_url": "<workspace-url>",
+      "artifact_prefix": "runs:/<run_id>/rank1-inference-feasibility/rank1-inf-cdc798f60ea9-20261201T103958Z/timing/",
+      "fit_count": 5,
+      "parent_wall_seconds": 102.332,
+      "task_execution_seconds": 101.0,
+      "payload_wall_seconds": 33.711464693999915,
+      "finite_outputs": true,
+      "result_records": 6,
+      "receipt_sha256": {
+        "complete.json": "c2cc2ab7ca2cb6ec6f7d38cfb44185bdbbbbdb1ec819a3419724a2ae0d18f1ef",
+        "model.json": "b2ad26c6854bf73367b7795050b684b6eaa849d5bc82f402a2e6cff1373b0d04",
+        "operator-guard.json": "d8d35b54f4f23aa2aee328b81b259d09b097b81e0443a76205204182173ba849",
+        "openml-cache.json": "634b94bd8f8b1133f9ab30cee4b10a1b1d22f7b9aa4a134d3aecc7a7360862cf",
+        "openml-data-checks.json": "217967a6212a83fb3d4272fdb42131ae497f37943203e992fa4062147b983521",
+        "timing-receipt.json": "a1639c7688cc9bd0b4e6db099d5727dd49567654896e15398c6d9002bef7adb4",
+        "timing-scores.csv": "f790268a2a67e73b2a4fc8fddd9ec37c64c6465cdbf61adc94de003fe8c50e4c"
+      }
+    }
+  ],
+  "cache": {
+    "manifest_sha256": "5624ec5fd0354aa9f5fe37cfd720415fcdf273d4564139caf9dc2657bbc1ca93",
+    "raw_file_count": 9,
+    "raw_bytes": 540933,
+    "pickle_load_calls": 0,
+    "raw_sha256": {
+      "task359958/datasplits.arff": "112ccb608f6c7fee3820aa88b45bca8db0b779f9671c15c9166dfa58c84ddf29",
+      "task167210/datasplits.arff": "2d0a0297085b3752c90a30063acd9181824db65ec8899b94867f94370a86e717",
+      "dataset1049/parquet": "fbdfaa3edd34eef6a064b9ec37429b8de01947de1d095495a55361d98cd295da",
+      "dataset41021/parquet": "f7bc09cd985081f20386c06bd148cb53f4c6bcaee6a9fca02f9cb7f92f5e6ba6"
+    },
+    "provenance": "historical cached ARFF; current task XML byte-identical; current official split bytes not revalidated",
+    "limitation": "current task XML byte identity and official parquet byte/semantic identity checked; no current split checksum/download receipt or historical acquisition proof; timing only, not official split validation",
+    "data_checks": [
+      {
+        "outer_train_rows": 1312,
+        "pre_fit_data_match": true,
+        "source": {
+          "dataset": "pc4",
+          "dev_task_id": 359958,
+          "outer_fold": 0,
+          "outer_query_indices_sha256": "67b9c51f828e0eec1cc97e5f1f917ef93c3ff47a4d941610f30d82d1265c0f56",
+          "outer_train_indices_sha256": "b4c67877935bc9a7e760b9fc0bdef011036cdd1a6c9ed76139c97f0aa6faa026",
+          "scope": "outer train only; outer test is reserved"
+        },
+        "task_id": 359958,
+        "training_data_sha256": "cc8a8d05daefc78f9c85856631084c921943001dbb4937155d0fe9df07046470"
+      },
+      {
+        "outer_train_rows": 1108,
+        "pre_fit_data_match": true,
+        "source": {
+          "dataset": "Moneyball",
+          "dev_task_id": 167210,
+          "outer_fold": 0,
+          "outer_query_indices_sha256": "922684dd4096201c2f0ce68efcb418f05a465169a2b3e61443e92be8f2f4807a",
+          "outer_train_indices_sha256": "cf7f38d650d148c0f64bb57964dc0cd6b795ad03f328cfa57f2cbaaa1472af4c",
+          "scope": "outer train only; outer test is reserved"
+        },
+        "task_id": 167210,
+        "training_data_sha256": "dcb5c518c2388bc92eb2a8851dc97b72b16f95fcee26dde3cac29ba432030ea4"
+      }
+    ],
+    "train_only_datasets": {
+      "359958": {
+        "train_rows": 1049,
+        "validation_rows": 263,
+        "seed": 20261201,
+        "member_seed": 0,
+        "train_indices_sha256": "73e0a73ef0785eaedcf7747574ebeadecccd25ecef2dbe627b5343ad1e734086",
+        "validation_indices_sha256": "5a82f85a6b94264f24a0d069faa066776429c2e656a5fb7875aa4024b0954f76",
+        "experiment_version": "rank1-inference-v1",
+        "selection": "none; aggregate development tables",
+        "training_data_sha256": "cc8a8d05daefc78f9c85856631084c921943001dbb4937155d0fe9df07046470",
+        "fit_count": 2,
+        "dataset": "pc4",
+        "dev_task_id": 359958,
+        "outer_fold": 0,
+        "outer_train_indices_sha256": "b4c67877935bc9a7e760b9fc0bdef011036cdd1a6c9ed76139c97f0aa6faa026",
+        "outer_query_indices_sha256": "67b9c51f828e0eec1cc97e5f1f917ef93c3ff47a4d941610f30d82d1265c0f56",
+        "scope": "outer train only; outer test is reserved",
+        "problem_type": "binary"
+      },
+      "167210": {
+        "train_rows": 886,
+        "validation_rows": 222,
+        "seed": 20261201,
+        "member_seed": 0,
+        "train_indices_sha256": "f0710fbea15a28896fc82572645417c1d58520b4112243d92760adb1455ceab2",
+        "validation_indices_sha256": "4bcff15855d5c0ad89c0248222e0333beee8684ff93ece69ad96ca39a7ad057c",
+        "experiment_version": "rank1-inference-v1",
+        "selection": "none; aggregate development tables",
+        "training_data_sha256": "dcb5c518c2388bc92eb2a8851dc97b72b16f95fcee26dde3cac29ba432030ea4",
+        "fit_count": 3,
+        "dataset": "Moneyball",
+        "dev_task_id": 167210,
+        "outer_fold": 0,
+        "outer_train_indices_sha256": "cf7f38d650d148c0f64bb57964dc0cd6b795ad03f328cfa57f2cbaaa1472af4c",
+        "outer_query_indices_sha256": "922684dd4096201c2f0ce68efcb418f05a465169a2b3e61443e92be8f2f4807a",
+        "scope": "outer train only; outer test is reserved",
+        "problem_type": "regression"
+      }
+    }
+  },
+  "timing_observations": [
+    {
+      "task_id": "359958",
+      "dataset": "pc4",
+      "arm": "control",
+      "seconds": "4.739681606999966",
+      "fit_count": "1",
+      "reused_from": ""
+    },
+    {
+      "task_id": "359958",
+      "dataset": "pc4",
+      "arm": "mirror8",
+      "seconds": "0.9190897519997634",
+      "fit_count": "1",
+      "reused_from": ""
+    },
+    {
+      "task_id": "359958",
+      "dataset": "pc4",
+      "arm": "trim8",
+      "seconds": "0.0",
+      "fit_count": "0",
+      "reused_from": "control"
+    },
+    {
+      "task_id": "167210",
+      "dataset": "Moneyball",
+      "arm": "control",
+      "seconds": "0.680988958999933",
+      "fit_count": "1",
+      "reused_from": ""
+    },
+    {
+      "task_id": "167210",
+      "dataset": "Moneyball",
+      "arm": "mirror8",
+      "seconds": "0.32454265600017607",
+      "fit_count": "1",
+      "reused_from": ""
+    },
+    {
+      "task_id": "167210",
+      "dataset": "Moneyball",
+      "arm": "trim8",
+      "seconds": "0.5191251300002477",
+      "fit_count": "1",
+      "reused_from": ""
+    }
+  ],
+  "limitations": [
+    "single fixed-order synchronized fit+predict observation, not repeated randomized timing",
+    "pc4 control may include warmup; classification trim8 reuses control, not zero-cost deployed inference",
+    "no candidate selection, accuracy/Elo gain or extrapolation to dev48/full runtime",
+    "no inner48, outer confirmation, Lite/full final evaluation or training execution",
+    "native elapsed clocks are not billed H100 usage; 10/30 minute window arithmetic excludes startup/shutdown and failed attempts",
+    "actual billed usage and peak memory unmeasured; user waived further lifecycle/billing research"
+  ]
+}
