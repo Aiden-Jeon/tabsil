@@ -1,0 +1,94 @@
+{
+ "what": "the runtime-package provenance of the stage-1 coverage run (results/stage1), and a later probe of the same environment spec. A separate file: remote-run-metadata.json, PROVENANCE.json's raw inputs and the coverage results are unchanged",
+ "historical_run": {
+  "ids": "job 716735804590100, parent run 117330089690771, task run 698824166386969 (attempt 0 only)",
+  "requested_packages": {
+   "source": "the job's environment spec (environment_version 4, dependencies)",
+   "numpy": "2.4.6",
+   "pandas": "3.0.6",
+   "scipy": "1.17.1",
+   "scikit-learn": "1.9.1",
+   "torch": "2.11.0+cpu",
+   "tabicl": "2.2.0"
+  },
+  "recorded_distribution_metadata": {
+   "source": "remote-run-metadata.json 'packages': {d.metadata['Name']: d.version for d in importlib.metadata.distributions()} in the task's parent process; a later entry of the same name overwrites an earlier one",
+   "numpy": "2.1.3",
+   "pandas": "2.2.3",
+   "scipy": "1.15.1",
+   "scikit-learn": "1.6.1",
+   "torch": "2.11.0+cpu",
+   "tabicl": "2.2.0"
+  },
+  "effective_imports": "unknown: the run recorded no module __version__ or __file__, and the coverage ran in a child process (sys.executable, PYTHONPATH replaced by the source folders) whose imports were not recorded"
+ },
+ "probe": {
+  "what": "training/scripts/rank1_training/serverless_import_probe.py (sha256 4f3c95aa264be424cf28ae5a4af2d49be889cbc9afa6d95f62ac84be7257b9ba), imports and metadata only: no prior, model, data or weights",
+  "ids": "job 659580337468925, parent run 22890280693146, task run 167149985381361; attempt 0 only, TERMINATED/SUCCESS",
+  "durations": "task setup 196 s, task execution 55 s, parent run 252.131 s; the probe's own measured interval 18.0 s (child 5.2 s)",
+  "spec": "Databricks Jobs serverless CPU, e2-demo-field-eng, the same environment spec (environment_version 4, the same dependency list); timeout 900 s (child 120 s), max_retries 0, retry_on_timeout false, disable_auto_optimization true, idempotency token rank1-provenance-import-probe-20261201T095401Z",
+  "child": "started as the coverage run started its child: sys.executable, the parent's environment with PYTHONHASHSEED=0, one BLAS/OMP thread, no CUDA, PYTHONPATH=<source>/src:<source>/training/src (empty folders at the same places), cwd <source>",
+  "per_package": {
+   "numpy": {
+    "imported_parent": "2.4.6",
+    "imported_child": "2.4.6",
+    "metadata_version_child": "2.4.6",
+    "distributions_in_walk_order_child": [
+     "2.4.6",
+     "2.1.3"
+    ],
+    "collapsed_dict_child": "2.1.3"
+   },
+   "pandas": {
+    "imported_parent": "3.0.6",
+    "imported_child": "3.0.6",
+    "metadata_version_child": "3.0.6",
+    "distributions_in_walk_order_child": [
+     "3.0.6",
+     "2.2.3"
+    ],
+    "collapsed_dict_child": "2.2.3"
+   },
+   "scipy": {
+    "imported_parent": "1.17.1",
+    "imported_child": "1.17.1",
+    "metadata_version_child": "1.17.1",
+    "distributions_in_walk_order_child": [
+     "1.17.1",
+     "1.15.1"
+    ],
+    "collapsed_dict_child": "1.15.1"
+   },
+   "scikit-learn": {
+    "imported_parent": "1.9.1",
+    "imported_child": "1.9.1",
+    "metadata_version_child": "1.9.1",
+    "distributions_in_walk_order_child": [
+     "1.9.1",
+     "1.6.1"
+    ],
+    "collapsed_dict_child": "1.6.1"
+   },
+   "torch": {
+    "imported_parent": "2.11.0+cpu",
+    "imported_child": "2.11.0+cpu",
+    "metadata_version_child": "2.11.0+cpu",
+    "distributions_in_walk_order_child": [
+     "2.11.0+cpu"
+    ],
+    "collapsed_dict_child": "2.11.0+cpu"
+   },
+   "tabicl": {
+    "imported_parent": "no __version__; file /local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/...",
+    "imported_child": "no __version__; same file as the parent",
+    "metadata_version_child": "2.2.0",
+    "distributions_in_walk_order_child": [
+     "2.2.0"
+    ],
+    "collapsed_dict_child": "2.2.0"
+   }
+  },
+  "mechanism": "the venv (include-system-site-packages = false) holds the requested versions, and the platform still puts /databricks/python/lib/python3.12/site-packages after it on sys.path, in the parent and in the child. numpy, pandas, scipy and scikit-learn are installed in both; import and importlib.metadata.version take the venv's (the requested pins), and the collapsed dict keeps the base image's (2.1.3, 2.2.3, 1.15.1, 1.6.1), the values the stage-1 run recorded",
+  "limitation": "a probe run later, in another environment instance (pythonEnv-3e595957 against the run's pythonEnv-b3624e2c), shows the mechanism of this environment spec. It does not prove which modules the stage-1 run's child imported"
+ }
+}

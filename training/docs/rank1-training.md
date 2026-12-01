@@ -18,7 +18,7 @@ How to read it: **measured** is a number from a script of this pull request or f
 All on a CPU, without any benchmark score. Target and class statistics come from train rows only; the probe column is a diagnostic proxy with its own row scope (§1.5). Per-table files of `prior_coverage.py` (`PYTHONHASHSEED=0`), each folder with a `PROVENANCE.json` (argv, row scopes, cap, seeds, pipeline point, package versions):
 
 - `training/scripts/rank1_training/results/stage2/`: 200 tables per prior and task at stage-2 sizes, and the development suite. Run on a laptop before the user's rule of 2026-12-01 against large local work.
-- `results/stage1/`: the control's stage-1 prior (`graph_scm`), 200 tables per task at stage-1 sizes. Run on Databricks serverless CPU: job 716735804590100, run 117330089690771, attempt 0 only, 227.7 s, the source identical to this pull request's files.
+- `results/stage1/`: the control's stage-1 prior (`graph_scm`), 200 tables per task at stage-1 sizes. Run on Databricks serverless CPU, job 716735804590100, run 117330089690771, attempt 0 only. The coverage subprocess took 227.7 s, inside a task execution of 327 s, a setup of 226 s and a parent run of 553.732 s. The source was a frozen 81-file snapshot (content sha256 `4edb8e45…`), equal file by file to commit `9faf7a9`; later commits changed three of those files (§1.6).
 
 The census is `results/openml_binary_census.*`, and the gradient balance `results/task_gradient_balance.json`.
 
@@ -36,7 +36,7 @@ The census is `results/openml_binary_census.*`, and the gradient balance `result
 - The proxy's scope is in §1.5. On the development suite its lowest ratio is 0.37 for classification and 0.065 for regression (`energy_efficiency`).
 - H1's 0.0% / 0.5% is the proxy applied to the tables H1's generator delivers. It does not show that the filter worked or failed: the proxy fits other rows than the filter, and after 1,000 attempts the generator accepts the next table.
 - H2's probe column is measured after the warp; the training filter sees the target before it.
-- The stage-1 tables have 1,024 rows, under the cap, so the probe saw every row, but permuted and after `_accept`. This is still the proxy, and that run used scikit-learn 1.6.1 where the stage-2 run used 1.9.1.
+- The stage-1 tables have 1,024 rows, under the cap, so the probe saw every row, but permuted and after `_accept`. This is still the proxy. Which numeric package versions that run imported is not known (§1.6).
 - By the proxy, prior tables are also easier overall. The median probe ratio is 0.54 for classification and 0.36 for regression, against 0.77 and 0.65 on the development suite.
 - By the proxy, the near-deterministic classification tables are mostly binary: 22 of 122 binary tables (18%), against 4 of 78 multiclass (5%). The median binary ratio is 0.47, against 0.77 for the development suite's 13 binary tasks, whose lowest ratio is 0.37. So H1 mainly changes the binary tables. This describes the prior; it does not say what H1 does to binary accuracy.
 - The target |z| uses the train rows (ddof 0), as inference standardizes the target.
@@ -85,6 +85,20 @@ Read from `model.safetensors` at the Hub tag `v1.2` (HTTP range requests, about 
   - **A train-only proxy** (`--probe-rows train`), whose prior rows match the real side's outer-train scope.
 
   Each is about 400–600 tables at stage-2 sizes, a few minutes on 4 remote CPUs.
+
+### 1.6 Provenance of the stage-1 run
+
+- **Source.** The run used a frozen 81-file snapshot (content sha256 `4edb8e4556399b72…`, base `7ebb59f`). File by file, it equals commit `9faf7a9`, the earliest commit of this pull request that matches all 81; commits `9faf7a9` to `1e3acfa` all match. `80839d4` later changed three of the files:
+  - `prior_coverage.py`'s code: new options, with the defaults keeping the run's selection; sha256 `750e29a6…` in the snapshot, `c9e919a5…` from `80839d4` on;
+  - the comments and docstrings of `variants.py` and `target.py`, whose code is unchanged (their ASTs without docstrings are equal).
+- **Packages, kept apart (`results/stage1/RUNTIME_PROVENANCE.json`).**
+  - **Requested:** the job's environment spec asked for numpy 2.4.6, pandas 3.0.6, scipy 1.17.1, scikit-learn 1.9.1, torch 2.11.0+cpu and tabicl 2.2.0.
+  - **Recorded distribution metadata:** the run recorded numpy 2.1.3, pandas 2.2.3, scipy 1.15.1, scikit-learn 1.6.1, torch 2.11.0+cpu and tabicl 2.2.0, in `remote-run-metadata.json`, kept as written. They come from a name-keyed dict over every installed distribution in the task's parent process, where a later duplicate overwrites an earlier one.
+  - **Imported by the run: unknown.** The coverage ran in a child process (`sys.executable`, `PYTHONPATH` replaced by the source folders), and no module version or file was recorded.
+- **A later probe of the same environment spec** (`serverless_import_probe.py`: job 659580337468925, run 22890280693146, attempt 0 only, SUCCESS; setup 196 s, execution 55 s, parent run 252.131 s; imports only).
+  - In the parent and in a child started as the run started its own, numpy, pandas, scipy and scikit-learn each have two distributions: the venv's requested version first, then the base image's in `/databricks/python/lib/python3.12/site-packages`. The platform puts that folder on `sys.path` after the venv, although `pyvenv.cfg` has `include-system-site-packages = false`.
+  - `import` and `importlib.metadata.version` give the requested versions, and the run's dict reproduces exactly the recorded values.
+  - This shows the mechanism of the environment spec. It is not proof of what the earlier run, in another environment instance, imported.
 
 ## 2. Candidates and why two
 
@@ -258,6 +272,7 @@ $$\text{H100-h} = \frac{g \times (u + S \times t)}{3600}$$
   - `prior_coverage.py`: §1.1, with `--openml-census` for §1.2, and the two unexecuted diagnostics of §1.5 (`--delivered-trivial-predicate`, `--probe-rows train`, `--probe-cap`). Its defaults reproduce the recorded runs' selection, and every run writes a `provenance.json`;
   - `task_gradient_balance.py`: §1.3;
   - `swap_borders.py`: §2.4 and H2's cross terms;
+  - `serverless_import_probe.py`: §1.6, which packages a serverless task and its child import;
   - `results/`: their small outputs.
 - **Defaults unchanged.** Every option is off by default, and the existing priors draw the same tables (`tests/test_default_behavior.py` passes). The release weights and inference defaults are untouched.
 - **Tests: `tests/test_rank1_priors.py`.**
@@ -309,7 +324,7 @@ python training/scripts/rank1_training/prior_coverage.py --stage 2 --tables 200 
 ## 8. Limits
 
 - **Stage 1 covers the control's stage-1 prior (`graph_scm`) only**, from the remote run, and not the variants.
-- **The probe numbers are a diagnostic proxy** (§1.5), and the two runs used different scikit-learn versions (1.9.1 and 1.6.1).
+- **The probe numbers are a diagnostic proxy** (§1.5). The stage-2 run used the laptop venv's scikit-learn 1.9.1. The stage-1 run requested 1.9.1, and which version it imported is not known (§1.6).
 - **The development suite is small.** It has 23 classification and 25 regression tasks, up to 10,000 rows. Its seed noise between two stage-2 runs is 0.9%, three times TabArena's, and nothing in it is longer than 10,000 rows. A selection set built from TabArena's inner train splits, or from BeyondArena without TabArena's data, would resolve finer; that is unit A's area.
 - **No property of TabArena's datasets was computed**, so how many board regression datasets have heavy tails is unknown here. Nothing in this document chose by a TabArena test score.
 - **The 200-table prior samples have a sampling error of about 2–3 points per share.** An earlier draw of the same prior gave 18% near-deterministic classification tables, against 13% here.

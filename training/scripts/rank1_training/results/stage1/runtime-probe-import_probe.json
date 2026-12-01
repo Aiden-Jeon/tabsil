@@ -1,0 +1,365 @@
+{
+ "started_utc": "20261201T095819Z",
+ "parent": {
+  "role": "parent",
+  "executable": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/bin/python",
+  "prefix": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d",
+  "base_prefix": "/usr",
+  "path": [
+   "/databricks/python_shell/scripts",
+   "/databricks/spark/python/lib/py4j-0.10.9.9-src.zip",
+   "/databricks/python_shell/lib",
+   "/usr/lib/python312.zip",
+   "/usr/lib/python3.12",
+   "/usr/lib/python3.12/lib-dynload",
+   "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages",
+   "/local_disk0/.ephemeral_nfs/cluster_libraries/python/lib/python3.12/site-packages",
+   "/databricks/python/lib/python3.12/site-packages",
+   "/usr/local/lib/python3.12/dist-packages",
+   "/usr/lib/python3/dist-packages",
+   "/usr/local/lib/python3.12/dist-packages/setuptools/_vendor",
+   "",
+   "/Workspace/Workspace/Users/<user>/rank1-cpu/provenance-probe-20261201T095401Z"
+  ],
+  "PYTHONPATH": "/databricks/spark/python/lib/py4j-0.10.9.9-src.zip:/WSFS_NOTEBOOK_DIR:/databricks/python_shell/lib",
+  "enable_user_site": false,
+  "pyvenv_cfg": "home = /usr/bin\nimplementation = CPython\nversion_info = 3.12.3.final.0\nvirtualenv = 20.29.3\ninclude-system-site-packages = false\nbase-prefix = /usr\nbase-exec-prefix = /usr\nbase-executable = /usr/bin/python3.12\n",
+  "distributions_in_walk_order": [
+   {
+    "name": "pandas",
+    "version": "3.0.6",
+    "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/pandas-3.0.6.dist-info"
+   },
+   {
+    "name": "numpy",
+    "version": "2.4.6",
+    "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/numpy-2.4.6.dist-info"
+   },
+   {
+    "name": "scikit-learn",
+    "version": "1.9.1",
+    "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/scikit_learn-1.9.1.dist-info"
+   },
+   {
+    "name": "torch",
+    "version": "2.11.0+cpu",
+    "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/torch-2.11.0+cpu.dist-info"
+   },
+   {
+    "name": "scipy",
+    "version": "1.17.1",
+    "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/scipy-1.17.1.dist-info"
+   },
+   {
+    "name": "tabicl",
+    "version": "2.2.0",
+    "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/tabicl-2.2.0.dist-info"
+   },
+   {
+    "name": "scikit-learn",
+    "version": "1.6.1",
+    "path": "/databricks/python/lib/python3.12/site-packages/scikit_learn-1.6.1.dist-info"
+   },
+   {
+    "name": "scipy",
+    "version": "1.15.1",
+    "path": "/databricks/python/lib/python3.12/site-packages/scipy-1.15.1.dist-info"
+   },
+   {
+    "name": "pandas",
+    "version": "2.2.3",
+    "path": "/databricks/python/lib/python3.12/site-packages/pandas-2.2.3.dist-info"
+   },
+   {
+    "name": "numpy",
+    "version": "2.1.3",
+    "path": "/databricks/python/lib/python3.12/site-packages/numpy-2.1.3.dist-info"
+   }
+  ],
+  "collapsed_dict": {
+   "pandas": "2.2.3",
+   "numpy": "2.1.3",
+   "scikit-learn": "1.6.1",
+   "torch": "2.11.0+cpu",
+   "scipy": "1.15.1",
+   "tabicl": "2.2.0"
+  },
+  "modules": {
+   "numpy": {
+    "distribution": "numpy",
+    "metadata_version": "2.4.6",
+    "__version__": "2.4.6",
+    "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/numpy/__init__.py"
+   },
+   "pandas": {
+    "distribution": "pandas",
+    "metadata_version": "3.0.6",
+    "__version__": "3.0.6",
+    "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/pandas/__init__.py"
+   },
+   "scipy": {
+    "distribution": "scipy",
+    "metadata_version": "1.17.1",
+    "__version__": "1.17.1",
+    "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/scipy/__init__.py"
+   },
+   "sklearn": {
+    "distribution": "scikit-learn",
+    "metadata_version": "1.9.1",
+    "__version__": "1.9.1",
+    "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/sklearn/__init__.py"
+   },
+   "torch": {
+    "distribution": "torch",
+    "metadata_version": "2.11.0+cpu",
+    "__version__": "2.11.0+cpu",
+    "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/torch/__init__.py"
+   },
+   "tabicl": {
+    "distribution": "tabicl",
+    "metadata_version": "2.2.0",
+    "__version__": null,
+    "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/tabicl/__init__.py"
+   }
+  }
+ },
+ "child": {
+  "argv": [
+   "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/bin/python",
+   "training/scripts/rank1_training/serverless_import_probe.py",
+   "--child",
+   "/tmp/tabsil-rank1-probe-wk_qwbk0/child.json"
+  ],
+  "cwd": "/tmp/tabsil-rank1-probe-wk_qwbk0/source",
+  "exit_code": 0,
+  "seconds": 5.168,
+  "stderr_tail": "",
+  "snapshot": {
+   "role": "child",
+   "executable": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/bin/python",
+   "prefix": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d",
+   "base_prefix": "/usr",
+   "path": [
+    "/tmp/tabsil-rank1-probe-wk_qwbk0/source/training/scripts/rank1_training",
+    "/tmp/tabsil-rank1-probe-wk_qwbk0/source/src",
+    "/tmp/tabsil-rank1-probe-wk_qwbk0/source/training/src",
+    "/usr/lib/python312.zip",
+    "/usr/lib/python3.12",
+    "/usr/lib/python3.12/lib-dynload",
+    "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages",
+    "/local_disk0/.ephemeral_nfs/cluster_libraries/python/lib/python3.12/site-packages",
+    "/databricks/python/lib/python3.12/site-packages",
+    "/usr/local/lib/python3.12/dist-packages",
+    "/usr/lib/python3/dist-packages"
+   ],
+   "PYTHONPATH": "/tmp/tabsil-rank1-probe-wk_qwbk0/source/src:/tmp/tabsil-rank1-probe-wk_qwbk0/source/training/src",
+   "enable_user_site": false,
+   "pyvenv_cfg": "home = /usr/bin\nimplementation = CPython\nversion_info = 3.12.3.final.0\nvirtualenv = 20.29.3\ninclude-system-site-packages = false\nbase-prefix = /usr\nbase-exec-prefix = /usr\nbase-executable = /usr/bin/python3.12\n",
+   "distributions_in_walk_order": [
+    {
+     "name": "pandas",
+     "version": "3.0.6",
+     "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/pandas-3.0.6.dist-info"
+    },
+    {
+     "name": "numpy",
+     "version": "2.4.6",
+     "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/numpy-2.4.6.dist-info"
+    },
+    {
+     "name": "scikit-learn",
+     "version": "1.9.1",
+     "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/scikit_learn-1.9.1.dist-info"
+    },
+    {
+     "name": "torch",
+     "version": "2.11.0+cpu",
+     "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/torch-2.11.0+cpu.dist-info"
+    },
+    {
+     "name": "scipy",
+     "version": "1.17.1",
+     "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/scipy-1.17.1.dist-info"
+    },
+    {
+     "name": "tabicl",
+     "version": "2.2.0",
+     "path": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/tabicl-2.2.0.dist-info"
+    },
+    {
+     "name": "scikit-learn",
+     "version": "1.6.1",
+     "path": "/databricks/python/lib/python3.12/site-packages/scikit_learn-1.6.1.dist-info"
+    },
+    {
+     "name": "scipy",
+     "version": "1.15.1",
+     "path": "/databricks/python/lib/python3.12/site-packages/scipy-1.15.1.dist-info"
+    },
+    {
+     "name": "pandas",
+     "version": "2.2.3",
+     "path": "/databricks/python/lib/python3.12/site-packages/pandas-2.2.3.dist-info"
+    },
+    {
+     "name": "numpy",
+     "version": "2.1.3",
+     "path": "/databricks/python/lib/python3.12/site-packages/numpy-2.1.3.dist-info"
+    }
+   ],
+   "collapsed_dict": {
+    "pandas": "2.2.3",
+    "numpy": "2.1.3",
+    "scikit-learn": "1.6.1",
+    "torch": "2.11.0+cpu",
+    "scipy": "1.15.1",
+    "tabicl": "2.2.0"
+   },
+   "modules": {
+    "numpy": {
+     "distribution": "numpy",
+     "metadata_version": "2.4.6",
+     "__version__": "2.4.6",
+     "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/numpy/__init__.py"
+    },
+    "pandas": {
+     "distribution": "pandas",
+     "metadata_version": "3.0.6",
+     "__version__": "3.0.6",
+     "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/pandas/__init__.py"
+    },
+    "scipy": {
+     "distribution": "scipy",
+     "metadata_version": "1.17.1",
+     "__version__": "1.17.1",
+     "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/scipy/__init__.py"
+    },
+    "sklearn": {
+     "distribution": "scikit-learn",
+     "metadata_version": "1.9.1",
+     "__version__": "1.9.1",
+     "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/sklearn/__init__.py"
+    },
+    "torch": {
+     "distribution": "torch",
+     "metadata_version": "2.11.0+cpu",
+     "__version__": "2.11.0+cpu",
+     "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/torch/__init__.py"
+    },
+    "tabicl": {
+     "distribution": "tabicl",
+     "metadata_version": "2.2.0",
+     "__version__": null,
+     "__file__": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/tabicl/__init__.py"
+    }
+   }
+  }
+ },
+ "seconds": 18.006,
+ "summary": {
+  "numpy": {
+   "parent_import": "2.4.6",
+   "parent_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/numpy/__init__.py",
+   "parent_metadata": "2.4.6",
+   "parent_entries": [
+    "2.4.6",
+    "2.1.3"
+   ],
+   "parent_collapsed": "2.1.3",
+   "child_import": "2.4.6",
+   "child_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/numpy/__init__.py",
+   "child_metadata": "2.4.6",
+   "child_entries": [
+    "2.4.6",
+    "2.1.3"
+   ],
+   "child_collapsed": "2.1.3"
+  },
+  "pandas": {
+   "parent_import": "3.0.6",
+   "parent_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/pandas/__init__.py",
+   "parent_metadata": "3.0.6",
+   "parent_entries": [
+    "3.0.6",
+    "2.2.3"
+   ],
+   "parent_collapsed": "2.2.3",
+   "child_import": "3.0.6",
+   "child_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/pandas/__init__.py",
+   "child_metadata": "3.0.6",
+   "child_entries": [
+    "3.0.6",
+    "2.2.3"
+   ],
+   "child_collapsed": "2.2.3"
+  },
+  "scipy": {
+   "parent_import": "1.17.1",
+   "parent_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/scipy/__init__.py",
+   "parent_metadata": "1.17.1",
+   "parent_entries": [
+    "1.17.1",
+    "1.15.1"
+   ],
+   "parent_collapsed": "1.15.1",
+   "child_import": "1.17.1",
+   "child_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/scipy/__init__.py",
+   "child_metadata": "1.17.1",
+   "child_entries": [
+    "1.17.1",
+    "1.15.1"
+   ],
+   "child_collapsed": "1.15.1"
+  },
+  "sklearn": {
+   "parent_import": "1.9.1",
+   "parent_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/sklearn/__init__.py",
+   "parent_metadata": "1.9.1",
+   "parent_entries": [
+    "1.9.1",
+    "1.6.1"
+   ],
+   "parent_collapsed": "1.6.1",
+   "child_import": "1.9.1",
+   "child_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/sklearn/__init__.py",
+   "child_metadata": "1.9.1",
+   "child_entries": [
+    "1.9.1",
+    "1.6.1"
+   ],
+   "child_collapsed": "1.6.1"
+  },
+  "torch": {
+   "parent_import": "2.11.0+cpu",
+   "parent_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/torch/__init__.py",
+   "parent_metadata": "2.11.0+cpu",
+   "parent_entries": [
+    "2.11.0+cpu"
+   ],
+   "parent_collapsed": "2.11.0+cpu",
+   "child_import": "2.11.0+cpu",
+   "child_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/torch/__init__.py",
+   "child_metadata": "2.11.0+cpu",
+   "child_entries": [
+    "2.11.0+cpu"
+   ],
+   "child_collapsed": "2.11.0+cpu"
+  },
+  "tabicl": {
+   "parent_import": null,
+   "parent_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/tabicl/__init__.py",
+   "parent_metadata": "2.2.0",
+   "parent_entries": [
+    "2.2.0"
+   ],
+   "parent_collapsed": "2.2.0",
+   "child_import": null,
+   "child_file": "/local_disk0/.ephemeral_nfs/envs/pythonEnv-3e595957-7136-4675-a41c-d6b0c84a0b7d/lib/python3.12/site-packages/tabicl/__init__.py",
+   "child_metadata": "2.2.0",
+   "child_entries": [
+    "2.2.0"
+   ],
+   "child_collapsed": "2.2.0"
+  }
+ }
+}

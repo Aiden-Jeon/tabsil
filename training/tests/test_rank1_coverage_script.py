@@ -171,7 +171,10 @@ def test_provenance_names_the_scopes(coverage):
     proxy = coverage.provenance(args, "diagnostic_proxy")
     assert proxy["prior_probe_rows"] == "train and eval rows" and proxy["probe_cap"] == 3_000
     assert "generation order" in proxy["not_the_training_filter"]
-    assert proxy["versions"]["tabicl"] and proxy["versions"]["scikit-learn"]
+    # what is installed and what this process imported, apart
+    metadata = proxy["distribution_metadata"]
+    assert metadata["tabicl"] and metadata["scikit-learn"]
+    assert proxy["imported_modules_main_process"]["sklearn"]["__file__"]
     delivered = coverage.provenance(args, "delivered_trivial_predicate")
     assert "post-hoc" in delivered["quantity"] and "no cap" in delivered["predicate"]
     assert "Not a removal" in delivered["not_observed"]
