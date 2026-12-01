@@ -39,7 +39,7 @@ alpha = 0.1) coverage, set size, SSCS and class-conditional coverage gap. The pe
 widths and interval scores are averaged only as `_scaled`, divided by the training target standard
 deviation).
 
-`--suite tabarena-lite`, `tabarena-3split`, `beyondarena` and `beyondarena-lite` are TabArena-Lite,
+`--suite tabarena-lite`, `tabarena-3split`, `tabarena` (every split), `beyondarena` and `beyondarena-lite` are TabArena-Lite,
 the same 51 datasets with their first 3 splits (153 splits; every baseline is scored on the same
 splits) and BeyondArena (`tabsil_train.benchmarks.tabular.arena`, needs the `arena` extra, which
 needs pandas 2.3 and is installed apart from the dev group:
@@ -178,7 +178,7 @@ from tabsil_train.evaluation.shards import strip_flags as _strip_flags
 from tabsil_train.hub import load_model, weights_digest
 from tabsil_train.utils import mlflow_eval_run
 
-ARENA_SUITES = ("tabarena-lite", "tabarena-3split", "beyondarena", "beyondarena-lite")
+ARENA_SUITES = ("tabarena-lite", "tabarena-3split", "tabarena", "beyondarena", "beyondarena-lite")
 FEV_SUITE = "fev"
 ADBENCH_SUITE = "adbench"
 CAUSAL_SUITE = "causal"
@@ -608,6 +608,8 @@ def arena_suite(name: str):
         return tabarena.SUITE
     if name == "tabarena-3split":
         return tabarena.SUITE_3SPLIT
+    if name == "tabarena":
+        return tabarena.SUITE_ALL
     return beyondarena.suite("lite" if name == "beyondarena-lite" else "core2k")
 
 
