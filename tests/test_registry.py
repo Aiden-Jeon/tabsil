@@ -67,7 +67,10 @@ def _same_weights(a, b):
 
 def test_build_model_from_dataclass_or_dict():
     config = ColumnRowTransformerConfig.tiny()
-    assert registry.MODEL_TYPES.keys() == {"column_row_transformer"}
+    assert registry.MODEL_TYPES.keys() == {
+        "column_row_transformer",
+        "grouped_kv_column_row_transformer",
+    }
     assert registry.DEFAULT_MODEL_TYPE == "column_row_transformer"
     assert isinstance(registry.build_model("column_row_transformer", config), ColumnRowTransformer)
     assert registry.build_model("column_row_transformer", config.to_dict()).config == config

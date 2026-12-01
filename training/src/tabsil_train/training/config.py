@@ -72,6 +72,9 @@ class TrainConfig:
     row_blocks: int = 6
     column_heads: int = 4
     row_heads: int = 4
+    # Only the opt-in grouped_kv_column_row_transformer reads this field. The release
+    # model keeps its original single query-facing K/V head and config unchanged.
+    query_kv_heads: int = 4
     # prior / table size (TabICLv2 training scripts, `tabsil_train.priors.graph_scm`). max_features
     # is also kept in the model config, where inference reads it (feature count seen in training)
     # - rows (train + eval) from [min_rows, max_rows] (log-uniform with log_uniform_rows), the

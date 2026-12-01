@@ -313,9 +313,9 @@ class Attention(nn.Module):
     """Multi-head attention with one weight for q, k and v (`qkv`, (3D, D)).
 
     - With `context`, keys and values come from it (cross-attention), otherwise from the query input
-    - With `n_context` (self-attention), only the first n_context tokens are keys and values, and
-      the queries after them (test rows) see only the keys and values of the first head
-      (multi-query)
+    - With `n_context` (self-attention), only the first n_context tokens are keys and values.
+      Queries after them (test rows) share `query_kv_heads` key/value heads, taken from the first
+      heads in contiguous query-head groups (default 1: the original multi-query attention)
     - q and k get an RMSNorm without gain; `temperature` (`TEMPERATURES`, module docstring) scales
       q through the `log_scale` module (`gate_hidden`: its gate MLP width)
     - `rope_base`: RoPE on q and k
@@ -331,9 +331,11 @@ class Attention(nn.Module):
         gate_hidden: int = 64,
         rope_base: float | None = None,
         zero_out: bool = True,
+        query_kv_heads: int = 1,
     ) -> None:
         super().__init__()
         self.nhead, self.rope_base = nhead, rope_base
+        self.query_kv_heads = query_kv_heads
         self.qkv = nn.Linear(dim, 3 * dim, bias=False)
         self.out = nn.Linear(dim, dim, bias=False)
         self.q_norm = nn.RMSNorm(dim // nhead, elementwise_affine=False)
@@ -345,6 +347,28 @@ class Attention(nn.Module):
     def _heads(self, t: torch.Tensor) -> torch.Tensor:
         n, length, dim = t.shape
         return t.view(n, length, self.nhead, dim // self.nhead).transpose(1, 2)  # (N, H, L, d)
+
+    @property
+    def query_kv_heads(self) -> int:
+        return self._query_kv_heads
+
+    @query_kv_heads.setter
+    def query_kv_heads(self, value: int) -> None:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1 or self.nhead % value:
+            raise ValueError(f"query_kv_heads must be a positive divisor of nhead {self.nhead}")
+        self._query_kv_heads = value
+
+    def _query_attention(
+        self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor
+    ) -> torch.Tensor:
+        # q: (B, H, T, d), k/v: (B, G, N, d). Fold adjacent query heads into their
+        # group's query length, without repeating the keys and values H/G times.
+        b, h, t, d = q.shape
+        groups = self.query_kv_heads
+        if k.shape[1] != groups or v.shape[1] != groups:
+            raise ValueError(f"query attention needs {groups} cached key/value heads")
+        out = _batched_sdpa(q.reshape(b, groups, (h // groups) * t, d), k, v)
+        return out.reshape(b, h, t, d)
 
     def forward(
         self,
@@ -369,13 +393,8 @@ class Attention(nn.Module):
             out = _batched_sdpa(q, k, v)
         else:
             train = _batched_sdpa(q[:, :, :n_context], k, v)
-            # Test rows: every query head sees the keys/values of the first head. The heads are
-            # folded into the query length and computed against one key/value head (so the
-            # keys/values are not repeated per head)
-            test_q = q[:, :, n_context:]
-            h, t, d = test_q.shape[1:]
-            test = _batched_sdpa(test_q.reshape(n, 1, h * t, d), k[:, :1], v[:, :1])
-            test = test.view(n, h, t, d)
+            groups = self.query_kv_heads
+            test = self._query_attention(q[:, :, n_context:], k[:, :groups], v[:, :groups])
             out = torch.cat([train, test], dim=2)
         return self.out(out.transpose(1, 2).reshape(n, length, dim))
 
@@ -385,8 +404,8 @@ class Attention(nn.Module):
 
     def forward_context(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """`forward(x, n_context=len)` when every row is a context row (train rows only), and the
-        keys and values of the first head (N, 1, L, d) that later query rows attend to (multi-query,
-        `forward_queries`). The keys and values are cast to the dtype the attention kernel gets
+        keys and values of the first `query_kv_heads` heads (N, G, L, d) that later query rows
+        attend to (`forward_queries`). The keys and values are cast to the dtype the kernel gets
         (bfloat16 under autocast), so storing them changes no value."""
         n, length, dim = x.shape
         w = self.qkv.weight
@@ -399,22 +418,21 @@ class Attention(nn.Module):
         q = _scale_query(self, q, k.shape[2])
         out = _batched_sdpa(q, k, v)
         dtype = _attention_dtype(v)
-        # copies: a view of the first head would keep every head's keys and values alive
-        first = (k[:, :1].to(dtype, copy=True), v[:, :1].to(dtype, copy=True))
+        # Copies: a view of the selected heads would keep every head's keys and values alive.
+        groups = self.query_kv_heads
+        first = (k[:, :groups].to(dtype, copy=True), v[:, :groups].to(dtype, copy=True))
         return self.out(out.transpose(1, 2).reshape(n, length, dim)), *first
 
     def forward_queries(
         self, x: torch.Tensor, k: torch.Tensor, v: torch.Tensor, n_keys: int
     ) -> torch.Tensor:
-        """The query rows after the context rows (test rows) of `forward(x, n_context=...)`: every
-        query head attends to the first head's keys and values `k`, `v` (N, 1, n_keys, d) of the
-        context rows (`forward_context`)."""
+        """The query rows after the context rows (test rows) of `forward(x, n_context=...)`,
+        using the context's grouped keys and values `k`, `v` (N, G, n_keys, d)."""
         if self.rope_base is not None:
             raise ValueError("RoPE attention has no query-only form (positions follow the keys)")
         n, length, dim = x.shape
         q = _scale_query(self, self.q_norm(self._heads(F.linear(x, self.qkv.weight[:dim]))), n_keys)
-        h, t, d = q.shape[1:]
-        out = _batched_sdpa(q.reshape(n, 1, h * t, d), k, v).view(n, h, t, d)
+        out = self._query_attention(q, k, v)
         return self.out(out.transpose(1, 2).reshape(n, length, dim))
 
     # The three methods below split `forward` (cross-attention, no `n_context`) into queries,
@@ -614,7 +632,7 @@ class Block(nn.Module):
 
     def forward_context(self, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """`forward(h, n_context=len)` for context rows only (row ICL train rows), and the first
-        head's keys and values the query rows attend to (`Attention.forward_context`)."""
+        G heads' keys and values the query rows attend to (`Attention.forward_context`)."""
         out, k, v = self.attention.forward_context(self.attention_norm(h))
         h = h + out
         return h + self.mlp(self.mlp_norm(h)), k, v
@@ -1091,8 +1109,8 @@ class TrainContext:
 
     - `stats`: the train-row statistics of the cell normalization and the ECDF (`_CellStats`)
     - `summaries`: per column block, the inducing points' summary (B x C, n_inducing, E)
-    - `icl_kv`: per row ICL layer, the first head's keys and values of the train rows
-      (B, 1, n_train, head dim) that the test rows attend to (multi-query)
+    - `icl_kv`: per row ICL layer, the first G heads' keys and values of the train rows
+      (B, G, n_train, head dim) that the test rows attend to (default G=1: multi-query)
     - classification: the retrieval decoder's train-row keys (B, heads, n_train, head dim) and
       the one-hot labels it averages (B, n_train, classes)
 
@@ -1516,7 +1534,8 @@ class ColumnRowTransformer(nn.Module):
         cfg = self.config
         summaries = cfg.column_blocks * columns * cfg.n_inducing * cfg.emsize * 4
         stats = columns * (n_train * 4 + 3 * 4 + 8)  # sorted train values, mean/std/used, count
-        icl = cfg.nlayers * 2 * n_train * (cfg.icl_dim // cfg.nhead) * attention_itemsize
+        kv_heads = sum(layer.attention.query_kv_heads for layer in self.icl_layers)
+        icl = kv_heads * 2 * n_train * (cfg.icl_dim // cfg.nhead) * attention_itemsize
         head = 0
         if classes is not None:
             decoder = n_train * cfg.decoder_heads * cfg.decoder_head_dim * attention_itemsize

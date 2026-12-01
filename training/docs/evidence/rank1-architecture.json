@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-01",
+  "leaderboard_revision": "24383f9b5c3217cef64f1194fefb14e1a268815d",
+  "leaderboards": {
+    "all": {
+      "url": "https://huggingface.co/spaces/TabArena/leaderboard/resolve/24383f9b5c3217cef64f1194fefb14e1a268815d/data/entrants_models/imputation_yes/splits_all/tasks_all/datasets_all/website_leaderboard.csv",
+      "sha256": "b91c73978f1de02e3ec51acc54864bc8ccac71cfb66a805fff71a62672b57ae2",
+      "rows": 114,
+      "first_two_rows": [
+        {
+          "#": "0",
+          "Model": "[Causilo 1.5 (default)](https://github.com/nums-ai/causilo)",
+          "Elo [⬆️]": "2026.0",
+          "Elo 95% CI": "+175/-104",
+          "Imputed (%) [⬇️]": "0.0"
+        },
+        {
+          "#": "1",
+          "Model": "[LimiX-2-1016 (default)](https://arxiv.org/abs/2609.17488)",
+          "Elo [⬆️]": "2004.0",
+          "Elo 95% CI": "+139/-85",
+          "Imputed (%) [⬇️]": "0.0"
+        }
+      ]
+    },
+    "lite": {
+      "url": "https://huggingface.co/spaces/TabArena/leaderboard/resolve/24383f9b5c3217cef64f1194fefb14e1a268815d/data/entrants_models/imputation_yes/splits_lite/tasks_all/datasets_all/website_leaderboard.csv",
+      "sha256": "63f1a2ac0f897d4b7e0babc27a40a7eab2dee370a3cc9c4d4a7f3c1a2f6ca156",
+      "rows": 114,
+      "first_two_rows": [
+        {
+          "#": "0",
+          "Model": "[Causilo 1.5 (default)](https://github.com/nums-ai/causilo)",
+          "Elo [⬆️]": "2137.0",
+          "Elo 95% CI": "+224/-135",
+          "Imputed (%) [⬇️]": "0.0"
+        },
+        {
+          "#": "1",
+          "Model": "[Kumo-Tabular (default)](https://huggingface.co/blog/nvidia/kumo-tabular)",
+          "Elo [⬆️]": "2064.0",
+          "Elo 95% CI": "+181/-111",
+          "Imputed (%) [⬇️]": "0.0"
+        }
+      ]
+    }
+  },
+  "causilo_source_revision": "d06b19e304e09ae94f672f3131f42cf3b7a15515",
+  "causilo_hf_revision": "4ca2275bae85014a19422e8c18fcf8f24c5c14e1",
+  "causilo_configs": {
+    "classifier": {
+      "architecture": "causilo-v1.5",
+      "format_version": 1,
+      "config_version": 1,
+      "task": "classification",
+      "model": {
+        "max_classes": 10,
+        "width": 256,
+        "column_depth": 8,
+        "prediction_depth": 24
+      }
+    },
+    "regressor": {
+      "architecture": "causilo-v1.5",
+      "format_version": 1,
+      "config_version": 1,
+      "task": "regression",
+      "model": {
+        "column_depth": 8,
+        "max_classes": 0,
+        "prediction_depth": 24,
+        "width": 256
+      }
+    }
+  },
+  "causilo_source_sha256": {
+    "src__causilo__v1_5__nn__prediction.py": "d865397728398b36d0aa56d6bbec6da7426015b633fc319abc7082a391203a32",
+    "src__causilo__v1_5__nn__layers__attention.py": "f901378a55d304293bbb03de11c8301794a974bf4a6c3b5903e45c9fd7ec8f27",
+    "src__causilo__v1_5__nn__row.py": "93e748046fd15197fde905ae06089c070df06c756941c5caa70ed1948cde9490",
+    "src__causilo__v1_5__execution__column.py": "1af95044d322106f8a0f843f55b640d9baac6681c91000e0c83f0172db34d0ae"
+  },
+  "tabsil_parameters": 221548733,
+  "row_icl_kv_bytes_n10000_bf16": {
+    "1": 61440000,
+    "4": 245760000,
+    "16": 983040000
+  }
+}

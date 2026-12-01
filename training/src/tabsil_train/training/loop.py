@@ -277,11 +277,13 @@ def check_checkpoint(state: dict, config: TrainConfig, name: str) -> None:
     if state.get("borders") is None:
         raise ValueError(f"{name} has no regression borders (not a checkpoint of this model)")
     saved_config = state_config(state)
-    if saved_config is None:
-        return
     saved_type = canonical_model_type(state.get("model_type", DEFAULT_MODEL_TYPE))
     if saved_type != canonical_model_type(config.model_type):
         raise ValueError(f"{name} is a {saved_type} model (config model_type: {config.model_type})")
+    if saved_config is None:
+        if saved_type != DEFAULT_MODEL_TYPE:
+            raise ValueError(f"{name} has no model config; explicit weight transfer is required")
+        return
     # Missing fields (omitted as defaults, or added after saving) are filled with their defaults
     # before comparing. config_from_dict stops on a field this code does not know, naming it
     try:
