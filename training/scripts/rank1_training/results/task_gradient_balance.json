@@ -1,0 +1,138 @@
+{
+ "stage 1 (1B C s0, 30K steps from scratch)": {
+  "run_ids": [
+   "<run_id>"
+  ],
+  "cell_encoder": {
+   "logged_windows": 300,
+   "ratio_median": 0.2625,
+   "ratio_first_tenth": 0.3263,
+   "ratio_last_tenth": 0.2232,
+   "classification_median": 0.019214746542274952,
+   "regression_median": 0.004796077264472842
+  },
+  "column_stage": {
+   "logged_windows": 300,
+   "ratio_median": 0.2521,
+   "ratio_first_tenth": 0.2971,
+   "ratio_last_tenth": 0.2224,
+   "classification_median": 0.05229748599231243,
+   "regression_median": 0.012460597325116396
+  },
+  "row_stage": {
+   "logged_windows": 300,
+   "ratio_median": 0.3027,
+   "ratio_first_tenth": 0.443,
+   "ratio_last_tenth": 0.2181,
+   "classification_median": 0.02465543057769537,
+   "regression_median": 0.006959791528061032
+  },
+  "row_icl": {
+   "logged_windows": 300,
+   "ratio_median": 2.7987,
+   "ratio_first_tenth": 2.5587,
+   "ratio_last_tenth": 0.4618,
+   "classification_median": 0.012867884244769812,
+   "regression_median": 0.0364892203360796
+  },
+  "train_loss_classification": {
+   "first": 0.901322215795517,
+   "last": 0.30697807133197785
+  },
+  "train_loss_regression": {
+   "first": 0.25881089627742765,
+   "last": 0.060148113667964936
+  }
+ },
+ "stage 2 (item 2.1, the v1.2 weights)": {
+  "run_ids": [
+   "<run_id>",
+   "<run_id>"
+  ],
+  "cell_encoder": {
+   "logged_windows": 100,
+   "ratio_median": 0.2211,
+   "ratio_first_tenth": 0.2308,
+   "ratio_last_tenth": 0.2197,
+   "classification_median": 0.027070230804383755,
+   "regression_median": 0.005968393059447408
+  },
+  "column_stage": {
+   "logged_windows": 100,
+   "ratio_median": 0.219,
+   "ratio_first_tenth": 0.2196,
+   "ratio_last_tenth": 0.2277,
+   "classification_median": 0.040077947080135345,
+   "regression_median": 0.008713846560567617
+  },
+  "row_stage": {
+   "logged_windows": 100,
+   "ratio_median": 0.2274,
+   "ratio_first_tenth": 0.2372,
+   "ratio_last_tenth": 0.2256,
+   "classification_median": 0.022671790793538094,
+   "regression_median": 0.005121020833030343
+  },
+  "row_icl": {
+   "logged_windows": 100,
+   "ratio_median": 0.9571,
+   "ratio_first_tenth": 1.7387,
+   "ratio_last_tenth": 0.3943,
+   "classification_median": 0.01265650149434805,
+   "regression_median": 0.012235574889928102
+  },
+  "train_loss_classification": {
+   "first": 0.30560422003269194,
+   "last": 0.30343431621789935
+  },
+  "train_loss_regression": {
+   "first": 0.06302831813693047,
+   "last": 0.05861197963356972
+  }
+ },
+ "stage 2 (#14, from the 150K stage 1)": {
+  "run_ids": [
+   "<run_id>"
+  ],
+  "cell_encoder": {
+   "logged_windows": 100,
+   "ratio_median": 0.2239,
+   "ratio_first_tenth": 0.2133,
+   "ratio_last_tenth": 0.222,
+   "classification_median": 0.02217455767095089,
+   "regression_median": 0.004911105148494244
+  },
+  "column_stage": {
+   "logged_windows": 100,
+   "ratio_median": 0.2228,
+   "ratio_first_tenth": 0.2157,
+   "ratio_last_tenth": 0.2261,
+   "classification_median": 0.04004397429525852,
+   "regression_median": 0.008893956430256367
+  },
+  "row_stage": {
+   "logged_windows": 100,
+   "ratio_median": 0.2255,
+   "ratio_first_tenth": 0.2238,
+   "ratio_last_tenth": 0.2222,
+   "classification_median": 0.022152578458189964,
+   "regression_median": 0.005000275792554021
+  },
+  "row_icl": {
+   "logged_windows": 100,
+   "ratio_median": 0.8589,
+   "ratio_first_tenth": 1.5927,
+   "ratio_last_tenth": 0.4186,
+   "classification_median": 0.011377041693776846,
+   "regression_median": 0.00974749168381095
+  },
+  "train_loss_classification": {
+   "first": 0.3061817127466202,
+   "last": 0.30197930067777634
+  },
+  "train_loss_regression": {
+   "first": 0.061980399787426,
+   "last": 0.059092046543955806
+  }
+ }
+}

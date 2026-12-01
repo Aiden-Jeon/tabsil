@@ -1,0 +1,13 @@
+{
+ "datasets": 735,
+ "rarest_quantiles_5_10_25_50": [
+  0.036,
+  0.066,
+  0.196,
+  0.445
+ ],
+ "rarest_below_0.05": 0.06258503401360545,
+ "rarest_below_0.1": 0.1251700680272109,
+ "rarest_below_0.2": 0.25578231292517006,
+ "read": "2026-12-01, openml.datasets.list_datasets(status='active')"
+}
