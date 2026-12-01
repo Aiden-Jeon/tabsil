@@ -69,9 +69,20 @@ Everything else in stage 2 is v1's stage-2 recipe: activation checkpointing for 
 
 ## Results
 
+### TabArena (every split)
+
+[TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (up to 3 repeats of 3-fold cross-validation); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000. The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the pool shipped with the pinned `tabarena` package (99 methods, without the seven newest entrants). It is on the leaderboard's scale but not the official protocol.
+
+| Weights | Harness Elo, 816 splits | Classification | Regression | Binary | Multiclass | Against the leaderboard of 2026-12-01 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **v1.2 (this model)** | **1827** (+90/−66) | 1812 | 2106 | 1797 | 1914 | between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th); not submitted yet |
+| v1 at `v1.1` (same inference) | 1759 (+80/−59) | 1748 | 2010 | 1726 | 1882 | the official entry `TabSil` (v1 with tabsil 0.1.0's inference, 8-fold bagging) is 1726, 16th |
+
+Over the 816 splits v1.2 has a lower error than v1 on 40 of the 51 datasets (geometric-mean error ratio 0.973, 95% CI 0.938 to 0.992; classification 0.967, regression 0.991). No split is imputed. The official entry comes from TabArena's own run of the v1 weights ([autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)).
+
 ### TabArena-Lite
 
-[TabArena-Lite](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression), one split each; Elo is Bradley-Terry on per-dataset wins against the pool of methods, with RandomForest (default) at 1000.
+TabArena-Lite is the first split of each of the 51 datasets, the leaderboard's quicker table; Elo is Bradley-Terry on per-dataset wins against the pool of methods, with RandomForest (default) at 1000. The numbers below are Lite numbers and sit above the every-split ones for every method.
 
 **Repository harness** (`training/scripts/eval.py --suite tabarena-lite`): each split is fit once without bagging, and Elo is computed against the public leaderboard v0.1.9.12 pool plus the checkpoint (99 methods). It is a quick check for comparing checkpoints, not the official protocol.
 
