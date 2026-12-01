@@ -131,6 +131,14 @@ not downloaded v1.2 weights: exact equality is checked there. From-scratch train
 is supported but unnecessary for initial transfer experiments; it needs its own
 full curriculum cost, not a short-continuation price.
 
+Evaluation caches now include each task's canonical registry `model_type` and
+full normalized `model.config`, as well as the existing path, tensor/borders
+digest, inference settings, seed and feature caps. Thus resaving G1 as G4 at the
+same checkpoint path cannot reuse G1 splits; config key order does not change
+identity. The tensor-only meaning of `weights_digest` is unchanged. This cache
+schema change invalidates earlier arena caches once, including release-model
+caches; do not spend compute to repopulate them without execution approval.
+
 CPU checks exercise explicit repeated-K/V reference attention, nonzero learned
 branches, both task shapes, finite gradients, query independence/permutation,
 zero gradient from query0 into query1, support-only summaries/cache invariance,
@@ -146,6 +154,15 @@ needed execution outside the macOS sandbox's shared-memory restriction. An
 independent review prompted the legacy checkpoint guard; another checked the
 Causilo source comparison. No GPU or service-backed training was run.
 
+Review-fix validation only: **11 targeted CPU checks passed**, covering the new
+cache-routing/default/order/type guards, job YAML/shell parsing and training-config
+construction, plus four existing cache/digest checks; Ruff and whitespace checks
+passed. These checks fit no estimator, generate no prior and launch no training,
+timeout stress test or remote job. The small new checks can be reproduced with
+`pytest training/tests/test_rank1_architecture_cache.py
+training/tests/test_rank1_architecture_execution.py`; larger validation belongs on
+the coordinator-confirmed Jobs serverless CPU environment, not this local machine.
+
 ## Compute, memory and the next experiment (not executed)
 
 Let N be support rows, T query rows, H16, d64, D1024, L24, batch B, dtype s bytes.
@@ -160,50 +177,79 @@ memory and end-to-end timing are **unmeasured**. The earlier XS model cost81% of
 despite a FLOPs ratio0.29 (`v2-experiment-results.md` §0.3); parameter ratios cannot
 price this experiment.
 
-The following commands are for a future separately approved GPU session. Prepare
-G1 and G4 local transfers from the same v1.2 artifact using the command above.
-Keep distinct output paths and MLflow runs; run arms sequentially. G16 only gets
-a separately budgeted technical stress test if G4 passes. These commands do not
-start Databricks jobs or reuse the other session's continuation.
+The [smoke](../scripts/rank1_architecture/smoke.yaml) and
+[timing](../scripts/rank1_architecture/timing.yaml) packages are **unsubmitted
+future GPU templates**. Current approval remains0 H100-h and forbids GPU/AIR
+execution; the coordinator's separately approved serverless CPU workspace is
+not GPU authorization. No remote execution was used to validate these templates.
+Prepare G1/G4 transfers from the same verified v1.2 source on the eventual remote
+runtime. Keep distinct remote paths and MLflow runs; run arms sequentially.
+G16 requires its own later technical-stress decision.
 
 ```bash
-# Linux GPU shell, after approval. Smoke each G in {1,4}; hard wall cap10min each.
+# Future submission example only: requires new GPU/AIR execution authorization.
+# The transfer directory must already exist on that remote runtime.
 rank1_g=4
-timeout 600s .venv/bin/torchrun --standalone --nproc_per_node=1 training/scripts/train.py \
-  --config-name stage1 --model-type grouped_kv_column_row_transformer \
-  --query-kv-heads "$rank1_g" --init-hub "/path/to/rank1-g${rank1_g}" \
-  --steps 12 --batch-size 2 --micro-batch 2 --num-workers 0 \
-  --min-rows 64 --max-rows 128 --out-dir "/path/to/smoke-g${rank1_g}"
-
-# Exact planned stage2 setup, 300-step timing prefix of a 2K schedule, cap15min/arm.
-timeout 900s .venv/bin/torchrun --standalone --nproc_per_node=8 \
-  training/scripts/train.py \
-  --config-name stage2 --model-type grouped_kv_column_row_transformer \
-  --query-kv-heads "$rank1_g" --init-hub "/path/to/rank1-g${rank1_g}" \
-  --prior-type graph_scm_hicard_missing --steps 2000 --stop-step 300 \
-  --batch-size 256 --micro-batch 2 --num-workers 16 --prefetch-factor 16 \
-  --compile --tf32 --muon-distributed all --rank-timing --grad-cosine \
-  --reference-val-tables 512 --val-every 500 --checkpoint-every 500 \
-  --seed 0 --out-dir "/path/to/timing-g${rank1_g}"
+databricks air run -p "$RANK1_APPROVED_GPU_PROFILE" \
+  -f training/scripts/rank1_architecture/smoke.yaml \
+  --override mlflow_experiment_directory="$MLFLOW_EXPERIMENT_DIR" \
+  --override mlflow_run_name="rank1-smoke-g${rank1_g}" \
+  --override env_variables.TABSIL_QUERY_KV_HEADS="$rank1_g" \
+  --override env_variables.TABSIL_INIT_HUB="/remote/rank1-g${rank1_g}" \
+  --override env_variables.TABSIL_OUT_DIR="/remote/smoke-g${rank1_g}"
+# For timing, use timing.yaml and fresh timing-gG paths/run names, one arm/job.
 ```
 
-Smoke reservation ceiling: `2 arms × 1 GPU × 600/3600 = 0.334 H100-h`.
-Timing ceiling: `2 × 8 × 900/3600 = 4 H100-h`. These are proposed hard caps,
-**not measured duration/cost estimates**; a timeout buys an incomplete measurement
-and does not authorize extending it. All are outside the current0-H100-h approval.
+The launcher uses GNU `timeout --signal=TERM --kill-after=60s`: TERM at600s for
+smoke and900s for timing, followed by a nominal60s launcher termination grace
+before KILL is requested. `torchrun --max-restarts=0` prevents rank restarts;
+normal launcher shutdown forwards termination to its ranks. Its ranks can live
+in separate process sessions, so even the secondary KILL is **not proof that all
+ranks or the GPU allocation have stopped**. There is no new watcher framework.
+
+Native job `timeout_minutes` is12/17, with retries0: a60s secondary process grace
+plus60s nominal job headroom beyond the600/900s soft deadline. Task-scoped native
+job/container teardown must reclaim **all rank sessions and the allocation**;
+the coordinator must confirm that lifecycle/cancellation behavior on the selected
+remote service before execution. If it cannot be verified, do not launch this
+package. A native timeout also does not prove instantaneous allocation release.
+After a timeout/failure, use the service's native job cancellation for this job
+if still active, verify every task/rank container is terminal and the allocation
+is released, and record that confirmation before starting another arm. Launcher
+exit or a terminal driver alone is insufficient; never kill unrelated processes.
+
+The former **hard4.334-H100-h claim is withdrawn**. Nominal launcher-duration
+arithmetic is `2×1×600/3600 + 2×8×900/3600 = 4.333... H100-h`, excluding startup
+and shutdown. The configured native12/17-minute durations give nominal arithmetic
+`2×(1×12 + 8×17)/60 = 4.933... H100-h`; this too is **not a billing cap or measured
+runtime estimate**. Approval must include separately assessed startup/termination
+allowance. Settle the actual allocated interval through confirmed release × GPU
+count (or a metered record); label job-wall-time × GPUs as a proxy if allocation
+timestamps are unavailable and disclose any unaccounted lifecycle time. A timeout
+can leave an incomplete measurement and authorizes no extension or next run.
+
+Record the clean source commit/snapshot, transfer/weight hashes, exact command and
+environment version/dependencies, native job/run ID and URL, configured deadlines,
+terminal timestamps and allocation-release evidence. The native timeout and grace
+semantics are unmeasured here; no hard execution/charging bound is guaranteed.
 Record maximum per-rank allocated/reserved memory, data wait, step-time distribution,
 G1/G4 context construction and query timing at fixed N/T/F (including8K-support
 and wide-feature cases), and forward/backward stability before choosing batch size.
-Price the uninstrumented training entrypoint above; `v2_eff/step_probe.py` is an
-optional separately budgeted diagnostic because its synchronizations add overhead.
+Price the exact timing profile, including its `--rank-timing`/`--grad-cosine`
+diagnostics, consistently for both arms. `v2_eff/step_probe.py` is an optional
+separately budgeted diagnostic because its additional synchronizations cost time.
 
 If smoke/timing pass, restart from the original transfers, not timing checkpoints.
-The small-training command is the timing command with no `timeout`/`--stop-step`,
-seeds0/1/2 and unique `screen-gG-sS` paths.
+For a separately approved screen, reuse timing.yaml with `TABSIL_STOP_STEP` unset,
+seeds0/1/2 and unique `screen-gG-sS` paths. Set fresh launcher/native deadlines and
+shutdown allowances from measured timing and approved budget; retain lifecycle
+guards instead of removing timeouts. No screen deadline/budget is approved here.
 This is six 2K-step runs, not an authorization to launch them. Freeze the 2K
 checkpoint in advance and change no prior, objective, task ratio, or ensemble.
-Primary equal-exposure comparison: identical seed/size/prior batches and2K updates
-for both arms. Equal-time comparison: use uninstrumented per-update times t1/t4
+Primary equal-exposure comparison: identical seed/size/prior batches and2K steps
+for both arms. Record actual per-task examples/updates, skipped optimizer steps
+and collapse rewinds; differing skips/rewinds invalidate an equal-exposure claim.
+Equal-time comparison: use setup-matched per-update times t1/t4
 and setup-matched total overhead estimates o1/o4 (startup, validation and saves) to
 predeclare `steps4 = 2*floor((2000*t1+o1-o4)/(2*t4))`. A nonpositive result cancels
 this comparison; even steps retain the task ratio. Give it its own full schedule;
@@ -218,7 +264,7 @@ Cost formula for equal-exposure screen: `8/3600 × sum_over_3_seeds[2000*(t1+t4)
 Only a positive equal-exposure result motivates three additional G4 equal-time
 runs against the existing G1 controls; add `8/3600 × sum[steps4*t4+overheads4]`
 and their development evaluations. A negative result starts no equal-time runs.
-Use total observed job wall time × GPUs for actual accounting. From scratch costs
+Settle through confirmed allocation release as above. From scratch costs
 `sum_stages[g_stage*(steps_stage*t_stage+overhead_stage)/3600]` per arm/seed;
 every stage needs its own timing. A run above100 H100-h needs setup-matched timing
 evidence before approval. A cost rise above30% reopens the decision (retrospective).
@@ -261,3 +307,7 @@ Integration conflict surface: model registry, the row-ICL Attention/cache byte
 calculation, `TrainConfig`'s one optional field, `train.py`'s model/G selection,
 and the legacy checkpoint guard in `training/loop.py`. No prior, release recipe,
 benchmark protocol or other worktree changes are required.
+The `eval.py` fingerprint/helper/import change overlaps PR60's factory/cache
+metadata area; retain both its arm/version metadata and this model identity when
+integrating. Review fixes add only small cache fixtures and job/YAML static checks;
+the earlier whole-suite counts above are historical, not repeated for these fixes.

@@ -166,6 +166,7 @@ from tabsil.inference.ensemble import (
     max_features_of,
 )
 from tabsil.inference.preprocessing import CATEGORY_ENCODINGS
+from tabsil.models import canonical_model_type, config_dict, config_from_dict
 from tabsil.recipe import SUPPORTED_SIZE, default_inference, resolve_member_kinds
 from tabsil_train.benchmarks.tabular import amlb as bm
 from tabsil_train.benchmarks.tabular import uncertainty as unc
@@ -642,14 +643,15 @@ def arena_limits(models: dict, args: argparse.Namespace, caps: dict | None = Non
 
 def arena_fingerprint(args: argparse.Namespace, paths: dict, factories: dict) -> str:
     """The value that decides whether finished splits are reused: only with the same checkpoints
-    (path and weights, `weights_digest`) and inference settings (the command line's, and the ones
-    the estimators get, `applied_inference`, which include the settings saved with the weights).
+    (path, weights/borders, registered model type and full normalized config) and inference
+    settings (the command line's, and those applied to the estimators, including saved settings).
     Command-line settings at their default are left out."""
     caps = feature_caps(args, factories)
     return json.dumps(
         {
             "paths": {t: paths[t] for t in factories},
             "weights": {t: weights_digest(f.model, f.borders) for t, f in factories.items()},
+            "models": {t: arena_model_identity(f.model) for t, f in factories.items()},
             "inference": {t: f.inference for t, f in factories.items()},
             "n_estimators": {t: f.n_estimators for t, f in factories.items()},
             **({"seed": args.seed} if args.seed else {}),
@@ -671,7 +673,20 @@ def arena_fingerprint(args: argparse.Namespace, paths: dict, factories: dict) ->
             **inference_options(args),
         },
         sort_keys=True,
+        allow_nan=False,
     )
+
+
+def arena_model_identity(model) -> dict:
+    """Canonical registry type and config, including fields with no tensor-shape change.
+
+    Round-trip through the registry to fill omitted defaults and reject unknown
+    fields. json.dumps(sort_keys=True) in arena_fingerprint normalizes nested key
+    order. Keep weights_digest's tensor/border-only meaning unchanged.
+    """
+    model_type = canonical_model_type(model.model_type)
+    normalized = config_from_dict(model_type, config_dict(model.config))
+    return {"model_type": model_type, "config": config_dict(normalized)}
 
 
 def arena_estimator_factory(args: argparse.Namespace, paths: dict):
