@@ -4,7 +4,7 @@ Training, the synthetic-data prior, and the benchmark evaluation of [TabSil](../
 
 | Path | Contents |
 |---|---|
-| `src/tabsil_train/priors/` | the TabICLv2 graph SCM prior (`tabicl` package), table size rules, transforms; `graph_scm_hicard_missing` adds high-cardinality categorical columns and structured missing values, and `graph_scm_realism` adds Kumo-Tabular's other realism parts on top; `graph_scm_base_realism` has only Kumo-Tabular's every-stage parts (`--prior-type`) |
+| `src/tabsil_train/priors/` | the TabICLv2 graph SCM prior (`tabicl` package), table size rules, transforms; `graph_scm_hicard_missing` adds high-cardinality categorical columns and structured missing values, and `graph_scm_realism` adds Kumo-Tabular's other realism parts on top; `graph_scm_base_realism` has only Kumo-Tabular's every-stage parts; `graph_scm_hicard_missing_nontrivial` and `graph_scm_hicard_missing_tails` are the rank-1 hypotheses of [`docs/rank1-training.md`](docs/rank1-training.md) (`--prior-type`) |
 | `src/tabsil_train/training/` | training config (`TrainConfig`), the training loop, Muon (and Muon + AdamW), the reference validation set, losses, stability, diagnostics |
 | `src/tabsil_train/benchmarks/` | the benchmarks, one folder per task: `tabular/` (AMLB / CTR23, TabArena, BeyondArena, uncertainty metrics), `forecast/` (fev-bench), `unsupervised/` (ADBench, imputation), `causal/` (IHDP, ACIC 2016) |
 | `src/tabsil_train/recipe.py` | the TabICLv2 three-stage curriculum (`curriculum(stage)`) |
@@ -13,7 +13,7 @@ Training, the synthetic-data prior, and the benchmark evaluation of [TabSil](../
 | `scripts/` | `train.py`, `eval.py` and their Databricks AI Runtime job specs (`*.yaml`); `paired_report.py`: the paired per-dataset error ratio of two eval runs (v2 plan §3); `seed_arm_report.py`: the plan's rule for arms trained from scratch with several seeds (scores per run, G of the seed means); `dev_suite_overlap.py`: the AMLB / TabArena overlap behind `--suite dev` |
 | `scripts/v2_prior_diag/` | diagnostics of the v1 weights for the v2 prior (forecast extrapolation, calibration, contaminated context); `attention_temperatures.py`: the learned attention temperatures of saved weights |
 | `scripts/v2_eff/` | step-time measurements for the v2 plan's GPU cost: `step_probe.py` (runs `train.py` and times the optimizer step, each GPU's data wait and the garbage collector), `timing.yaml` (its job spec), `step_breakdown.py` (the step time by part from a run's records) |
-| `docs/` | design notes (`v2-experiment-plan.md`: the v2 experiment plan, with the check of the two notes it replaces; `v2-experiment-results.md`: the results of its runs, by phase; `v2-task-priors.md`: task priors and the diagnostics of the v1 weights; `v2-scaling.md`: model size and the stage-1 records) |
+| `docs/` | design notes (`v2-experiment-plan.md`: the v2 experiment plan, with the check of the two notes it replaces; `v2-experiment-results.md`: the results of its runs, by phase; `v2-task-priors.md`: task priors and the diagnostics of the v1 weights; `v2-scaling.md`: model size and the stage-1 records; `rank1-training.md`: two stage-2 prior hypotheses for the full-board goal, their CPU evidence and the runs that would test them, with `scripts/rank1_training/`) |
 | `hub/` | `push_to_hub.py`, `sync_hub_card.py`: upload weights from a training run and the model card |
 | `tests/` | training, prior, evaluation and upload tests |
 
