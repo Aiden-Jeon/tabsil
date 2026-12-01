@@ -286,8 +286,9 @@ def test_validation_labels_never_reach_member_fit(modules, monkeypatch):
     scores, receipt = modules.validate.validate_table(
         SimpleNamespace(), None, X, np.arange(100) % 2, "binary"
     )
-    assert len(scores) == len(seen) == 3
-    assert seen[0] == seen[1] == seen[2]
+    assert len(scores) == 3 and len(seen) == 2  # trim8 reuses control classification
+    assert seen[0] == seen[1]
+    assert scores.fit_count.sum() == 2 and scores.iloc[2].reused_from == "control"
     assert receipt["train_rows"] == 80 and receipt["validation_rows"] == 20
 
 

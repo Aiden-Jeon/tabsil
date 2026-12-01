@@ -25,6 +25,88 @@ from tabsil.recipe import default_inference
 from .inference import ARMS, VERSION, estimator_classes
 
 
+def training_hash(X, y):
+    X = pd.DataFrame(X).reset_index(drop=True)
+    return hashlib.sha256(
+        pd.util.hash_pandas_object(X, index=True).to_numpy(dtype="<u8").tobytes()
+        + pd.util.hash_pandas_object(pd.Series(np.asarray(y)), index=True)
+        .to_numpy(dtype="<u8")
+        .tobytes()
+    ).hexdigest()
+
+
+def score_error(kind, y, prediction, classes=None):
+    """Score exactly these query labels; unknown classes/nonfinite scores fail."""
+    if not np.isfinite(prediction).all():
+        raise ValueError("nonfinite predictions")
+    if kind == "regression":
+        result, metric = float(np.sqrt(mean_squared_error(y, prediction))), "rmse"
+    elif classes is None or not np.isin(y, classes).all():
+        raise ValueError("query contains classes absent from training")
+    elif kind == "binary":
+        result, metric = 1 - roc_auc_score(np.asarray(y) == classes[1], prediction[:, 1]), "roc_auc"
+    else:
+        result, metric = log_loss(y, prediction, labels=classes), "log_loss"
+    if not np.isfinite(result) or result < 0:
+        raise ValueError("nonfinite/negative metric error")
+    return float(result), metric
+
+
+def evaluate_split(
+    model, borders, X_train, y_train, X_query, y_query, kind, arms, *, device="cpu", member_seed=0
+):
+    """Shared computation; callers decide the split before any estimator is built."""
+    task = "regression" if kind == "regression" else "classification"
+    options = {
+        **default_inference(model, task),
+        "n_estimators": 8,
+        "device": device,
+        "random_state": member_seed,
+    }
+    rows = []
+    for arm in arms:
+        if arm not in ARMS:
+            raise ValueError(f"unknown arm {arm}")
+        # trim8's classifier IS the control classifier. Reuse its actual result.
+        if arm == "trim8" and task == "classification" and rows and rows[0]["arm"] == "control":
+            rows.append(
+                {**rows[0], "arm": arm, "seconds": 0.0, "fit_count": 0, "reused_from": "control"}
+            )
+            continue
+        classifier, regressor = estimator_classes(arm)
+        estimator = (
+            regressor(model, borders, **options)
+            if task == "regression"
+            else classifier(model, **options)
+        )
+        if str(device).startswith("cuda"):
+            torch.cuda.synchronize(device)
+        start = time.perf_counter()
+        estimator.fit(X_train, y_train)
+        prediction = (
+            estimator.predict(X_query) if task == "regression" else estimator.predict_proba(X_query)
+        )
+        if str(device).startswith("cuda"):
+            torch.cuda.synchronize(device)
+        seconds = time.perf_counter() - start
+        error, metric = score_error(kind, y_query, prediction, getattr(estimator, "classes_", None))
+        rows.append(
+            {
+                "arm": arm,
+                "metric_error": error,
+                "metric": metric,
+                "problem_type": kind,
+                "seconds": seconds,
+                "fold": 0,
+                "imputed": False,
+                "fit_count": 1,
+                "reused_from": None,
+            }
+        )
+        del estimator
+    return pd.DataFrame(rows)
+
+
 def validation_indices(y, problem_type, seed):
     y = np.asarray(y)
     if y.ndim != 1 or len(y) < 20 or pd.isna(y).any():
@@ -50,55 +132,18 @@ def validate_table(
     if problem_type == "binary" and len(np.unique(y)) != 2:
         raise ValueError("binary validation needs exactly two classes")
     train, val = validation_indices(y, problem_type, seed)
-    task = "regression" if problem_type == "regression" else "classification"
-    options = {
-        **default_inference(model, task),
-        "n_estimators": 8,
-        "device": device,
-        "random_state": member_seed,
-    }
-    rows = []
-    for arm in ARMS:
-        classifier, regressor = estimator_classes(arm)
-        estimator = (
-            regressor(model, borders, **options)
-            if task == "regression"
-            else classifier(model, **options)
-        )
-        if str(device).startswith("cuda"):
-            torch.cuda.synchronize(device)
-        start = time.perf_counter()
-        estimator.fit(X.iloc[train], y[train])
-        prediction = (
-            estimator.predict(X.iloc[val])
-            if task == "regression"
-            else estimator.predict_proba(X.iloc[val])
-        )
-        if str(device).startswith("cuda"):
-            torch.cuda.synchronize(device)
-        seconds = time.perf_counter() - start
-        if not np.isfinite(prediction).all():
-            raise ValueError(f"{arm}: nonfinite validation predictions")
-        if task == "regression":
-            error, metric = float(np.sqrt(mean_squared_error(y[val], prediction))), "rmse"
-        elif problem_type == "binary":
-            error = 1 - roc_auc_score(y[val] == estimator.classes_[1], prediction[:, 1])
-            metric = "roc_auc"
-        else:
-            error = log_loss(y[val], prediction, labels=estimator.classes_)
-            metric = "log_loss"
-        rows.append(
-            {
-                "arm": arm,
-                "metric_error": error,
-                "metric": metric,
-                "problem_type": problem_type,
-                "seconds": seconds,
-                "fold": 0,
-                "imputed": False,
-            }
-        )
-        del estimator  # release each arm's cached contexts before fitting the next
+    rows = evaluate_split(
+        model,
+        borders,
+        X.iloc[train],
+        y[train],
+        X.iloc[val],
+        y[val],
+        problem_type,
+        ARMS,
+        device=device,
+        member_seed=member_seed,
+    )
     receipt = {
         "train_rows": len(train),
         "validation_rows": len(val),
@@ -108,12 +153,31 @@ def validate_table(
         "validation_indices_sha256": hashlib.sha256(val.astype("<i8").tobytes()).hexdigest(),
         "experiment_version": VERSION,
         "selection": "none; aggregate development tables",
-        "training_data_sha256": hashlib.sha256(
-            pd.util.hash_pandas_object(X, index=True).to_numpy(dtype="<u8").tobytes()
-            + pd.util.hash_pandas_object(pd.Series(y), index=True).to_numpy(dtype="<u8").tobytes()
-        ).hexdigest(),
+        "training_data_sha256": training_hash(X, y),
+        "fit_count": int(rows.fit_count.sum()),
     }
-    return pd.DataFrame(rows), receipt
+    return rows, receipt
+
+
+def outer_partition(task):
+    """Validate/hashable row IDs only; do not read outer query values or labels."""
+    fold, train, query = next(task.folds(1))
+    train, query = np.asarray(train), np.asarray(query)
+    if (
+        fold != 0
+        or not len(train)
+        or not len(query)
+        or any(
+            not np.issubdtype(ix.dtype, np.integer)
+            or len(np.unique(ix)) != len(ix)
+            or ix.min() < 0
+            or ix.max() >= len(task.X)
+            for ix in (train, query)
+        )
+        or np.intersect1d(train, query).size
+    ):
+        raise ValueError("invalid/overlapping outer fold 0 row indices")
+    return train, query
 
 
 def dev_training_table(task_id):
@@ -123,7 +187,7 @@ def dev_training_table(task_id):
     if task_id not in allowed:
         raise ValueError("--dev-task must belong to the fixed, TabArena-disjoint dev suite")
     task = amlb.load_openml_task(task_id)
-    _, train, _ = next(task.folds(1))
+    train, query = outer_partition(task)
     X, y = task.X.iloc[train], task.y.iloc[train].to_numpy()
     kind = amlb.problem_type(task.task_type, len(np.unique(y)))
     return (
@@ -136,6 +200,9 @@ def dev_training_table(task_id):
             "outer_fold": 0,
             "outer_train_indices_sha256": hashlib.sha256(
                 np.asarray(train, dtype="<i8").tobytes()
+            ).hexdigest(),
+            "outer_query_indices_sha256": hashlib.sha256(
+                np.asarray(query, dtype="<i8").tobytes()
             ).hexdigest(),
             "scope": "outer train only; outer test is reserved",
         },
