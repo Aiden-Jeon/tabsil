@@ -16,7 +16,7 @@ Python ≥ 3.11, PyTorch ≥ 2.11.
 
 ## Use
 
-Without a model, the estimators download the v1 weights from the Hub at the tag `v1.1` (`tabsil.recipe.HUB_REVISION`), so a release keeps the same weights when the repo's `main` changes:
+Without a model, the estimators download the v1.2 weights from the Hub at the tag `v1.2` (`tabsil.recipe.HUB_REVISION`), so a release keeps the same weights when the repo's `main` changes:
 
 ```python
 from tabsil import TabSilClassifier, TabSilRegressor
@@ -32,7 +32,7 @@ Since tabsil 0.1.2 the same weights also run zero-shot forecasting (`TabSilForec
 
 ## Results
 
-On [TabArena-Lite](https://huggingface.co/spaces/TabArena/leaderboard) with TabArena's official pipeline, TabSil places 18th of 121 methods (Elo 1755, tabsil 0.1.0). The charts, the other benchmarks and how they were run are in the [repository README](https://github.com/Aiden-Jeon/tabsil#benchmarks) and on the [model card](https://huggingface.co/aiden-jeon/tabsil).
+On [TabArena-Lite](https://huggingface.co/spaces/TabArena/leaderboard), the v1.2 weights score 1861 Elo in the repository's harness (v1: 1768) and 1880.7 in a refit of the live leaderboard, which would place 6th of 115; with TabArena's official pipeline the v1 weights place 18th of 121 methods (Elo 1755, tabsil 0.1.0). The charts, the other benchmarks and how they were run are in the [repository README](https://github.com/Aiden-Jeon/tabsil#benchmarks) and on the [model card](https://huggingface.co/aiden-jeon/tabsil).
 
 ## License
 

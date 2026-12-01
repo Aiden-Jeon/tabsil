@@ -16,7 +16,7 @@ This repository has everything needed to reproduce TabSil. It holds two packages
 - `tabsil` (`src/tabsil/`): inference only. The model, the scikit-learn style estimators, and loading weights from the Hugging Face Hub.
 - `tabsil-train` (`training/`, imported as `tabsil_train`): the synthetic-data prior, the training curriculum, the benchmark harness, and the Hub upload scripts.
 
-The v1 weights and the model card are on the Hugging Face Hub: [aiden-jeon/tabsil](https://huggingface.co/aiden-jeon/tabsil).
+The weights (v1.2) and the model card are on the Hugging Face Hub: [aiden-jeon/tabsil](https://huggingface.co/aiden-jeon/tabsil); the v1 weights stay at the tags `v1` and `v1.1`.
 
 ## Install
 
@@ -29,7 +29,7 @@ Python ≥ 3.11, PyTorch ≥ 2.11.
 
 ## Use
 
-Without a model, the estimators download the v1 weights from the Hub at the tag `v1.1` (`tabsil.recipe.HUB_REVISION`), so a release keeps the same weights when the repo's `main` changes. Other weights are given as the first argument: a Hub repo id (`"aiden-jeon/tabsil@stage2-10k"` for a branch, tag or commit), a folder written by `tabsil.hub.save_pretrained`, or a model from `tabsil.models.load_checkpoint`.
+Without a model, the estimators download the v1.2 weights from the Hub at the tag `v1.2` (`tabsil.recipe.HUB_REVISION`; tabsil 0.1.1 to 0.2.0 download `v1.1`, the v1 weights), so a release keeps the same weights when the repo's `main` changes. Other weights are given as the first argument: a Hub repo id (`"aiden-jeon/tabsil@stage2-10k"` for a branch, tag or commit), a folder written by `tabsil.hub.save_pretrained`, or a model from `tabsil.models.load_checkpoint`.
 
 ### Classification and regression
 
@@ -97,7 +97,7 @@ The module docstrings of `src/tabsil/tasks/forecast.py`, `unsupervised.py` and `
 
 ### TabArena-Lite
 
-With TabArena's official pipeline (51 datasets, 8-fold bagging, [autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)), TabSil places 18th of 121 methods. Elo puts RandomForest (default) at 1000. Shown: a hand-picked subset (4 of the 17 methods above TabSil, TabPFN-3 and TabICLv2, RandomForest); the [full table](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite/blob/1c4beda3ed9683fa5bd15f4cc9569a8180b04ec4/leaderboard_website.md) has all 121. Measured with tabsil 0.1.0.
+The v1.2 weights score 1861 Elo (+100/−79) in the repository's harness (one fit per split, no bagging, the public v0.1.9.12 pool; v1: 1768), and 1880.7 when inserted into a refit of the live leaderboard of 2026-11-27, which would place 6th of 115 (`training/scripts/gap_report.py`; v1: 1780); they have not been submitted to the leaderboard yet. The official result below is the v1 weights: with TabArena's official pipeline (51 datasets, 8-fold bagging, [autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)), TabSil places 18th of 121 methods. Elo puts RandomForest (default) at 1000. Shown: a hand-picked subset (4 of the 17 methods above TabSil, TabPFN-3 and TabICLv2, RandomForest); the [full table](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite/blob/1c4beda3ed9683fa5bd15f4cc9569a8180b04ec4/leaderboard_website.md) has all 121. Measured with tabsil 0.1.0.
 
 <p align="center">
   <picture>
@@ -124,7 +124,7 @@ With TabArena's official pipeline (51 datasets, 8-fold bagging, [autogluon/tabar
 
 ### Other tasks
 
-Zero-shot with the same weights, at the Hub tag `v1.1`. The tables, protocols and comparison methods are in [docs/task-results.md](docs/task-results.md).
+Zero-shot with the same weights, at the Hub tag `v1.2` (imputation still at `v1.1`, see the document). The tables, protocols and comparison methods are in [docs/task-results.md](docs/task-results.md).
 
 <p align="center">
   <picture>
