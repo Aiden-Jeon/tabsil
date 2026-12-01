@@ -10,7 +10,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | The bar | **5th on the full TabArena (every split): Seldon at 1908** (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). That is +81 over 2.1's 1826.7 on the harness scale. The user's decision of 2026-12-01; before it, the plan's Lite bar (Kumo-Tabular-Medium + 25 = 1948.9 live) |
 | Where the plan is expected to end | R2 passed (+63.4 live over #14 on Lite). After tier 3A, in Lite's live units: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (rank 4); by 2.1's own change extended, +91 (rank 6). Scenarios by analogy; a flat continuation is plausible. They cannot be restated on the every-split board, which cannot be refit. Item 2.2 adds nothing |
 | Spent | 524.9 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 309.5 (chunks 1 to 3, and the intermediate read of step 45,000); item 3.1 running on four nodes |
-| Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.1 about 1,070 on four nodes (estimated), R3a about 1, 3.2 (on four nodes, about 1,170 at #14's 32-GPU rate) and evaluations |
+| Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.1 about 720 more on four nodes at the measured rate (162.0 run by 13:41 UTC on 2026-12-01), R3a about 1, 3.2 on four nodes if R3a passes (about 1,170 at #14's 32-GPU rate; the user's decision of 2026-12-01, last section) and evaluations. The plan would end near 2,590 |
 
 ## Code before the runs
 
@@ -185,7 +185,8 @@ Results:
 - Chunk 3 (steps 45,000 to 80,000 kept): job `482153863211075`, MLflow run `d1d7a05e14ea494ba6b2510046535d4e`, started 2026-11-30 15:31 UTC. It was cancelled at step 80,800 on 2026-12-01 at 08:38 UTC for the move to four nodes: 61,528 s on the node, 136.7 H100-h. The 800 steps after its step-80,000 checkpoint are run again.
 - **On four nodes from step 80,000, by the user's decision of 2026-12-01** ("4개로 빨리 바꿔"; the cap no longer binds: "캡 상관없지 ... 유일하게 1900을 넘을 수 있는 방법"). Job `753308761738554`, MLflow run name `tabsil-top5-3-1-s1-500k-c4-32gpu`, started 08:38 UTC.
   - Setup: 32 GPUs with the run's batch of 256 at micro batch 4, so 2 accumulation steps instead of 8; one chunk to step 250,000 with a timeout of 45 hours.
-  - Cost: stage 1 on several nodes has not been measured with today's code. v1's 32-GPU record (6.31 H100-h per 1K steps, older code) puts it at about 0.71 s per step and 34 hours, ending about 2026-12-02 19:00 UTC.
+  - Cost, estimated at the start: stage 1 on several nodes had not been measured with today's code. v1's 32-GPU record (6.31 H100-h per 1K steps, older code) put it at about 0.71 s per step and 34 hours, ending about 2026-12-02 19:00 UTC.
+  - Cost, measured on 2026-12-01 at 13:41 UTC (step 110,100): 0.577 s per step (87,400 to 110,100 in 13,107 s; 0.575 logged), so 5.13 H100-h per 1K steps, 5.38 with the start (162.0 H100-h for 30,100 steps). One node gave 1.71 s per step and 3.84 per 1K. The end is expected about 2026-12-02 12:10 UTC.
   - The GPU count changes which tables a step draws, as a seed does.
 
 ## The reference board (the user's decision of 2026-12-01)
@@ -197,6 +198,21 @@ On 2026-12-01 the user set the reference board to the full TabArena: the leaderb
   - Its Elo is TabArena's comparison against the pinned pool of 99 methods, which lacks the 7 newest entrants. It is placed among the published every-split values and not given as a position in that pool.
   - The board cannot be refit as Lite's is: its Space holds per-dataset means only. So there is no insertion into the live board, and the exact rank needs an official submission (the user decides after R3b).
 - **2.1's weights there:** Hub tag `v1.2` (the same weights as `runs:/c58eaed2…/model/final.pt`: weights digest `dcf7d803…` for both), evaluation run `fd8a85ffc1dc4fb3af38094bb11221e2` (no split imputed): 1826.7, classification 1811.8, regression 2105.5. v1.1 is 1758.8 (`65874e6da78346e4b41ab935cb95dbb8`). 1826.7 sits between Inpriora (1835) and Seldon-Mini (1818), so the bar is 81 above it.
-- **R3a is unchanged** (the capped stage-1 read of the 500K end against the 250K end).
+- **R3a is unchanged** (the capped stage-1 read of the 500K end against the 250K end). What it is read on while OpenML's split download fails is in the next section.
 - **R3b:** the adoption rule against 2.1's weights. (i) the pooled G on 3-split and the development suite; (ii) neither task worse by more than 0.5%; (iii) the every-split Elo against 2.1's 1826.7, with the paired G on the 816 every-split splits. Lite's live Elo is reported as secondary.
 - **Where the plan is expected to end** is not restated on this board: the scenarios of R2 are in Lite's live units, and the every-split board cannot be refit to translate them.
+
+## R3a without the development suite, and 3.2 on four nodes (the user's decision of 2026-12-01)
+
+OpenML's split download still failed on 2026-12-01: at 13:45 UTC, task 31's split file was an HTML page ("Unable to process request"). The development suite cannot be read without it, and the TabArena cache backup holds the 51 TabArena tasks only. So R3a's pooled readout (3-split plus the development suite, 99 datasets) cannot be taken at the 500K end.
+
+The user decided in the supervising session's chat at about 14:00 UTC: "캐시로 사용 가능한 부분으로 확인 후 3.2 로 진행하고 4노드". In this plan's chat the user then confirmed ("ㅇㅇ") this reading of it:
+
+- **R3a** is read at the 500K end on what the cache allows: TabArena 3-split alone (51 datasets, 153 splits), capped at 1,024 rows, against the 250K end (`581c5064…`).
+  - The threshold is unchanged: G at most 0.995 with its CI below 1. On 3-split alone, item 1.1 resolved 0.987 (0.980 to 0.994).
+  - The development-suite half is read later, as information, once OpenML is back. It does not hold the gate.
+- **If R3a passes,** 3.2 runs on four nodes (32 GPUs, #14's setup): stage 2, 40K steps on `graph_scm_hicard_missing`, from the 500K end.
+  - Cost: about 1,170 H100-h at #14's 32-GPU rate and about 1.5 days. The plan had 648 H100-h on one node at micro batch 2, about 3.4 days.
+  - At 181% of the plan's cost, this is above rule 9's 130%. The user was shown the cost and the option not to run it.
+- **If R3a does not pass,** nothing launches and the result goes to the user.
+- R3b's part (i) also pools the development suite. If OpenML still fails at R3b, that question goes to the user.
