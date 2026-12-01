@@ -1,0 +1,45 @@
+# Prepared only: GPU/AIR execution is not authorized. One sequential arm per job.
+# Native job timeout requests task/allocation teardown, not a verified billing cap.
+# Before use, confirm this workspace reclaims every rank/session on job termination.
+experiment_name: tabsil
+mlflow_run_name: tabsil-rank1-architecture-smoke-g4
+environment:
+  version: databricks_ai_v6
+  dependencies:
+    - tabicl==2.2.0
+    - huggingface-hub==2.2.0
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/train.py
+env_variables:
+  TABSIL_MODEL_TYPE: grouped_kv_column_row_transformer
+  TABSIL_QUERY_KV_HEADS: "4"
+  # A verified transfer directory staged on this remote runtime; never upload weights here.
+  TABSIL_INIT_HUB: /REQUIRES_REMOTE_TRANSFER/rank1-g4
+  TABSIL_OUT_DIR: /tmp/rank1-architecture-smoke-g4
+  TABSIL_CONFIG_NAME: stage1
+  TABSIL_STEPS: "12"
+  TABSIL_BATCH_SIZE: "2"
+  TABSIL_MICRO_BATCH: "2"
+  TABSIL_NUM_WORKERS: "0"
+  TABSIL_MIN_ROWS: "64"
+  TABSIL_MAX_ROWS: "128"
+max_retries: 0
+# 10 min launcher TERM + 60 s secondary grace + 60 s nominal job headroom.
+# Native cancellation/allocator release can take longer; actual usage must be settled.
+timeout_minutes: 12
+command: >-
+  export PYTHONHASHSEED=0
+  PYTHONPATH="$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src"
+  && test -f "$TABSIL_INIT_HUB/transfer.json"
+  && exec timeout --signal=TERM --kill-after=60s 600s
+  torchrun --standalone --nnodes=1 --nproc-per-node=1 --max-restarts=0
+  "$CODE_SOURCE_PATH/training/scripts/train.py"

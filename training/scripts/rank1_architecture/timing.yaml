@@ -1,0 +1,52 @@
+# Prepared only: GPU/AIR execution is not authorized. One sequential arm per job.
+# Same task-scoped rank/allocation teardown prerequisite as smoke.yaml.
+experiment_name: tabsil
+mlflow_run_name: tabsil-rank1-architecture-timing-g4
+environment:
+  version: databricks_ai_v6
+  dependencies:
+    - tabicl==2.2.0
+    - huggingface-hub==2.2.0
+compute:
+  accelerator_type: GPU_8xH100
+  num_accelerators: 8
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/train.py
+env_variables:
+  TABSIL_MODEL_TYPE: grouped_kv_column_row_transformer
+  TABSIL_QUERY_KV_HEADS: "4"
+  TABSIL_INIT_HUB: /REQUIRES_REMOTE_TRANSFER/rank1-g4
+  TABSIL_OUT_DIR: /tmp/rank1-architecture-timing-g4
+  TABSIL_CONFIG_NAME: stage2
+  TABSIL_PRIOR_TYPE: graph_scm_hicard_missing
+  TABSIL_STEPS: "2000"
+  TABSIL_STOP_STEP: "300"
+  TABSIL_BATCH_SIZE: "256"
+  TABSIL_MICRO_BATCH: "2"
+  TABSIL_NUM_WORKERS: "16"
+  TABSIL_PREFETCH_FACTOR: "16"
+  TABSIL_COMPILE: "1"
+  TABSIL_TF32: "1"
+  TABSIL_MUON_DISTRIBUTED: all
+  TABSIL_RANK_TIMING: "1"
+  TABSIL_GRAD_COSINE: "1"
+  TABSIL_REFERENCE_VAL_TABLES: "512"
+  TABSIL_VAL_EVERY: "500"
+  TABSIL_CHECKPOINT_EVERY: "500"
+  TABSIL_SEED: "0"
+max_retries: 0
+# 15 min launcher TERM + 60 s secondary grace + 60 s nominal job headroom.
+timeout_minutes: 17
+command: >-
+  export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True PYTHONHASHSEED=0
+  PYTHONPATH="$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src"
+  && test -f "$TABSIL_INIT_HUB/transfer.json"
+  && exec timeout --signal=TERM --kill-after=60s 900s
+  torchrun --standalone --nnodes=1 --nproc-per-node=8 --max-restarts=0
+  "$CODE_SOURCE_PATH/training/scripts/train.py"

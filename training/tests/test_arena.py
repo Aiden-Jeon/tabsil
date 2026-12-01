@@ -152,6 +152,9 @@ def test_default_arena_fingerprint_and_run_id_are_pinned(monkeypatch, tmp_path):
         "n_estimators": 8,
     }
     assert value == {
+        "models": {
+            t: {"model_type": model.model_type, "config": model.config.to_dict()} for t in paths
+        },
         "inference": {
             "classification": {**common, "softmax_temperature": 1.0},
             "regression": common,
@@ -162,7 +165,7 @@ def test_default_arena_fingerprint_and_run_id_are_pinned(monkeypatch, tmp_path):
         "weights": {"classification": digest, "regression": digest},
     }
     # the id follows the fingerprint's text (key order, separators), not only its content
-    assert arena._run_id(fingerprint, "tabsil") == "70635c9c5fac"
+    assert arena._run_id(fingerprint, "tabsil") == "09282c7ce7e3"
 
 
 def test_summary_and_cache_folder_record_method_and_fingerprint(monkeypatch, tmp_path):
