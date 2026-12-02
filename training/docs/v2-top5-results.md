@@ -9,7 +9,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Best weights so far | **2.1's** (adopted by the rule). On the full TabArena: **1826.7** by the every-split harness (`--suite tabarena`, Hub tag `v1.2`), between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th) among the published values. On Lite: 1880.7 live, rank 6 |
 | The bar | **5th on the full TabArena (every split): Seldon at 1908** (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). That is +81 over 2.1's 1826.7 on the harness scale. The user's decision of 2026-12-01; before it, the plan's Lite bar (Kumo-Tabular-Medium + 25 = 1948.9 live) |
 | Where the plan is expected to end | R2 passed (+63.4 live over #14 on Lite). After tier 3A, in Lite's live units: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (rank 4); by 2.1's own change extended, +91 (rank 6). Scenarios by analogy; a flat continuation is plausible. They cannot be restated on the every-split board, which cannot be refit. Item 2.2 adds nothing |
-| Spent | 524.9 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 309.5 (chunks 1 to 3, and the intermediate read of step 45,000); item 3.1 running on four nodes |
+| Spent | 525.7 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 310.3 (chunks 1 to 3, and the intermediate reads of steps 45,000 and 175,000); item 3.1 running on four nodes |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.1 about 720 more on four nodes at the measured rate (162.0 run by 13:41 UTC on 2026-12-01), R3a about 1, 3.2 on four nodes if R3a passes (about 1,170 at #14's 32-GPU rate; the user's decision of 2026-12-01, last section) and evaluations. The plan would end near 2,590 |
 
 ## Code before the runs
@@ -188,6 +188,21 @@ Results:
   - Cost, estimated at the start: stage 1 on several nodes had not been measured with today's code. v1's 32-GPU record (6.31 H100-h per 1K steps, older code) put it at about 0.71 s per step and 34 hours, ending about 2026-12-02 19:00 UTC.
   - Cost, measured on 2026-12-01 at 13:41 UTC (step 110,100): 0.577 s per step (87,400 to 110,100 in 13,107 s; 0.575 logged), so 5.13 H100-h per 1K steps, 5.38 with the start (162.0 H100-h for 30,100 steps). One node gave 1.71 s per step and 3.84 per 1K. The end is expected about 2026-12-02 12:10 UTC.
   - The GPU count changes which tables a step draws, as a seed does.
+- **An intermediate read of step 175,000.** Like the read of step 45,000, it decides nothing.
+  - Run from the supervising session, at the user's word in its chat ("중간 체크포인트로 평가 돌려서 확인해볼까?"): job `781629996210087`, MLflow `3d3ce7f8a01546cbadde4aa2a264c86e`.
+  - Code: `eval_arena.yaml` on main (`7ebb59f`) with its OpenML cache option.
+  - GPU time: 362 s on one 8xH100 node, 0.8 H100-h, counted with 3.1.
+  - Weights: `runs:/eff73077…/checkpoints/step_0175000.pt`, at a learning rate of 1.68e-4 (21% of the peak), with 30% of the schedule left.
+  - Protocol: 1.1's, TabArena 3-split only, 153 splits, none imputed.
+  - Paired against the 250K end (`581c5064…`): **G 0.996 (0.989 to 1.002)**, 24 / 27 datasets better; classification 0.995 (0.985 to 1.002), regression 1.001 (0.997 to 1.004).
+  - Paired against the 150K end (`151d71dd…`): G 0.984 (0.975 to 0.991), 41 / 10.
+  - Paired against the read of step 45,000 (`389871a0…`): G 0.978 (0.968 to 0.986), 44 / 7.
+  - The three paired reports were recomputed from MLflow in this plan's session; they match the supervising session's.
+  - Capped repo Elo 1235, against 1239 for the 250K end, 1222 for the 150K end and 1203 at step 45,000.
+  - Validation loss at step 175,000: 0.1708 (classification 0.3010, regression 0.0406). That is level with step 300's 0.1704, when the weights were still nearly those of the 250K end.
+  - Reading: with 30% of the schedule left, the weights are level with the 250K end.
+    - R3a passes at G at most 0.995 with its CI below 1.
+    - At this read's CI width, that needs about 0.3% more from the last 75K steps, over which the learning rate goes from 1.7e-4 to 0.
 
 ## The reference board (the user's decision of 2026-12-01)
 
