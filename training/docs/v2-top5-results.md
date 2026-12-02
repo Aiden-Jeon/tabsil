@@ -260,6 +260,11 @@ Job `<job_id>`, MLflow run `tabsil-top5-3-2-s2-40k-from-500k-32gpu` (`<run_id>`)
 - **Cost, estimated:** about 1,050 to 1,170 H100-h and about 33 hours.
   - The range comes from the 32-GPU replication of 2.1 (2.9 to 3.0 s per step) and #14's rate.
   - The plan had 648 on one node at micro batch 2. The user chose four nodes with this cost shown.
+- **Cost, measured** on 2026-12-02 at 13:59 UTC (step 1,500):
+  - 13.5 s per step over the first 100 steps, with the compile.
+  - Then 2.74 to 3.42 s per step in 100-step windows, 3.05 on average.
+  - Data wait 0%, and 3% in one window.
+  - That is 27.1 H100-h per 1K steps. The run projects to about 34 hours and 1,090 to 1,100 H100-h, ending about 2026-12-03 22:40 UTC.
 - **R3b** reads `model/final.pt`, as 2.1's evaluation did.
 
 ## The reference board (the user's decision of 2026-12-01)
