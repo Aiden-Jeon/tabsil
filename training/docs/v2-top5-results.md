@@ -9,7 +9,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Best weights so far | **2.1's** (adopted by the rule). On the full TabArena: **1826.7** by the every-split harness (`--suite tabarena`, Hub tag `v1.2`), between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th) among the published values. On Lite: 1880.7 live, rank 6 |
 | The bar | **5th on the full TabArena (every split): Seldon at 1908** (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). That is +81 over 2.1's 1826.7 on the harness scale. The user's decision of 2026-12-01; before it, the plan's Lite bar (Kumo-Tabular-Medium + 25 = 1948.9 live) |
 | Where the plan is expected to end | R2 passed (+63.4 live over #14 on Lite). After tier 3A, in Lite's live units: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (rank 4); by 2.1's own change extended, +91 (rank 6). Scenarios by analogy; a flat continuation is plausible. They cannot be restated on the every-split board, which cannot be refit. Item 2.2 adds nothing |
-| Spent | 525.7 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 310.3 (chunks 1 to 3, and the intermediate reads of steps 45,000 and 175,000); item 3.1 running on four nodes |
+| Spent | 526.4 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 311.0 (chunks 1 to 3, and the intermediate reads of steps 45,000, 175,000 and 225,000); item 3.1 running on four nodes |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.1 about 720 more on four nodes at the measured rate (162.0 run by 13:41 UTC on 2026-12-01), R3a about 1, 3.2 on four nodes if R3a passes (about 1,170 at #14's 32-GPU rate; the user's decision of 2026-12-01, last section) and evaluations. The plan would end near 2,590 |
 
 ## Code before the runs
@@ -203,6 +203,19 @@ Results:
   - Reading: with 30% of the schedule left, the weights are level with the 250K end.
     - R3a passes at G at most 0.995 with its CI below 1.
     - At this read's CI width, that needs about 0.3% more from the last 75K steps, over which the learning rate goes from 1.7e-4 to 0.
+- **An intermediate read of step 225,000.** Like the two before it, it decides nothing.
+  - Run from the supervising session, after the user asked in its chat whether the plan now looks feasible ("어때 지금은 가능성 있어 보여 ?"): job `1004950138455882`, MLflow `5b252a01765a4b1498674393946f8c0b`.
+  - Code: `eval_arena.yaml` on main with its OpenML cache option, as at step 175,000.
+  - GPU time: 322 s on one 8xH100 node, 0.7 H100-h, counted with 3.1.
+  - Weights: `runs:/eff73077…/checkpoints/step_0225000.pt`, at a learning rate of 2.0e-5 (2.5% of the peak), with 10% of the schedule left.
+  - Protocol: 1.1's, TabArena 3-split only, 153 splits, none imputed.
+  - Paired against the 250K end (`581c5064…`): **G 0.987 (0.977 to 0.996)**, Wilcoxon p 0.007, 32 / 19 datasets better; classification 0.984 (0.971 to 0.995), regression 0.996 (0.990 to 1.001).
+  - Paired against the read of step 175,000 (`3d3ce7f8…`): G 0.991 (0.985 to 0.995), 40 / 11.
+  - Paired against the 150K end (`151d71dd…`): G 0.975 (0.961 to 0.986), 43 / 8.
+  - The three paired reports were recomputed from MLflow in this plan's session; they match the supervising session's.
+  - Capped repo Elo 1244, against 1239 for the 250K end.
+  - Validation loss at step 220,000: 0.1694 (classification 0.2990, regression 0.0398), against 0.1704 at step 300.
+  - Reading: the weights already meet R3a's threshold on the capped 3-split. The margin is the size of 1.1's step from the 150K end to the 250K end (0.987). The read of the 500K end decides.
 
 ## The reference board (the user's decision of 2026-12-01)
 
