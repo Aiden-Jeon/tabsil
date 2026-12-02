@@ -9,8 +9,8 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Best weights so far | **2.1's** (adopted by the rule). On the full TabArena: **1826.7** by the every-split harness (`--suite tabarena`, Hub tag `v1.2`), between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th) among the published values. On Lite: 1880.7 live, rank 6 |
 | The bar | **5th on the full TabArena (every split): Seldon at 1908** (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). That is +81 over 2.1's 1826.7 on the harness scale. The user's decision of 2026-12-01; before it, the plan's Lite bar (Kumo-Tabular-Medium + 25 = 1948.9 live) |
 | Where the plan is expected to end | R2 passed (+63.4 live over #14 on Lite). After tier 3A, in Lite's live units: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (rank 4); by 2.1's own change extended, +91 (rank 6). Scenarios by analogy; a flat continuation is plausible. They cannot be restated on the every-split board, which cannot be refit. Item 2.2 adds nothing |
-| Spent | 526.4 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 so far 311.0 (chunks 1 to 3, and the intermediate reads of steps 45,000, 175,000 and 225,000); item 3.1 running on four nodes |
-| Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.1 about 720 more on four nodes at the measured rate (162.0 run by 13:41 UTC on 2026-12-01), R3a about 1, 3.2 on four nodes if R3a passes (about 1,170 at #14's 32-GPU rate; the user's decision of 2026-12-01, last section) and evaluations. The plan would end near 2,590 |
+| Spent | 1,408.8 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8; item 3.2 running on four nodes |
+| Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.2 on four nodes, running (about 1,050 to 1,170), and R3b's evaluations (about 8). The plan would end near 2,470 to 2,590 |
 
 ## Code before the runs
 
@@ -216,6 +216,51 @@ Results:
   - Capped repo Elo 1244, against 1239 for the 250K end.
   - Validation loss at step 220,000: 0.1694 (classification 0.2990, regression 0.0398), against 0.1704 at step 300.
   - Reading: the weights already meet R3a's threshold on the capped 3-split. The margin is the size of 1.1's step from the 150K end to the 250K end (0.987). The read of the 500K end decides.
+- **The end.** The chunk on four nodes ended on 2026-12-02 at about 12:08 UTC, after 99,180 s on 32 GPUs (881.6 H100-h).
+  - 3.1 in all: 1,192.6 H100-h with the three intermediate reads. The plan had 975 to 1,025, so this is 116 to 122%, under rule 9's 130%.
+  - Final validation loss: 0.1693 (classification 0.2988, regression 0.0398), against 0.1704 at step 300.
+  - The final weights are `runs:/eff7307741f346d890fe0ca0d6c34d90/checkpoints/step_0250000.pt`. `model/final.pt` holds the same weights: weights digest `4317da5d…` for both.
+
+### R3a: the 500K end against the 250K end
+
+Read on 2026-12-02 as the user decided on 2026-12-01 (last section): TabArena 3-split alone, from the TabArena OpenML cache. OpenML's split file was still an HTML page at 12:12 UTC.
+
+- Job `185876681096902`, MLflow `2a91c603d2e54541a0eb5df3f49a3fda`, submitted at 12:12 UTC from a frozen copy of `bbd20ab`. GPU time: 342 s on one 8xH100 node, 0.8 H100-h.
+- Protocol: that of the intermediate reads, with the cache step of the read of step 45,000. That is 1.1's: training rows capped at 1,024, `--member-kinds numeric-cycle --categories counts`, 8 members.
+- Weights: `runs:/eff73077…/checkpoints/step_0250000.pt`, the file 3.2 starts from.
+- 153 splits, none imputed. Capped repo Elo 1245, against 1239 for the 250K end.
+
+| Against | G (95% CI) | Wilcoxon p | Better / worse | Classification | Regression |
+|---|---|---|---|---|---|
+| **The 250K end** (`581c5064…`) | **0.986 (0.975 to 0.994)** | 0.0007 | 37 / 14 | 0.983 (0.969 to 0.994) | 0.996 (0.990 to 1.001) |
+| The read of step 225,000 (`5b252a01…`) | 0.999 (0.997 to 1.000) | 0.17 | 27 / 24 | 0.998 | 1.000 |
+| The 150K end (`151d71dd…`) | 0.974 (0.959 to 0.985) | 1.1e-07 | 44 / 7 | 0.971 | 0.983 |
+
+**Reading.**
+- G is 0.986 with its CI below 1, so R3a passes and stage 2 runs. By the user's decision, 3.2 runs on four nodes.
+- The 250K more steps of stage 1 improve the capped readout about as much as the 100K steps from 150K to 250K did (1.1: 0.987).
+- Regression moves less (0.996, with the CI reaching 1.001) than classification (0.983).
+- The development-suite half is read later, as information, once OpenML is back.
+- The supervising session reviewed the numbers and the three checks of the launch, and had no objection to 3.2: one model for the gate and the start, a fresh stage 2, and the protection against a failure (below).
+
+### 3.2: stage 2, 40K steps from the 500K end
+
+Job `912034254638656`, MLflow run `tabsil-top5-3-2-s2-40k-from-500k-32gpu` (`f3156150cb9f4dc9915e294003bbb227`), started on 2026-12-02 at 12:24 UTC from a frozen copy of `bbd20ab`.
+
+- **Setup:** stage 2 on `graph_scm_hicard_missing`, 40,000 steps.
+  - The start is the weights and regression borders of `runs:/eff73077…/checkpoints/step_0250000.pt` (`TABSIL_INIT_RUN_ID`, `TABSIL_INIT_STEP=250000`).
+  - The run begins at step 0 with a new optimizer and schedule: a 1% warmup (400 steps) to the stage's lr of 1e-4, then a cosine to 0. Seed 0.
+  - 32 GPUs (four nodes), batch 256 at micro batch 1, so 8 accumulation steps as in #14's run.
+  - Otherwise 2.1's options: weight average 10 × 100, compile, TF32, distributed Muon, 16 workers.
+- **Against a failure:**
+  - One chunk, with a timeout of 45 hours.
+  - `checkpoints/latest.pt` is written every 1,000 steps, and a step file is kept every 5,000.
+  - A resume passes `TABSIL_RESUME_RUN_ID`, `TABSIL_CONFIG_NAME=stage2` and `TABSIL_STEPS=40000`. It redoes at most 1,000 steps.
+  - The averaging window refills 1,000 steps after a resume, so a resume at or before step 39,000 still ends with a full average.
+- **Cost, estimated:** about 1,050 to 1,170 H100-h and about 33 hours.
+  - The range comes from the 32-GPU replication of 2.1 (2.9 to 3.0 s per step) and #14's rate.
+  - The plan had 648 on one node at micro batch 2. The user chose four nodes with this cost shown.
+- **R3b** reads `model/final.pt`, as 2.1's evaluation did.
 
 ## The reference board (the user's decision of 2026-12-01)
 
