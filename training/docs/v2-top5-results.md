@@ -6,7 +6,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 
 | | |
 |---|---|
-| Best weights so far | **3.2's** (`runs:/f3156150…/model/final.pt`), adopted over 2.1's at R3b by the rule, with part (i) read without the development suite. On the full TabArena: **1874.2** by the every-split harness, between Seldon (1908, 5th) and TabPFN-3.5 (1868, 6th) among the published values. On Lite: 1927.0 live, rank 5 (Space revision `1babafb1…`). 2.1's weights (Hub tag `v1.2`): 1826.7 on every split, 1880.7 live on Lite |
+| Best weights so far | **3.2's** (`runs:/f3156150…/model/final.pt`), adopted over 2.1's at R3b by the rule, with part (i) read without the development suite (accepted by the user, 2026-12-04). On the full TabArena: **1874.2** by the every-split harness, between Seldon (1908, 5th) and TabPFN-3.5 (1868, 6th) among the published values. On Lite: 1927.0 live, rank 5 (Space revision `1babafb1…`). 2.1's weights (Hub tag `v1.2`): 1826.7 on every split, 1880.7 live on Lite |
 | The bar | **5th on the full TabArena (every split): Seldon at 1908** (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). That is +81 over 2.1's 1826.7 on the harness scale. The user's decision of 2026-12-01; before it, the plan's Lite bar (Kumo-Tabular-Medium + 25 = 1948.9 live). **Not reached: 3.2's weights are 34 below it** |
 | Where the plan ends | At R3b, on 2026-12-04, 34 below the bar. Item 3.3 (stage 3) is put to the user only within 23 of the bar, so by the plan's rule nothing more runs. The next step is the user's decision |
 | Spent | 2,492.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2 1,079.9 (the run on four nodes 1,070.8 and the intermediate reads of steps 10,000 to 30,000 9.1), R3b 3.4 |
@@ -345,10 +345,10 @@ Read from 2026-12-03 21:53 UTC, at the end of 3.2, on `runs:/f3156150…/model/f
 - The paired reports were computed with `paired_report.py` from MLflow in this plan's session.
 
 **The adoption rule against 2.1's weights:**
-- (i) The pooled G on 3-split and the development suite cannot be taken, because the development suite needs OpenML. On 3-split alone, G is 0.979 with the CI's upper end at 0.991. On every split it is 0.983, with the upper end at 0.993. Both are below 0.9944 with the CI below 1. The development suite is to be read later, as information, as at R3a; whether that reading of (i) stands is put to the user.
+- (i) The pooled G on 3-split and the development suite cannot be taken, because the development suite needs OpenML. On 3-split alone, G is 0.979 with the CI's upper end at 0.991. On every split it is 0.983, with the upper end at 0.993. Both are below 0.9944 with the CI below 1. The user accepted this reading of (i) on 2026-12-04 in this plan's chat ("업는거 해"): the development suite is read later, as information, as at R3a.
 - (ii) Neither task is worse on any of the three suites.
 - (iii) The every-split Elo is 47.5 above 2.1's 1826.7, where the rule asks for 20. The 816-split G is below 1.
-- So 3.2's weights are adopted over 2.1's by the rule, with part (i) read without the development suite.
+- So 3.2's weights are adopted over 2.1's by the rule, with part (i) read without the development suite, as the user accepted.
 
 **The bar.**
 - Seldon, at 1908, is 34 above 3.2's 1874.2 on the full TabArena.
