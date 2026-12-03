@@ -9,7 +9,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Best weights so far | **2.1's** (adopted by the rule). On the full TabArena: **1826.7** by the every-split harness (`--suite tabarena`, Hub tag `v1.2`), between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th) among the published values. On Lite: 1880.7 live, rank 6 |
 | The bar | **5th on the full TabArena (every split): Seldon at 1908** (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). That is +81 over 2.1's 1826.7 on the harness scale. The user's decision of 2026-12-01; before it, the plan's Lite bar (Kumo-Tabular-Medium + 25 = 1948.9 live) |
 | Where the plan is expected to end | R2 passed (+63.4 live over #14 on Lite). After tier 3A, in Lite's live units: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (rank 4); by 2.1's own change extended, +91 (rank 6). Scenarios by analogy; a flat continuation is plausible. They cannot be restated on the every-split board, which cannot be refit. Item 2.2 adds nothing |
-| Spent | 1,414.3 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2's intermediate reads of steps 10,000, 15,000 and 20,000 5.5; item 3.2 running on four nodes |
+| Spent | 1,416.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2's intermediate reads of steps 10,000, 15,000, 20,000 and 25,000 7.3; item 3.2 running on four nodes |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.2 on four nodes, running (about 1,050 to 1,170), and R3b's evaluations (about 8). The plan would end near 2,470 to 2,590 |
 
 ## Code before the runs
@@ -293,6 +293,17 @@ Job `912034254638656`, MLflow run `tabsil-top5-3-2-s2-40k-from-500k-32gpu` (`f31
   - Paired against the read of step 15,000 (`be514559…`): G 0.997 (0.994 to 1.000), p 0.10, 30 / 21.
   - Validation loss at step 20,000: 0.1743 (classification 0.2825, regression 0.0661), level since step 5,000.
   - Reading: halfway through the schedule, G against 2.1's weights went 0.989, 0.986 and 0.983 at steps 10,000, 15,000 and 20,000. The harness Elo is 1865, 43 below the bar.
+- **An intermediate read of step 25,000 on the full TabArena**, at the user's word in this plan's chat ("25k 평가해봐"). It decides nothing.
+  - Job `205820961888438`, MLflow `193a2407236f45ee8cf4bf11e59d8fc0`. The spec is that of the read of step 20,000, submitted from a frozen copy of main (`7ebb59f`).
+  - GPU time: 824 s on one 8xH100 node, 1.8 H100-h, counted with 3.2.
+  - Weights: `runs:/f3156150…/checkpoints/step_0025000.pt`, at a learning rate of 3.1e-5 (31% of the peak). 816 splits, none imputed.
+  - Every-split harness Elo **1861** (classification 1840, regression 2181).
+  - Paired against 2.1's weights on the 816 splits: **G 0.985 (0.973 to 0.994)**, Wilcoxon p 5e-06, 42 / 9 datasets better; classification 0.982 (0.967 to 0.994), regression 0.993 (0.989 to 0.997).
+  - Paired against the read of step 20,000 (`ec332e41…`): G 1.002 (1.000 to 1.006), p 0.12, 20 / 31.
+  - Validation loss at step 25,000: 0.1739 (classification 0.2820, regression 0.0659), the first fall since step 5,000.
+  - Reading: the reads of steps 10,000 to 25,000 lie within 9 Elo of each other (1856, 1856, 1865, 1861). The weights are level with those of step 20,000, and the bar is 47 above.
+    - In 3.1, the capped readout gained 0.9% while the learning rate fell from 21% of the peak (step 175,000) to 2.5% (step 225,000).
+    - 3.2 is at 31% of the peak, so that part of its schedule is still ahead. How much it gives on this board is not known.
 - **R3b** reads `model/final.pt`, as 2.1's evaluation did.
 
 ## The reference board (the user's decision of 2026-12-01)
