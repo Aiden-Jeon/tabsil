@@ -9,7 +9,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Best weights so far | **2.1's** (adopted by the rule). On the full TabArena: **1826.7** by the every-split harness (`--suite tabarena`, Hub tag `v1.2`), between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th) among the published values. On Lite: 1880.7 live, rank 6 |
 | The bar | **5th on the full TabArena (every split): Seldon at 1908** (4th Kumo-Tabular-Medium 1910; Space revision `24383f9b…`, 2026-12-01). That is +81 over 2.1's 1826.7 on the harness scale. The user's decision of 2026-12-01; before it, the plan's Lite bar (Kumo-Tabular-Medium + 25 = 1948.9 live) |
 | Where the plan is expected to end | R2 passed (+63.4 live over #14 on Lite). After tier 3A, in Lite's live units: by Kumo's slopes scaled to 2.1, +129 to +165 over #14 (rank 4); by 2.1's own change extended, +91 (rank 6). Scenarios by analogy; a flat continuation is plausible. They cannot be restated on the every-split board, which cannot be refit. Item 2.2 adds nothing |
-| Spent | 1,410.7 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2's intermediate read of step 10,000 1.9; item 3.2 running on four nodes |
+| Spent | 1,412.5 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2's intermediate reads of steps 10,000 and 15,000 3.7; item 3.2 running on four nodes |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01: the plan is the only way past 1900 and is to be read as fast as possible). What is left: 3.2 on four nodes, running (about 1,050 to 1,170), and R3b's evaluations (about 8). The plan would end near 2,470 to 2,590 |
 
 ## Code before the runs
@@ -275,6 +275,15 @@ Job `912034254638656`, MLflow run `tabsil-top5-3-2-s2-40k-from-500k-32gpu` (`f31
   - The paired report was recomputed from MLflow in this plan's session; it matches the supervising session's.
   - Validation loss: 0.1742 at step 5,000 and 0.1743 at step 10,000, against 0.1753 at 2.1's end. These are the same validation tables: `_make_val_batches` draws them from the seed alone, and both runs have seed 0.
   - Reading: the weights are 1.1% ahead of 2.1's end on the every-split board, +29 on the harness scale. The bar (Seldon 1908) is 52 above this read.
+- **An intermediate read of step 15,000 on the full TabArena**, at the user's word in this plan's chat ("15k 로도 평가 한번 더"). It decides nothing.
+  - Job `325466619766656`, MLflow `be514559826c4157ba38553cc31f91d2`. The spec is the read of step 10,000 with the checkpoint, the run name and the method name changed, submitted from a frozen copy of main (`7ebb59f`).
+  - GPU time: 824 s on one 8xH100 node, 1.8 H100-h, counted with 3.2.
+  - Weights: `runs:/f3156150…/checkpoints/step_0015000.pt`, at a learning rate of 7.0e-5 (70% of the peak). 816 splits, none imputed.
+  - Every-split harness Elo **1856** (classification 1837, regression 2165), the same as at step 10,000.
+  - Paired against 2.1's weights on the 816 splits: **G 0.986 (0.973 to 0.995)**, Wilcoxon p 8e-06, 42 / 9 datasets better; classification 0.983 (0.967 to 0.995), regression 0.994 (0.990 to 0.998).
+  - Paired against the read of step 10,000 (`347bfd9d…`): G 0.997 (0.991 to 1.000), p 0.37, 25 / 26.
+  - Validation loss at step 15,000: 0.1743 (classification 0.2823, regression 0.0662), level since step 5,000.
+  - Reading: between steps 10,000 and 15,000, at a high learning rate, the weights moved within the noise of one pair. The harness Elo stayed at 1856, 52 below the bar.
 - **R3b** reads `model/final.pt`, as 2.1's evaluation did.
 
 ## The reference board (the user's decision of 2026-12-01)
