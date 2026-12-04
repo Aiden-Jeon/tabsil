@@ -200,7 +200,7 @@ In the benchmark script, write the revision after `@`: `--classifier-path hf://a
 
 - **TabPFN** (Prior Labs): the prior-fitted network approach, and the TabPFN-3 / 3.5 technical reports for the column → row → in-context backbone, the cell encoder and the retrieval decoder. No TabPFN weights are used.
 - **TabICL / TabICLv2** (Inria SODA): the graph SCM prior (used through the `tabicl` package), the three-stage curriculum, and the QASSMax query gate of the row-stage temperature.
-- **Kumo-Tabular** (NVIDIA): interleaved column/row stages, log-scale attention temperatures, the quantile regression head, and the high-cardinality and structured-missing prior transforms of stage 2 (adapted from `structured-data-models`).
+- **Kumo-Tabular** (NVIDIA; Qu et al. 2026, [arXiv 2611.23001](https://arxiv.org/abs/2611.23001)): interleaved column/row stages, log-scale attention temperatures, the quantile regression head, and the high-cardinality and structured-missing prior transforms of stage 2 (adapted from `structured-data-models`).
 - **Muon** optimizer.
 
 ## License
@@ -221,6 +221,13 @@ Apache-2.0. The training data were generated with the TabICL prior (BSD-3-Clause
   title   = {{TabPFN-3.5}: Technical Report},
   author  = {{Prior Labs}},
   journal = {arXiv preprint arXiv:2609.17895},
+  year    = {2026}
+}
+
+@article{qu2026kumotabular,
+  title   = {{NVIDIA Kumo Tabular}: Pushing the Accuracy-Efficiency Frontier for Tabular Prediction},
+  author  = {Qu, Jingang and Hudovernik, Valter and Jurkovi{\v{c}}, Martin and Lorenz, Cedric and Holzm{\"u}ller, David and Lopez, Federico and Gordeev, Dmitry and Nitta, Akihiro and Bendias, Ramona and Wong, Ardrian and Jain, Vedaant and Kothapalli, Vignesh and Titericz Junior, Gilberto and Leskovec, Jure and Fey, Matthias},
+  journal = {arXiv preprint arXiv:2611.23001},
   year    = {2026}
 }
 
