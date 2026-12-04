@@ -22,6 +22,8 @@ TabSil combines published designs (TabPFN-3.5, Kumo-Tabular, TabICLv2; see Ackno
 
 This card describes the **v1.2 weights** on `main` (`sha256:a96257900c76`, the first 12 hex digits of the SHA-256 of `model.safetensors`). They replace the v1 weights, which stay at the tags `v1` and `v1.1` (see Versions). The architecture and the inference are those of v1; what changed is the training: a longer stage 1, a stage-2 prior with high-cardinality categorical columns and value-dependent missing values, and no stage 3.
 
+Newer weights, TabSil 1.5, are in [aiden-jeon/tabsil-1-5](https://huggingface.co/aiden-jeon/tabsil-1-5); tabsil 0.2.2 and later download those without a model.
+
 ## Model
 
 - Architecture: column/row stages → in-context stage (`column_row_transformer`), 221,548,733 parameters.
@@ -118,7 +120,7 @@ TBD.
 
 ### Other tasks
 
-Forecasting (fev), outlier detection (ADBench), CATE estimation (IHDP, ACIC 2016) and imputation, zero-shot with these weights, are in the repository's [docs/task-results.md](https://github.com/Aiden-Jeon/tabsil/blob/main/docs/task-results.md).
+Forecasting (fev), outlier detection (ADBench), CATE estimation (IHDP, ACIC 2016) and imputation, zero-shot with these weights, are in the repository's [docs/task-results.md at the release v0.2.1](https://github.com/Aiden-Jeon/tabsil/blob/v0.2.1/docs/task-results.md) (the file on `main` describes the 1.5 weights).
 
 ## Limitations
 
@@ -130,13 +132,15 @@ Forecasting (fev), outlier detection (ADBench), CATE estimation (IHDP, ACIC 2016
 ## Usage
 
 ```bash
-uv add tabsil   # or: pip install tabsil
+uv add "tabsil==0.2.1"   # the release that downloads these weights; later releases download TabSil 1.5
 ```
+
+With tabsil 0.2.2 or later, pass the repo id instead: `TabSilClassifier("aiden-jeon/tabsil@v1.2")`.
 
 ```python
 from tabsil import TabSilClassifier, TabSilRegressor
 
-# both download aiden-jeon/tabsil at the tag v1.2 (one multitask model)
+# tabsil 0.2.1: both download aiden-jeon/tabsil at the tag v1.2 (one multitask model)
 # x_train can be a pandas DataFrame with categorical columns
 clf = TabSilClassifier(device="cuda").fit(x_train, y_train)
 proba = clf.predict_proba(x_test)  # (n_test, n_classes), columns in clf.classes_ order
@@ -171,7 +175,7 @@ uv run --package tabsil-train python training/scripts/eval.py --suite tabarena-l
 
 | Revision | Weights | Recipe | Inference settings | Downloaded by |
 | --- | --- | --- | --- | --- |
-| `main`, tag `v1.2` | `sha256:a96257900c76` | 250k stage 1 + 10k stage 2 on `graph_scm_hicard_missing` (this card) | tabsil 0.1.1's | tabsil 0.2.1 and later |
+| `main`, tag `v1.2` | `sha256:a96257900c76` | 250k stage 1 + 10k stage 2 on `graph_scm_hicard_missing` (this card) | tabsil 0.1.1's | tabsil 0.2.1 |
 | tag `v1.1` | `sha256:e03c8c32849a` | v1: 150k / 10k / 2k, `graph_scm` | tabsil 0.1.1's | tabsil 0.1.1 to 0.2.0 |
 | tag `v1` | `sha256:e03c8c32849a` | v1 | tabsil 0.1.0's | tabsil 0.1.0 |
 
@@ -196,7 +200,7 @@ In the benchmark script, write the revision after `@`: `--classifier-path hf://a
 
 - **TabPFN** (Prior Labs): the prior-fitted network approach, and the TabPFN-3 / 3.5 technical reports for the column → row → in-context backbone, the cell encoder and the retrieval decoder. No TabPFN weights are used.
 - **TabICL / TabICLv2** (Inria SODA): the graph SCM prior (used through the `tabicl` package), the three-stage curriculum, and the QASSMax query gate of the row-stage temperature.
-- **Kumo-Tabular** (NVIDIA): interleaved column/row stages, log-scale attention temperatures, the quantile regression head, and the high-cardinality and structured-missing prior transforms of stage 2 (adapted from `structured-data-models`).
+- **Kumo-Tabular** (NVIDIA; Qu et al. 2026, [arXiv 2611.23001](https://arxiv.org/abs/2611.23001)): interleaved column/row stages, log-scale attention temperatures, the quantile regression head, and the high-cardinality and structured-missing prior transforms of stage 2 (adapted from `structured-data-models`).
 - **Muon** optimizer.
 
 ## License
@@ -217,6 +221,13 @@ Apache-2.0. The training data were generated with the TabICL prior (BSD-3-Clause
   title   = {{TabPFN-3.5}: Technical Report},
   author  = {{Prior Labs}},
   journal = {arXiv preprint arXiv:2609.17895},
+  year    = {2026}
+}
+
+@article{qu2026kumotabular,
+  title   = {{NVIDIA Kumo Tabular}: Pushing the Accuracy-Efficiency Frontier for Tabular Prediction},
+  author  = {Qu, Jingang and Hudovernik, Valter and Jurkovi{\v{c}}, Martin and Lorenz, Cedric and Holzm{\"u}ller, David and Lopez, Federico and Gordeev, Dmitry and Nitta, Akihiro and Bendias, Ramona and Wong, Ardrian and Jain, Vedaant and Kothapalli, Vignesh and Titericz Junior, Gilberto and Leskovec, Jure and Fey, Matthias},
+  journal = {arXiv preprint arXiv:2611.23001},
   year    = {2026}
 }
 

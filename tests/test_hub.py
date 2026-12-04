@@ -66,7 +66,6 @@ def test_inference_classes_load_weights_without_from_pretrained(tmp_path, monkey
     from tabsil import TabSilClassifier, TabSilRegressor
     from tabsil.recipe import HUB_DEFAULT, HUB_REPO
 
-    assert HUB_REPO == "aiden-jeon/tabsil" and HUB_DEFAULT == "aiden-jeon/tabsil@v1.2"
     model = _model()
     borders = torch.linspace(-3, 3, 5001)
     tabsil_dir, cls_dir = tmp_path / "tabsil", tmp_path / "cls"
@@ -94,7 +93,7 @@ def test_inference_classes_load_weights_without_from_pretrained(tmp_path, monkey
     reg = TabSilRegressor(n_estimators=2)
     _same_weights(model, reg.model)
     assert torch.equal(reg.borders.cpu(), borders) and reg.n_estimators == 2
-    assert asked == [HUB_DEFAULT, HUB_DEFAULT]  # the tag `v1`, not `main`
+    assert asked == [HUB_DEFAULT, HUB_DEFAULT]  # the release tag, not `main`
     # A branch, local folder or model can also be passed directly
     TabSilClassifier(HUB_REPO + "@step-100k")
     assert asked[-1].endswith("@step-100k")
@@ -171,14 +170,14 @@ def test_from_hub_reads_the_hub_when_a_folder_has_the_repo_name(monkeypatch, tmp
 
 
 def test_default_weights_are_the_pinned_tag_and_other_revisions_pass_through(monkeypatch, tmp_path):
-    # A tabsil release pins the weights it downloads by default: the Hub tag `v1.2`, so moving
-    # `main` does not change what `TabSilClassifier()` runs. A repo id given by the caller keeps
-    # its own revision: a bare repo id is `main`, `@branch` a branch, and `revision=` is passed as
-    # is
+    # A tabsil release pins the weights it downloads by default (a Hub tag, `HUB_REVISION`), so
+    # moving `main` does not change what `TabSilClassifier()` runs. A repo id given by the
+    # caller keeps its own revision: a bare repo id is `main`, `@branch` a branch, and
+    # `revision=` is passed as is
     from tabsil import TabSilClassifier, TabSilRegressor
     from tabsil.recipe import HUB_REPO, HUB_REVISION
 
-    assert HUB_REVISION == "v1.2"
+    assert HUB_REVISION and HUB_REVISION != "main"
     model = _model()
     hub.save_pretrained(model, torch.linspace(-3, 3, 5001), tmp_path)
     calls = []
@@ -194,15 +193,13 @@ def test_default_weights_are_the_pinned_tag_and_other_revisions_pass_through(mon
         load()
         return set(calls)
 
-    assert revisions(TabSilClassifier) == {(HUB_REPO, "v1.2")}
-    assert revisions(TabSilRegressor) == {(HUB_REPO, "v1.2")}
+    assert revisions(TabSilClassifier) == {(HUB_REPO, HUB_REVISION)}
+    assert revisions(TabSilRegressor) == {(HUB_REPO, HUB_REVISION)}
     assert revisions(lambda: TabSilClassifier(HUB_REPO)) == {(HUB_REPO, None)}
-    assert revisions(lambda: TabSilClassifier(f"{HUB_REPO}@stage1-150k")) == {
-        (HUB_REPO, "stage1-150k")
+    assert revisions(lambda: TabSilClassifier(f"{HUB_REPO}@stage1-500k")) == {
+        (HUB_REPO, "stage1-500k")
     }
-    assert revisions(lambda: TabSilRegressor(f"{HUB_REPO}@stage2-10k")) == {
-        (HUB_REPO, "stage2-10k")
-    }
+    assert revisions(lambda: TabSilRegressor(f"{HUB_REPO}@main")) == {(HUB_REPO, "main")}
     assert revisions(lambda: hub.from_pretrained(HUB_REPO, revision="67ef600")) == {
         (HUB_REPO, "67ef600")
     }

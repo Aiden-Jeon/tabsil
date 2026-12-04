@@ -1,6 +1,6 @@
 [project]
 name = "tabsil"
-version = "0.2.1"
+version = "0.2.2"
 description = "TabSil: a tabular foundation model for classification and regression, trained on synthetic priors"
 # The PyPI page: text only, since README.md shows its logo and charts by relative path
 readme = "docs/pypi.md"
@@ -31,7 +31,7 @@ dependencies = [
 Homepage = "https://github.com/Aiden-Jeon/tabsil"
 Repository = "https://github.com/Aiden-Jeon/tabsil"
 Issues = "https://github.com/Aiden-Jeon/tabsil/issues"
-"Model weights" = "https://huggingface.co/aiden-jeon/tabsil"
+"Model weights" = "https://huggingface.co/aiden-jeon/tabsil-1-5"
 
 [build-system]
 requires = ["uv_build>=0.12.7,<0.13.0"]

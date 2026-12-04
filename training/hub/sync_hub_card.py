@@ -2,7 +2,7 @@
 
 Example, from the repo root:
   uv run --no-project --with huggingface_hub python training/hub/sync_hub_card.py \
-    --card-dir training/hub/tabsil --repo-id aiden-jeon/tabsil
+    --card-dir training/hub/tabsil-1-5 --repo-id aiden-jeon/tabsil-1-5
 
 Weights are not uploaded (after new training, use `training/hub/push_to_hub.py`), so if the repo
 does not exist yet the card is skipped rather than uploaded first. The card must name Hub `main`'s

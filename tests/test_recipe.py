@@ -37,4 +37,10 @@ def test_default_inference_prefers_the_saved_settings():
     }
     assert recipe.resolve_member_kinds(recipe.NAME) == recipe.NUMERIC_CYCLE
     assert recipe.SUPPORTED_SIZE == {"max_train_rows": 1_000_000, "max_features": 6_000}
-    assert recipe.HUB_REPO == "aiden-jeon/tabsil"
+    # the one place that pins what this release downloads by default
+    assert (recipe.HUB_REPO, recipe.HUB_REVISION) == ("aiden-jeon/tabsil-1-5", "v1.5")
+    assert recipe.HUB_DEFAULT == "aiden-jeon/tabsil-1-5@v1.5"
+    assert recipe.HUB_REPOS == {
+        "classification": recipe.HUB_DEFAULT,
+        "regression": recipe.HUB_DEFAULT,
+    }
