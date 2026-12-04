@@ -11,7 +11,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Where the plan ends | At R3b, on 2026-12-04, 34 below the bar. Item 3.3 (stage 3) is put to the user only within 23 of the bar, so by the plan's rule nothing more runs. The next step is the user's decision |
 | Spent | 2,492.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2 1,079.9 (the run on four nodes 1,070.8 and the intermediate reads of steps 10,000 to 30,000 9.1), R3b 3.4 |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01). Nothing is running: the plan's runs are done |
-| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: 38.6 H100-h so far (the timing chunk). Resumed to be read at step 1,000, by the user's choice (below) |
+| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: stopped at step 1,000 by the user's rule, with no gain (G 0.9986 on the 15 large datasets): **168.7 H100-h** (below) |
 
 ## Code before the runs
 
@@ -389,6 +389,20 @@ The plan ended at R3b. On 2026-12-04 the user decided, in the supervising sessio
   - The read is the uncapped 3-split from the cache (numeric-cycle / counts, 8 members), paired against 3.2's `f1a69f1a…` overall and on the 15 datasets above 10K training rows.
   - If G on those 15 is above 0.997, the run is cancelled and stage 3 stops. That puts the taste at about 185 H100-h.
   - Otherwise the run goes to 2,000 steps and the end reads of the design apply, about 325 H100-h in all.
+- **Step 1,000.** The resume reached it at about 04:36 UTC, at a learning rate of 1.0e-5, 14.9 s per step, data wait 0%. Validation loss: 0.2242, against 0.2245 at step 200.
+- **The read** (from the supervising session): job `875909910349023`, MLflow `017b76eeac354de8a8c8f4398f0e2b11`, on `runs:/aedcb470…/checkpoints/step_0001000.pt`.
+  - Uncapped 3-split from the cache, 153 splits, none imputed.
+  - GPU time: 453 s on one 8xH100 node, 1.0 H100-h.
+  - Paired against 3.2's 3-split (`f1a69f1a…`): **G 0.998 (0.997 to 1.000)**, Wilcoxon p 0.87, 25 / 26 datasets better; classification 0.998 (0.996 to 1.000), regression 1.000 (0.999 to 1.001). Elo 1892 to 1893.
+  - The 15 datasets above 10K training rows (instances × 2/3 above 10,000): **G 0.9986 (0.9956 to 1.0008)**, 7 / 8.
+  - The other 36 datasets: 0.9984 (0.9961 to 1.0003), 18 / 18.
+  - The largest gains are customer_satisfaction_in_airline (0.985) and APSFailure (0.986). The other 13 large datasets are within 0.3% of 1.
+  - The paired report and the split by size (TabArena's metadata at `8e55fb9f…`) were recomputed from MLflow in this plan's session. They match the supervising session's.
+- **The stop.** 0.9986 is above the user's 0.997, so the supervising session cancelled the resume at 04:56 UTC, near step 1,075.
+  - The resume ran 14,524 s on 32 GPUs, 129.1 H100-h.
+  - Stage 3 stops here.
+- **The taste's GPU time:** 38.6 + 129.1 + 1.0 = **168.7 H100-h**, apart from the plan's 2,492.1.
+- **Against the adoption rule over 3.2's weights:** G 0.998 is not at most 0.9944, and the Elo moves by 1. The step-1,000 weights are not a candidate, and 3.2's weights stay the adopted ones.
 
 ## The reference board (the user's decision of 2026-12-01)
 
