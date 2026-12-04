@@ -212,7 +212,15 @@ The end of stage 1 is a branch of this repo, with the weights, config and a shor
 | --- | --- | --- | --- |
 | `stage1-500k` | `sha256:ecbee36419c5` | the end of stage 1 (500k steps, 1,024-row tables), the start of stage 2 | 1245 Elo against 1239 for the 250k-step stage 1 (`aiden-jeon/tabsil@v1.2-stage1-250k`) read the same way (ratio 0.986) |
 
-The comparison in the table caps the context at 1,024 rows, the table size stage 1 trains on. With the full context on every TabArena split, the stage-1 weights score 1417 in the harness, against 1874 for the published weights (another suite and Elo pool than the capped 3-split column, so 1417 and 1245 do not compare). On the 20 datasets with at most 2,500 training rows they are level with the published weights (geometric-mean error ratio 1.002); on every larger dataset they are behind: 1.23 from 2,500 to 10,240 rows and 1.36 above, in classification (1.15 and 1.16) and much more in regression (1.65 and 1.86). Stage 2 is what makes the model work on tables longer than stage 1's.
+The 1245 in the table is read with the context capped at 1,024 rows, the table size stage 1 trains on. With the full context on every TabArena split, the stage-1 weights read 1417 in the harness, against 1874 for the 1.5 weights on `main`. The two suites rate against the same methods and differ by 17 Elo for the 1.5 weights, so most of the step from 1245 to 1417 comes from the cap: the stage-1 weights do use contexts longer than they were trained on. Per dataset, their error against the 1.5 weights' (mean over the dataset's splits; record in the repository's `training/docs/v2-top5-results.md`):
+
+| Training rows | Datasets | Error ratio, geometric mean | Median | Classification | Regression |
+| --- | --- | --- | --- | --- | --- |
+| Fewer than 2,000 | 18 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 2,000 to 10,000 | 18 | 1.20 | 1.04 | 1.13 | 1.65 |
+| More than 10,000 | 15 | 1.36 | 1.16 | 1.16 | 1.86 |
+
+Up to about 2,500 training rows the stage-1 weights are level with the 1.5 weights (within 2% on each of the 21 datasets). All 30 datasets above that are behind. In the middle group most of them are behind by a few percent, and four carry the mean (polish_companies_bankruptcy 2.39, miami_housing 2.21, in_vehicle_coupon_recommendation 1.62, QSAR-TID-11 1.56); on the largest tables the gap is wider, most of all in regression. Stage 2 is what carries the model beyond a few thousand rows.
 
 A revision of a repo is written after `@`:
 
@@ -221,7 +229,7 @@ clf = TabSilClassifier("aiden-jeon/tabsil-1-5@stage1-500k")  # the stage-1 weigh
 clf = TabSilClassifier("aiden-jeon/tabsil@v1.2")  # the v1.2 weights, a tag of the earlier repo
 ```
 
-The benchmark script takes the same form: `--classifier-path hf://aiden-jeon/tabsil-1-5@stage1-500k`.
+In the benchmark script the revision is written the same way, after the `hf://` prefix: `--classifier-path hf://aiden-jeon/tabsil-1-5@stage1-500k`.
 
 ## Files
 
