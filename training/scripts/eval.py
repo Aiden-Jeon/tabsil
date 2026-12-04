@@ -39,10 +39,11 @@ alpha = 0.1) coverage, set size, SSCS and class-conditional coverage gap. The pe
 widths and interval scores are averaged only as `_scaled`, divided by the training target standard
 deviation).
 
-`--suite tabarena-lite`, `tabarena-3split`, `beyondarena` and `beyondarena-lite` are TabArena-Lite,
-the same 51 datasets with their first 3 splits (153 splits; every baseline is scored on the same
-splits) and BeyondArena (`tabsil_train.benchmarks.tabular.arena`, needs the `arena` extra, which
-needs pandas 2.3 and is installed apart from the dev group:
+`--suite tabarena-lite`, `tabarena-3split`, `tabarena`, `beyondarena` and `beyondarena-lite` are
+TabArena-Lite (the first split of its 51 datasets), the same datasets with their first 3 splits
+(153 splits; every baseline is scored on the same splits), every split (816, the leaderboard's
+default table) and BeyondArena (`tabsil_train.benchmarks.tabular.arena`, needs the `arena` extra,
+which needs pandas 2.3 and is installed apart from the dev group:
 `uv sync --package tabsil-train --no-dev --extra arena --group arena-dev`, with the same options
 for `uv run`). The official splits run and Elo, normalized score,
 improvability and win rates are computed as on the public leaderboard. Splits of a task without a
@@ -52,7 +53,7 @@ limits). One fit uses the whole training split. `--datasets` runs only some data
 imputed). Results go to `<out-dir>/<suite>/`.
 
   $RUN --no-dev --extra arena --group arena-dev python $EVAL --suite tabarena-lite \
-    --classifier-path hf://aiden-jeon/tabsil@v1.1 --regressor-path hf://aiden-jeon/tabsil@v1.1
+    --classifier-path hf://aiden-jeon/tabsil@v1.2 --regressor-path hf://aiden-jeon/tabsil@v1.2
 
 Columns per member: without `--max-features-per-member` the model's setting applies (768 columns
 chosen `balanced`, per task model). `--max-features-per-member 0` turns the cap off (all columns;
@@ -178,7 +179,7 @@ from tabsil_train.evaluation.shards import strip_flags as _strip_flags
 from tabsil_train.hub import load_model, weights_digest
 from tabsil_train.utils import mlflow_eval_run
 
-ARENA_SUITES = ("tabarena-lite", "tabarena-3split", "beyondarena", "beyondarena-lite")
+ARENA_SUITES = ("tabarena-lite", "tabarena-3split", "tabarena", "beyondarena", "beyondarena-lite")
 FEV_SUITE = "fev"
 ADBENCH_SUITE = "adbench"
 CAUSAL_SUITE = "causal"
@@ -608,6 +609,8 @@ def arena_suite(name: str):
         return tabarena.SUITE
     if name == "tabarena-3split":
         return tabarena.SUITE_3SPLIT
+    if name == "tabarena":
+        return tabarena.SUITE_ALL
     return beyondarena.suite("lite" if name == "beyondarena-lite" else "core2k")
 
 
