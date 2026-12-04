@@ -65,7 +65,7 @@ Everything else in stage 2 is v1.2's stage-2 recipe with four times the steps: t
 | Stage 3, step 1,000 | 1872.3 | 0.9991 (0.9975 to 1.0002) | 25 / 26 | 0.9985 (0.9957 to 1.0004) | |
 | Stage 3, step 2,000 (its end) | 1873.2 | 0.9995 (0.998 to 1.000) | 25 / 26 | 0.9987 (0.9966 to 1.0003) | 1924.0 |
 
-On the stage's own validation tables the loss went from 0.2245 to 0.2241. Stage 3 changes the error by less than 0.1% overall and by 0.13% on the long tables it is meant for, and neither can be told from zero, so its weights are not published. The published weights stop after stage 2 and never saw a table longer than 10,240 rows in training (see Limitations).
+On the stage's own validation tables the loss went from 0.2245 to 0.2241. Stage 3 changes the error by less than 0.1% overall and by 0.13% on the long tables it is meant for, and neither can be told from zero, so its weights are not published. On ScoringBench the two sets of weights are level too (CRPS ratio 1.0008 over 64 datasets). The published weights stop after stage 2 and never saw a table longer than 10,240 rows in training (see Limitations).
 
 **Why these changes** (every number is a paired comparison of two evaluations with the same inference; the records are in the repository, [training/docs](https://github.com/Aiden-Jeon/tabsil/tree/main/training/docs) and pull request [#55](https://github.com/Aiden-Jeon/tabsil/pull/55)):
 
@@ -115,7 +115,33 @@ Not yet measured with these weights. The benchmark is the 29 AMLB classification
 
 ### BeyondArena
 
-TBD.
+[BeyondArena](https://huggingface.co/datasets/TabArena/BeyondArena) extends TabArena to 142 datasets with temporal and grouped splits, text and high-cardinality columns and tables of up to a million rows. On its official 2,000-split roster (`core2k`), with the repository's harness (one fit per split, no bagging, Elo against the 40 methods of the pinned `tabarena` package) and the context capped at 200,000 training rows:
+
+| Subset | Harness Elo | Place | TabPFN-3.5 | Best in the pool |
+| --- | --- | --- | --- | --- |
+| **All 2,000 splits** | **1297** (+48/−40) | **7th of 41** | 1372 | Kumo-Tabular 1426 |
+| Random splits | 1453 | 4th | 1499 | Kumo-Tabular 1571 |
+| Temporal splits | 920 | 26th | 1173 | 1173 (three methods) |
+| Grouped splits | 1120 | 19th | 1158 | RealMLP (tuned + ensembled) 1247 |
+| Large tables | 820 | 23rd of 35 | 1166 | RealMLP (tuned + ensembled) 1273 |
+| Text columns | 1102 | 20th | 1454 | Kumo-Tabular, TabPFN-3.5 1454 |
+| High-cardinality columns | 1052 | 16th | 1280 | Kumo-Tabular 1296 |
+
+On random splits and on tiny to medium tables the model is 4th to 6th; on temporal splits, large tables, text and high-cardinality columns it is far behind. 1,999 of the 2,000 splits ran; one (`amex_non_iid_1m`, 1,000,350 training rows) is above the row limit and filled with the RandomForest result, as the board does. Causilo 1.5 and TabPFN-4 are not in the package's pool. Not submitted.
+
+### Other benchmarks
+
+Measured on 2026-12-04 with the default inference, each benchmark's own protocol and ranking code, TabSil added alone to the published results; none is a submission. The protocols, the full tables and the caveats are in the repository's [docs/benchmark-results.md](https://github.com/Aiden-Jeon/tabsil/blob/main/docs/benchmark-results.md).
+
+| Benchmark | This model | Place | TabPFN-3.5 | Best entry |
+| --- | --- | --- | --- | --- |
+| RamanBench v1 (135 tasks on Raman spectra) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 |
+| STRABLE, TF-IDF board (108 tables with strings) | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 |
+| MulTaBench text, Frozen-S (40 tables) | Elo 1602 (1521 to 1684) | 10th of 25 | 1630 | Causilo 1.5 1822 |
+| MulTaBench image, Frozen-S (40 tables) | Elo 1743 (1677 to 1817) | 6th of 25 | 1739 | Causilo 1.5 1873 |
+| ScoringBench, 64 of its 98 datasets (probabilistic regression) | mean rank 14.6 | 11th of 69 | 12.2 | TabPFN-4 (API) 4.1 |
+
+ScoringBench covers 64 datasets because the OpenML files of the other 34 could not be downloaded that day. TabBench-Bio is not measured (its data sources failed in the evaluation job).
 
 ### Other tasks
 
@@ -124,7 +150,8 @@ Forecasting (fev), outlier detection (ADBench), CATE estimation (IHDP, ACIC 2016
 ## Limitations
 
 - **Synthetic prior only.** The model never saw real data during training.
-- **Long and wide tables.** Training stopped at 10,240 rows and 100 features. Longer tables are handled by the in-context stage at inference, which the harness runs up to the 1,000,000-row limit, but they were not trained on. Wider tables rely on the 768-column cap per member.
+- **Long and wide tables.** Training stopped at 10,240 rows and 100 features. Longer tables are handled by the in-context stage at inference, but they were not trained on, and it shows: on BeyondArena's large tables the model is 23rd of 35 (Elo 820 against 1166 for TabPFN-3.5), and one split of a million-row table takes more than an hour to predict. Wider tables rely on the 768-column cap per member.
+- **Temporal splits, text and high-cardinality columns.** On BeyondArena the model is 26th of 41 on temporal splits, 20th on tables with text columns and 16th on high-cardinality columns (see BeyondArena).
 - **One run.** The recipe was run once; how much of the gain over v1.2 a second seed would reproduce is not measured.
 - **Curriculum.** Stage 1 is two 250k-step schedules where the TabICLv2 scripts have one, stage 2 has 40k steps instead of 20k, and there is no stage 3.
 - **Weakest TabArena-Lite datasets.** hazelnut-spread-contaminant-detection, airfoil_self_noise, customer_satisfaction_in_airline, polish_companies_bankruptcy and website_phishing (see TabArena-Lite).
