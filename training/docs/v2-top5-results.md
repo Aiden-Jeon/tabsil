@@ -11,6 +11,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Where the plan ends | At R3b, on 2026-12-04, 34 below the bar. Item 3.3 (stage 3) is put to the user only within 23 of the bar, so by the plan's rule nothing more runs. The next step is the user's decision |
 | Spent | 2,492.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2 1,079.9 (the run on four nodes 1,070.8 and the intermediate reads of steps 10,000 to 30,000 9.1), R3b 3.4 |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01). Nothing is running: the plan's runs are done |
+| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: 38.6 H100-h so far (the timing chunk). The rest waits for the user (below) |
 
 ## Code before the runs
 
@@ -356,6 +357,28 @@ Read from 2026-12-03 21:53 UTC, at the end of 3.2, on `runs:/<run_id>/model/fina
 - On Lite, 3.2's weights are 5th live, 5.1 above Kumo-Tabular-Medium. That is within a pair's noise (about 20) and short of the plan's former Lite bar (Kumo-Tabular-Medium + 25).
 - Stage 3 (item 3.3) is put to the user only when R3b is within 23 of the bar, the most Kumo reports for its stage 3. 34 is outside that, so by the plan's rule the plan ends here.
 - Whether to submit, to release, or to go on is the user's decision.
+
+## Outside the plan: a stage-3 taste on 3.2's weights
+
+The plan ended at R3b. On 2026-12-04 the user decided, in the supervising session's chat, to taste stage 3 on 3.2's weights ("stage3 맛만 봐볼까?", then "맛보기 ㄱ"). The supervising session designed and launched it; this plan's session launched nothing for it. Its GPU time is counted on its own line, apart from the plan's.
+
+- **The design** (the supervising session's):
+  - A timing chunk of 200 steps.
+  - Then the rest of a 2,000-step stage 3, if the projection stays under 260 H100-h and the data wait under 5%.
+  - Then reads on every split, 3-split and Lite against 3.2's end.
+  - A full stage 3 goes to the user only if the 15 TabArena datasets above 10K training rows improve by at least 1%.
+- **The timing chunk:** job `<job_id>`, MLflow `<run_id>` (`tabsil-top5-s3-taste-2k-from-3-2-32gpu`), submitted on 2026-12-03 at 22:32 UTC from a frozen copy of this branch at `6b779ff`.
+  - Setup: the stage-3 preset (rows 400 to 60,000, max cells 6M, lr 2e-5, grad clip 1.0, micro batch 1) on `graph_scm_hicard_missing`.
+  - Schedule: 2,000 steps with a warmup of 20, batch 256 on 32 GPUs, seed 0.
+  - Start: 3.2's `checkpoints/step_0040000.pt` with a new optimizer; 3.2's options otherwise.
+  - The start's weights digest, `b0e6ba8a…`, equals that of 3.2's `model/final.pt` (checked in this plan's session).
+  - It stopped at step 200 (`TABSIL_STOP_STEP`).
+  - GPU time: 4,343 s on 32 GPUs, **38.6 H100-h**.
+  - Steps 1 to 100: 22.7 s per step, with the compile. Steps 101 to 200: 15.4 s per step. Data wait 0%.
+  - Validation loss at step 200, on the stage-3 tables (not comparable with stage 2's): 0.2245 (classification 0.3843, regression 0.0647).
+- **The rate:** 137 H100-h per 1K steps; v1's 32-GPU stage-3 record was 144.
+  - The 2,000 steps would take about 274 H100-h, or about 293 with the two starts. That is above the 260 line, so the run was not resumed, and the question is with the user.
+  - A full stage 3 at this rate: about 685 H100-h for 5K steps, about 1,645 for 12K.
 
 ## The reference board (the user's decision of 2026-12-01)
 
