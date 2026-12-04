@@ -11,7 +11,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Where the plan ends | At R3b, on 2026-12-04, 34 below the bar. Item 3.3 (stage 3) is put to the user only within 23 of the bar, so by the plan's rule nothing more runs. The next step is the user's decision |
 | Spent | 2,492.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2 1,079.9 (the run on four nodes 1,070.8 and the intermediate reads of steps 10,000 to 30,000 9.1), R3b 3.4 |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01). Nothing is running: the plan's runs are done |
-| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: stopped at step 1,000 by the user's rule (G 0.9986 on the 15 large datasets), then reopened by the user and running to step 2,000: **185.4 H100-h** so far, with the every-split read of step 1,000 and a failed resume (below) |
+| Outside the plan | A stage-3 taste on 3.2's weights (2,000 steps), run from the supervising session at the user's word in its chat. No gain: every split 1873.2 against 3.2's 1874.2 (G 0.9995), so stage 3 stops. **334.1 H100-h** (below) |
 
 ## Code before the runs
 
@@ -419,7 +419,24 @@ The plan ended at R3b. On 2026-12-04 the user decided, in the supervising sessio
 - **The continuation failed once.** Job `<job_id>` failed at 05:30 UTC after 1,665 s on 32 GPUs (14.8 H100-h), with no step line and no checkpoint.
   - The cause in the log is an NCCL collective timeout (the 600 s watchdog; the dump signal came from rank 30), in the first steps after the resume.
   - The same spec had resumed at step 200 without this. The supervising session read it as a transient fault and resubmitted it once with the same spec: job `<job_id>`, MLflow `<run_id>`, at 05:32 UTC.
-- **The taste's GPU time so far:** 38.6 + 129.1 + 1.0 + 1.9 + 14.8 = **185.4 H100-h**.
+- **The end (step 2,000).** The retry, job `<job_id>` (MLflow `<run_id>`), ran steps 1,000 to 2,000 and ended on 2026-12-04 at 10:05 UTC.
+  - GPU time: 16,349 s on 32 GPUs, 145.3 H100-h.
+  - 14.2 to 16.0 s per step after the compile; data wait 0 to 2%.
+  - Validation loss at step 2,000: 0.2241 (classification 0.3836, regression 0.0646), and 0.2240 for the weight average. It was 0.2245 at step 200.
+- **The end reads** (from the supervising session), on `runs:/<run_id>/model/final.pt`: 0 splits imputed, 3.4 H100-h.
+
+| Suite | Stage-3 end | 3.2's end | G against 3.2 (95% CI) | Better / worse | 15 large datasets | Other 36 |
+|---|---|---|---|---|---|---|
+| Every split (eval `<run_id>`) | **1873.2** | 1874.2 | **0.9995 (0.998 to 1.000)** | 25 / 26 | 0.9987 (0.9966 to 1.0003), 11 / 4 | 0.9999 (0.9983 to 1.0010) |
+| 3-split (`<run_id>`) | 1893.9 | 1891.7 | 0.9992 (0.998 to 1.000) | 25 / 26 | 0.9988 (0.9964 to 1.0008), 8 / 7 | 0.9993 |
+| Lite, repo Elo (`<run_id>`) | 1902.2 | 1905.0 | 0.9993 (0.998 to 1.001) | 26 / 25 | 0.9987 (0.9957 to 1.0011) | 0.9995 |
+| Lite, live (Space revision `a525fe89…`, from the supervising session) | 1924.0, rank 5 | 1927.0, rank 5 | | | | |
+
+- The paired reports and the split by size were recomputed from MLflow in this plan's session; they match the supervising session's.
+- On every split, the largest changes across the 51 datasets are polish_companies_bankruptcy (0.979), customer_satisfaction_in_airline (0.986) and churn (1.006).
+- **The outcome by the taste's rule:** the 15 large datasets needed G at most 0.990 with the CI below 1. They read 0.9987, with the CI reaching 1.0003. Stage 3 stops, and no full stage 3 is proposed.
+- **Against the adoption rule over 3.2's weights:** G 0.9995 is not at most 0.9944, and the every-split Elo is 1.0 lower. The stage-3 end is not a candidate, and 3.2's weights stay the adopted ones.
+- **The taste's GPU time:** 38.6 + 129.1 + 14.8 + 145.3 + 1.0 + 1.9 + 3.4 = **334.1 H100-h**, apart from the plan's 2,492.1.
 
 ## The reference board (the user's decision of 2026-12-01)
 
