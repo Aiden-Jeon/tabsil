@@ -11,7 +11,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Where the plan ends | At R3b, on 2026-12-04, 34 below the bar. Item 3.3 (stage 3) is put to the user only within 23 of the bar, so by the plan's rule nothing more runs. The next step is the user's decision |
 | Spent | 2,492.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2 1,079.9 (the run on four nodes 1,070.8 and the intermediate reads of steps 10,000 to 30,000 9.1), R3b 3.4 |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01). Nothing is running: the plan's runs are done |
-| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: stopped at step 1,000 by the user's rule (G 0.9986 on the 15 large datasets), then reopened by the user and running to step 2,000: **168.7 H100-h** so far (below) |
+| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: stopped at step 1,000 by the user's rule (G 0.9986 on the 15 large datasets), then reopened by the user and running to step 2,000: **170.6 H100-h** so far, with the every-split read of step 1,000 (below) |
 
 ## Code before the runs
 
@@ -408,8 +408,14 @@ The plan ended at R3b. On 2026-12-04 the user decided, in the supervising sessio
 - **The continuation:** job `<job_id>`, MLflow `<run_id>`, submitted at 05:03 UTC from the supervising session.
   - It resumes `<run_id>` from its `latest.pt` at step 1,000. Steps 1,001 to about 1,075 of the cancelled job are lost.
   - Same options and frozen copy; expected end about 09:30 UTC.
-  - Meanwhile, the step-1,000 checkpoint is read on every split: eval job `<job_id>`, MLflow `<run_id>`, to be paired against 3.2's `<run_id>`.
   - The end is read on `model/final.pt`, as R3b read 3.2's.
+- **Step 1,000 on every split** (from the supervising session): eval job `<job_id>`, MLflow `<run_id>`.
+  - 816 splits, none imputed. GPU time: 834 s on one 8xH100 node, 1.9 H100-h.
+  - Harness Elo **1872.3** (classification 1851.4, regression 2190.9), against 3.2's 1874.2.
+  - Paired against 3.2's end (`<run_id>`): **G 0.999 (0.997 to 1.000)**, Wilcoxon p 0.45, 25 / 26; classification 0.999 (0.997 to 1.000), regression 1.000 (1.000 to 1.001).
+  - The 15 large datasets (135 splits): G 0.9985 (0.9958 to 1.0004), 9 / 6. The other 36: 0.9993 (0.9975 to 1.0006), 16 / 20.
+  - Recomputed from MLflow in this plan's session; it matches the supervising session's.
+  - Reading: on the full board, the step-1,000 weights are level with 3.2's. The 1.9 Elo below is inside rerun noise.
 
 ## The reference board (the user's decision of 2026-12-01)
 
