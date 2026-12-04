@@ -57,7 +57,15 @@ Two stages of the TabICLv2 curriculum ([arXiv 2602.11139](https://arxiv.org/abs/
 
 Everything else in stage 2 is v1.2's stage-2 recipe with four times the steps: the same table sizes, and activation checkpointing for tables longer than 2,048 rows (memory and speed only). The run went in one piece (2026-12-02 12:24 to 12-03 21:52 UTC). Its final validation loss on 64 prior tables per task at stage-2 sizes is 0.2822 / 0.0659, against 0.2841 / 0.0666 at the end of v1.2's stage 2 on the same tables (both runs draw them from the same seed).
 
-**No stage 3.** On v1's weights, a 2,000-step stage 3 on 400–60,000-row tables left TabArena-Lite unchanged, and v1.2 dropped it. A stage-3 trial from these weights (the same table sizes, peak lr 2e-5), read after 1,000 steps, moved the error on TabArena 3-split by 0.15% (geometric-mean ratio 0.9985, 95% CI 0.9966 to 0.9999; 0.9986 on the 15 datasets with more than 10,000 training rows), 1 Elo in the repository's harness. These weights therefore stop after stage 2, and they never saw a table longer than 10,240 rows in training (see Limitations).
+**No stage 3, after trying it.** The TabICLv2 curriculum ends with a stage 3 on longer tables. On v1's weights a 2,000-step stage 3 left TabArena-Lite unchanged, and v1.2 dropped it. For 1.5 it was tried again from these weights: 2,000 steps on tables of 400 to 60,000 rows (peak lr 2e-5 after 20 warmup steps, the stage-2 prior, batches of 256 on 32×H100, seed 0; 328 H100-hours of training). Evaluated like the published weights, the result is level with them:
+
+| Weights | TabArena every split, harness Elo | Error ratio to the stage-2 end (95% CI) | Datasets better / worse | Ratio on the 15 datasets above 10,000 training rows | TabArena-Lite, live refit |
+| --- | --- | --- | --- | --- | --- |
+| **Stage-2 end (published)** | **1874.2** | | | | 1927.0 |
+| Stage 3, step 1,000 | 1872.3 | 0.9991 (0.9975 to 1.0002) | 25 / 26 | 0.9985 (0.9957 to 1.0004) | |
+| Stage 3, step 2,000 (its end) | 1873.2 | 0.9995 (0.998 to 1.000) | 25 / 26 | 0.9987 (0.9966 to 1.0003) | 1924.0 |
+
+On the stage's own validation tables the loss went from 0.2245 to 0.2241. Stage 3 changes the error by less than 0.1% overall and by 0.13% on the long tables it is meant for, and neither can be told from zero, so its weights are not published. The published weights stop after stage 2 and never saw a table longer than 10,240 rows in training (see Limitations).
 
 **Why these changes** (every number is a paired comparison of two evaluations with the same inference; the records are in the repository, [training/docs](https://github.com/Aiden-Jeon/tabsil/tree/main/training/docs) and pull request [#55](https://github.com/Aiden-Jeon/tabsil/pull/55)):
 
@@ -65,7 +73,7 @@ Everything else in stage 2 is v1.2's stage-2 recipe with four times the steps: t
 - *The longer stage 2.* The run was evaluated on every TabArena split while it trained. Against v1.2 the error ratio was 0.989 at step 10k, 0.983 at 20k, 0.983 at 30k and 0.983 at the end; the last 10k steps changed nothing measurable (ratio 1.000 against step 30k, 95% CI 0.999 to 1.001).
 - *One run.* These weights are one run with seed 0; the recipe was not repeated with a second seed. For v1.2's recipe a second seed landed within 6 Elo on the live TabArena-Lite board.
 
-**The weights** in this repo are the raw weights at the end of stage 2 (the training run's `final.pt`), seed 0. The run also kept a latest-weight average (the last 10 weights taken every 100 steps, `final_avg.pt`); its validation loss is the same and it is not what is published. Compute for the two stages: about 3,860 H100-hours. This does not count the evaluations or the experiments that led here.
+**The weights** in this repo are the raw weights at the end of stage 2 (the training run's `final.pt`), seed 0. The run also kept a latest-weight average (the last 10 weights taken every 100 steps, `final_avg.pt`); its validation loss is the same and it is not what is published. Compute for the two stages: about 3,860 H100-hours. This does not count the evaluations, the stage-3 trial (334 H100-hours with its evaluations) or the experiments that led here.
 
 ## Results
 
