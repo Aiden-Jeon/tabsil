@@ -11,7 +11,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Where the plan ends | At R3b, on 2026-12-04, 34 below the bar. Item 3.3 (stage 3) is put to the user only within 23 of the bar, so by the plan's rule nothing more runs. The next step is the user's decision |
 | Spent | 2,492.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2 1,079.9 (the run on four nodes 1,070.8 and the intermediate reads of steps 10,000 to 30,000 9.1), R3b 3.4 |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01). Nothing is running: the plan's runs are done |
-| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: 38.6 H100-h so far (the timing chunk). The rest waits for the user (below) |
+| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: 38.6 H100-h so far (the timing chunk). Resumed to be read at step 1,000, by the user's choice (below) |
 
 ## Code before the runs
 
@@ -379,6 +379,16 @@ The plan ended at R3b. On 2026-12-04 the user decided, in the supervising sessio
 - **The rate:** 137 H100-h per 1K steps; v1's 32-GPU stage-3 record was 144.
   - The 2,000 steps would take about 274 H100-h, or about 293 with the two starts. That is above the 260 line, so the run was not resumed, and the question is with the user.
   - A full stage 3 at this rate: about 685 H100-h for 5K steps, about 1,645 for 12K.
+- **The user's choice** (2026-12-04, in the supervising session's chat): "1,000에서 읽고 판단".
+  - The question put to the user gave three options: (a) resume and read the step-1,000 checkpoint; (b) run to 2,000 without a middle read; (c) stop. It stated the measured cost of 2,000 steps (about 293 H100-h), the 38.6 already spent, and an expected gain of 0 to +10 Elo.
+  - The user chose (a).
+- **The resume:** job `378854242784919`, MLflow `aedcb470f8f745ae895c94824a3358e2`, submitted on 2026-12-04 at 00:55 UTC from the supervising session.
+  - It resumes `7f0a84d6…` at step 200 to the 2,000-step end, with the same options and the same frozen copy.
+  - The averaging window restarts with the resume and is full 1,000 steps after step 200.
+- **The rule at step 1,000** (the supervising session's), read on `checkpoints/step_0001000.pt`:
+  - The read is the uncapped 3-split from the cache (numeric-cycle / counts, 8 members), paired against 3.2's `f1a69f1a…` overall and on the 15 datasets above 10K training rows.
+  - If G on those 15 is above 0.997, the run is cancelled and stage 3 stops. That puts the taste at about 185 H100-h.
+  - Otherwise the run goes to 2,000 steps and the end reads of the design apply, about 325 H100-h in all.
 
 ## The reference board (the user's decision of 2026-12-01)
 
