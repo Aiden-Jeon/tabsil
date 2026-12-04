@@ -137,12 +137,14 @@ def inference_kwargs(
 
 
 # The default Hub repo of `TabSilClassifier()` and `TabSilRegressor()` and the revision they
-# download: the Hub tag `v1.2`, the v1.2 weights (tabsil 0.2.1) with tabsil 0.1.1's inference settings in
-# config.json (`INFERENCE`; tabsil 0.1.1 to 0.2.0 download `v1.1` and 0.1.0 `v1`, the v1 weights), so a
-# tabsil release keeps downloading the same weights and settings when `main` moves. One multitask
-# model serves both tasks. A repo id passed by the caller keeps its own revision
-# (`aiden-jeon/tabsil` is `main`, `aiden-jeon/tabsil@stage2-10k` a branch)
-HUB_REPO = "aiden-jeon/tabsil"
-HUB_REVISION = "v1.2"
+# download: the repo of the 1.5 weights at its tag `v1.5` (tabsil 0.2.2), with tabsil 0.1.1's
+# inference settings in config.json (`INFERENCE`), so a tabsil release keeps downloading the same
+# weights and settings when `main` moves. Earlier releases download the earlier repo
+# `aiden-jeon/tabsil`: 0.2.1 its tag `v1.2` (the v1.2 weights), 0.1.1 to 0.2.0 `v1.1` and 0.1.0
+# `v1` (the v1 weights). One multitask model serves both tasks. A repo id passed by the caller
+# keeps its own revision (`aiden-jeon/tabsil-1-5` is `main`, `aiden-jeon/tabsil@stage2-10k` a
+# branch of the earlier repo)
+HUB_REPO = "aiden-jeon/tabsil-1-5"
+HUB_REVISION = "v1.5"
 HUB_DEFAULT = f"{HUB_REPO}@{HUB_REVISION}"
 HUB_REPOS = {"classification": HUB_DEFAULT, "regression": HUB_DEFAULT}
