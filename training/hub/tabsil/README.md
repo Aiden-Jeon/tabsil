@@ -181,7 +181,7 @@ uv run --package tabsil-train python training/scripts/eval.py --suite tabarena-l
 
 Intermediate checkpoints are branches of this repo, each with the weights, config and a short README that points back here; this card on `main` describes them. v1.2's stage-1 weights are the branch below. v1's stages stay as `stage1-150k` (`sha256:46ff015e71f8`; TabPFN v2 benchmark 0.9380 / 1.138, harness Elo 1444) and `stage2-10k` (`sha256:f7d460f62732`; 0.9387 / 0.994, 1762). The v1 card (the v1 recipe, its TabPFN v2 benchmark by stage and the official TabArena-Lite table) is the [`README.md` of this repo's `main` before v1.2](https://huggingface.co/aiden-jeon/tabsil/blob/9a3bae58/README.md) (commit `9a3bae58`; the tags `v1` and `v1.1` carry an earlier card, since `v1.1` was made from `v1`'s commit with a new `config.json` only).
 
-| Branch | Weights | What it is | TabArena-Lite (harness, context capped at 1,024 rows) |
+| Branch | Weights | What it is | TabArena 3-split (harness, context capped at 1,024 rows) |
 | --- | --- | --- | --- |
 | `v1.2-stage1-250k` | `sha256:a722099c5da1` | the end of v1.2's stage 1 (250k steps, 1,024-row tables), the start of its stage 2 | 1239 Elo against 1222 for `stage1-150k` read the same way (ratio 0.987) |
 
