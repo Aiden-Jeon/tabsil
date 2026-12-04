@@ -1,6 +1,6 @@
 # v2 top-5 plan: results
 
-Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/blob/Aiden-Jeon/v2-top5-plan/training/docs/v2-top5-plan.md) (PR #54), in the order of its §10. The user approved the plan on 2026-11-29 ("실행") with the compute lever in scope by path 3A, a budget cap of about 2,150 H100-h and the stop threshold at the bar (Kumo-Tabular-Medium + 25 live Elo). Every run is in the MLflow experiment `/Users/jongseob.jeon@databricks.com/pfn-cookbook/tabsil`. GPU time is counted from the job records (run time × GPUs).
+Results of the runs of [v2-top5-plan.md](v2-top5-plan.md) (PR #54), in the order of its §10. The user approved the plan on 2026-11-29 ("실행") with the compute lever in scope by path 3A, a budget cap of about 2,150 H100-h and the stop threshold at the bar (Kumo-Tabular-Medium + 25 live Elo). Every run is in the MLflow experiment `/Users/jongseob.jeon@databricks.com/pfn-cookbook/tabsil`. GPU time is counted from the job records (run time × GPUs).
 
 ## Outlook
 
@@ -106,7 +106,7 @@ DATABRICKS_CONFIG_PROFILE=<profile> MLFLOW_TRACKING_URI=databricks \
   The last override is only needed while OpenML's split download fails.
 - 3-split and Lite: `--suite tabarena-3split` and `--suite tabarena-lite` with the same arguments, run with this branch's `eval.py`, the code of 2.1's runs. While OpenML fails, they read the TabArena cache (`runs:/97a64b202111426fa98cc29df376d037/cache/oc.zip`, extracted into `OPENML_CACHE_DIR`).
 - Pairing: `training/scripts/paired_report.py --a runs:/<control eval> --b runs:/<arm eval>` (`--out-dir` writes the per-dataset ratios).
-- Lite's live Elo: `training/scripts/gap_report.py --cache-dir <dir> --out-dir <dir> --run "3.2=<Lite eval run>" --no-planning` (on the plan's branch, PR #54).
+- Lite's live Elo: `training/scripts/gap_report.py --cache-dir <dir> --out-dir <dir> --run "3.2=<Lite eval run>" --no-planning` (added with the plan, PR #54).
 - Expected results: every split 1874.2, 3-split 1891.7, Lite 1905.0 in repo units and 1927.0 live. Within run-to-run noise, these are what a rerun should give.
 
 **Cost and speed** (job records):
