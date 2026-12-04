@@ -44,16 +44,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--source",
         default=None,
         help="the tag (or commit) of the weights the new tag keeps (required: a release whose"
-        " weights are new is tagged by push_to_hub.py, not by this script)",
+        " weights are new is uploaded by push_to_hub.py and tagged by hand, not by this script)",
     )
-    parser.add_argument("--tag", default=HUB_REVISION, help="the tag to create")
+    parser.add_argument(
+        "--tag",
+        default=None,
+        help=f"the tag to create (default: {HUB_REVISION} for {HUB_REPO}; required for another"
+        " repo)",
+    )
     parser.add_argument("--branch", default=None, help="default: inference-<tag>")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.tag is None:
+        if args.repo_id != HUB_REPO:
+            # the release tag of the default repo must not appear in another repo by a default
+            parser.error(
+                f"--tag is required for {args.repo_id}: the default tag {HUB_REVISION} is the"
+                f" release tag of {HUB_REPO} only."
+            )
+        args.tag = HUB_REVISION
     if args.source is None:
         parser.error(
             f"--source is required: the tag of the weights that {args.tag} keeps (tabsil 0.1.1's"
-            " v1.1 was made from v1). New weights are uploaded and tagged with push_to_hub.py."
+            " v1.1 was made from v1). New weights are uploaded with push_to_hub.py and their"
+            " upload commit is tagged with HfApi().create_tag."
         )
     return args
 

@@ -94,7 +94,7 @@ def test_inference_classes_load_weights_without_from_pretrained(tmp_path, monkey
     reg = TabSilRegressor(n_estimators=2)
     _same_weights(model, reg.model)
     assert torch.equal(reg.borders.cpu(), borders) and reg.n_estimators == 2
-    assert asked == [HUB_DEFAULT, HUB_DEFAULT]  # the tag `v1`, not `main`
+    assert asked == [HUB_DEFAULT, HUB_DEFAULT]  # the release tag, not `main`
     # A branch, local folder or model can also be passed directly
     TabSilClassifier(HUB_REPO + "@step-100k")
     assert asked[-1].endswith("@step-100k")
@@ -197,12 +197,10 @@ def test_default_weights_are_the_pinned_tag_and_other_revisions_pass_through(mon
     assert revisions(TabSilClassifier) == {(HUB_REPO, "v1.5")}
     assert revisions(TabSilRegressor) == {(HUB_REPO, "v1.5")}
     assert revisions(lambda: TabSilClassifier(HUB_REPO)) == {(HUB_REPO, None)}
-    assert revisions(lambda: TabSilClassifier(f"{HUB_REPO}@stage1-150k")) == {
-        (HUB_REPO, "stage1-150k")
+    assert revisions(lambda: TabSilClassifier(f"{HUB_REPO}@stage1-500k")) == {
+        (HUB_REPO, "stage1-500k")
     }
-    assert revisions(lambda: TabSilRegressor(f"{HUB_REPO}@stage2-10k")) == {
-        (HUB_REPO, "stage2-10k")
-    }
+    assert revisions(lambda: TabSilRegressor(f"{HUB_REPO}@main")) == {(HUB_REPO, "main")}
     assert revisions(lambda: hub.from_pretrained(HUB_REPO, revision="67ef600")) == {
         (HUB_REPO, "67ef600")
     }

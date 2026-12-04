@@ -28,7 +28,7 @@ reg = TabSilRegressor(device="cuda").fit(X_train, y_train)
 y_pred = reg.predict(X_test)
 ```
 
-Since tabsil 0.1.2 the same weights also run zero-shot forecasting (`TabSilForecaster`), outlier detection and imputation (`TabSilUnsupervised`) and treatment effects (`TabSilCATE`). Other weights, the inference settings and these estimators are described in the [repository README](https://github.com/Aiden-Jeon/tabsil#use).
+Since tabsil 0.1.2 the same weights also run zero-shot forecasting (`TabSilForecaster`), outlier detection and imputation (`TabSilUnsupervised`) and treatment effects (`TabSilCATE`). For forecasting the v1.2 weights score higher on fev-bench; `TabSilForecaster("aiden-jeon/tabsil@v1.2")` keeps them. Other weights, the inference settings and these estimators are described in the [repository README](https://github.com/Aiden-Jeon/tabsil#use).
 
 ## Results
 
