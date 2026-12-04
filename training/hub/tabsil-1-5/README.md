@@ -62,7 +62,7 @@ Everything else in stage 2 is v1.2's stage-2 recipe with four times the steps: t
 | Weights | TabArena every split, harness Elo | Error ratio to the stage-2 end (95% CI) | Datasets better / worse | Ratio on the 15 datasets above 10,000 training rows | TabArena-Lite, live refit |
 | --- | --- | --- | --- | --- | --- |
 | **Stage-2 end (published)** | **1874.2** | | | | 1927.0 |
-| Stage 3, step 1,000 | 1872.3 | 0.9991 (0.9975 to 1.0002) | 25 / 26 | 0.9985 (0.9957 to 1.0004) | |
+| Stage 3, step 1,000 | 1872.3 | 0.9991 (0.9975 to 1.0002) | 25 / 26 | 0.9985 (0.9958 to 1.0004) | |
 | Stage 3, step 2,000 (its end) | 1873.2 | 0.9995 (0.998 to 1.000) | 25 / 26 | 0.9987 (0.9966 to 1.0003) | 1924.0 |
 
 On the stage's own validation tables the loss went from 0.2245 to 0.2241. Stage 3 changes the error by less than 0.1% overall and by 0.13% on the long tables it is meant for, and neither can be told from zero, so its weights are not published. On ScoringBench the two sets of weights are level too (CRPS ratio 1.0008 over 64 datasets). The published weights stop after stage 2 and never saw a table longer than 10,240 rows in training (see Limitations).
@@ -115,7 +115,7 @@ Not yet measured with these weights. The benchmark is the 29 AMLB classification
 
 ### BeyondArena
 
-[BeyondArena](https://huggingface.co/datasets/TabArena/BeyondArena) extends TabArena to 142 datasets with temporal and grouped splits, text and high-cardinality columns and tables of up to a million rows. On its official 2,000-split roster (`core2k`), with the repository's harness (one fit per split, no bagging, Elo against the 40 methods of the pinned `tabarena` package) and the context capped at 200,000 training rows:
+[BeyondArena](https://huggingface.co/datasets/TabArena/BeyondArena) extends TabArena to 142 datasets with temporal and grouped splits, text and high-cardinality columns and tables of up to a million rows. On its official 2,000-split roster (`core2k`), with the repository's harness (one fit per split, no bagging, Elo against the 40 methods of the pinned `tabarena` package with XGBoost (default) at 1000; not the leaderboard's protocol) and the context capped at 200,000 training rows:
 
 | Subset | Harness Elo | Place | TabPFN-3.5 | Best in the pool |
 | --- | --- | --- | --- | --- |
@@ -184,7 +184,7 @@ clf = TabSilClassifier(model, device="cuda")
 reg = TabSilRegressor(model, borders, device="cuda")
 ```
 
-tabsil 0.2.1 and earlier download the earlier weights without a model; there, pass the repo id: `TabSilClassifier("aiden-jeon/tabsil-1-5@v1.5")`.
+tabsil 0.2.1 and earlier download the earlier weights without a model. From 0.1.1 to 0.2.1, pass the repo id to use these: `TabSilClassifier("aiden-jeon/tabsil-1-5@v1.5")`. tabsil 0.1.0 cannot load them: it does not know the member kinds in their `config.json`.
 
 `fit` does not train weights. It fits each ensemble member's preprocessing on the training rows and runs them through the model once; prediction reads that context and runs only the test rows. To reproduce the TabArena-Lite harness numbers (from a clone, `uv sync --all-packages`; the arena suites need the `arena` extra and download the OpenML tasks):
 

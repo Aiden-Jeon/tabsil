@@ -47,7 +47,7 @@ Both average an ensemble of 8 preprocessing members (column subsets, four numeri
 
 ### Forecasting
 
-(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`).
+(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`). On fev-bench the 1.5 weights score below the v1.2 weights (SQL Elo 1507 against 1583, [docs/task-results.md](docs/task-results.md#forecasting-fev-bench)); `TabSilForecaster("aiden-jeon/tabsil@v1.2")` uses the earlier ones.
 
 ```python
 from tabsil import TabSilForecaster
@@ -136,7 +136,7 @@ TabArena-Lite is the first split of each dataset (51 splits), the leaderboard's 
 
 ### Other tasks
 
-Zero-shot with the same weights, at the Hub tag `v1.5`. The tables, protocols and comparison methods are in [docs/task-results.md](docs/task-results.md).
+Zero-shot with the same 1.5 weights. The tables, protocols and comparison methods are in [docs/task-results.md](docs/task-results.md).
 
 <p align="center">
   <picture>
@@ -147,11 +147,11 @@ Zero-shot with the same weights, at the Hub tag `v1.5`. The tables, protocols an
 
 ### Other benchmarks
 
-The 1.5 weights on the benchmarks that Causilo 1.5 and TabPFN-4 both report, each with its own protocol and ranking code and TabSil added alone to the published results (2026-12-04; not submitted). The tables, protocols and caveats are in [docs/benchmark-results.md](docs/benchmark-results.md).
+The 1.5 weights on the benchmarks that Causilo 1.5 and TabPFN-4 both report (2026-12-04; not submitted). BeyondArena runs in this repository's harness, as TabArena above: one fit per split without bagging, here with the context capped at 200,000 training rows and one of the 2,000 splits filled with the RandomForest result. The others run with each benchmark's own protocol and ranking code. TabSil is added alone to the published results. The tables, protocols and caveats are in [docs/benchmark-results.md](docs/benchmark-results.md).
 
 | Benchmark | TabSil 1.5 | Place | TabPFN-3.5 | Best entry |
 | --- | --- | --- | --- | --- |
-| BeyondArena Core2K (142 datasets, 2,000 splits) | Elo 1297 (+48/−40) | 7th of 41 | 1372 | Kumo-Tabular 1426 |
+| BeyondArena Core2K (142 datasets, 2,000 splits), repository harness | Elo 1297 (+48/−40) | 7th of 41 | 1372 | Kumo-Tabular 1426 |
 | RamanBench v1 (135 tasks on Raman spectra) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 |
 | STRABLE, TF-IDF board (108 tables with strings) | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 |
 | MulTaBench text, Frozen-S (40 tables) | Elo 1602 | 10th of 25 | 1630 | Causilo 1.5 1822 |

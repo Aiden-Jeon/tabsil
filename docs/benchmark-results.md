@@ -1,10 +1,10 @@
 # Results on other tabular benchmarks
 
-The 1.5 weights (Hub repo `aiden-jeon/tabsil-1-5` at the tag `v1.5`) on five public benchmarks besides [TabArena](../README.md#benchmarks), measured on 2026-12-04. They are benchmarks that both Causilo 1.5 and TabPFN-4 report. Every run uses TabSil's default inference (8 members, no tuning) and the benchmark's own protocol for a model; each rank is TabSil added alone to the benchmark's published results with the benchmark's own ranking code. Nothing here has been submitted to a leaderboard.
+The 1.5 weights (Hub repo `aiden-jeon/tabsil-1-5` at the tag `v1.5`) on five public benchmarks besides [TabArena](../README.md#benchmarks), measured on 2026-12-04. They are benchmarks that both Causilo 1.5 and TabPFN-4 report. Every run uses TabSil's default inference (8 members, no tuning). BeyondArena runs in this repository's harness, which is not the leaderboard's protocol (one fit per split without bagging, a context cap, one split filled in; see its section); the other four run through each benchmark's own evaluation code and protocol for a model. Each rank is TabSil added alone to the benchmark's published results with the benchmark's own ranking code. Nothing here has been submitted to a leaderboard.
 
 | Benchmark | What it tests | TabSil 1.5 | Place | TabPFN-3.5 | Best entry |
 | --- | --- | --- | --- | --- | --- |
-| [BeyondArena](#beyondarena-core2k) Core2K | 142 datasets, random, temporal and grouped splits, up to 1M rows | Elo 1297 (+48/−40) | 7th of 41 | 1372 | Kumo-Tabular 1426 |
+| [BeyondArena](#beyondarena-core2k) Core2K, repository harness | 142 datasets, random, temporal and grouped splits, up to 1M rows | Elo 1297 (+48/−40) | 7th of 41 | 1372 | Kumo-Tabular 1426 |
 | [RamanBench](#ramanbench-v1) v1 | 135 tasks on Raman spectra (up to 11,700 columns) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 |
 | [STRABLE](#strable-tf-idf-board), TF-IDF board | 108 tables with string columns | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 |
 | [MulTaBench](#multabench-frozen-s) text, Frozen-S | 40 tables with text columns | Elo 1602 (1521 to 1684) | 10th of 25 | 1630 | Causilo 1.5 1822 |
@@ -19,7 +19,7 @@ The wrappers and job specs of the four external benchmarks are not in this repos
 
 ## BeyondArena (Core2K)
 
-[BeyondArena](https://huggingface.co/datasets/TabArena/BeyondArena) extends TabArena to 142 datasets with temporal and grouped splits, text and high-cardinality columns and tables of up to a million rows; `core2k` is its official 2,000-split roster. The repository's harness runs it like TabArena: one fit per split without bagging, Elo with TabArena's method against the 40 methods shipped with the pinned `tabarena` package plus the checkpoint.
+[BeyondArena](https://huggingface.co/datasets/TabArena/BeyondArena) extends TabArena to 142 datasets with temporal and grouped splits, text and high-cardinality columns and tables of up to a million rows; `core2k` is its official 2,000-split roster. The repository's harness runs it like TabArena: one fit per split without bagging, Elo with TabArena's method against the 40 methods shipped with the pinned `tabarena` package plus the checkpoint, with XGBoost (default) at 1000. It is on the board's scale but not the official protocol.
 
 - **Context cap.** Splits with more than 200,000 training rows use 200,000 of them, drawn at random once per fit (`--subsample-train-rows 200000`); Causilo's own BeyondArena run caps its context at the same size. Without it a single one-million-row table did not finish in two hours.
 - **Coverage.** 1,999 of the 2,000 splits ran. `amex_non_iid_1m` has 1,000,350 training rows, above TabSil's limit of 1,000,000 (checked before the cap), and is filled with the RandomForest (default) result, as the board does.
