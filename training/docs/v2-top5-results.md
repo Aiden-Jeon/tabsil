@@ -11,7 +11,7 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Where the plan ends | At R3b, on 2026-12-04, 34 below the bar. Item 3.3 (stage 3) is put to the user only within 23 of the bar, so by the plan's rule nothing more runs. The next step is the user's decision |
 | Spent | 2,492.1 H100-h (job records): tier 1 0.9, item 2.2 8.4, item 2.1 204.0, item 3.0 2.1, item 3.1 1,192.6 (chunks 1 to 3, the chunk on four nodes, and the intermediate reads of steps 45,000, 175,000 and 225,000), R3a 0.8, item 3.2 1,079.9 (the run on four nodes 1,070.8 and the intermediate reads of steps 10,000 to 30,000 9.1), R3b 3.4 |
 | Left of the cap | The cap no longer binds (the user, 2026-12-01). Nothing is running: the plan's runs are done |
-| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: stopped at step 1,000 by the user's rule (G 0.9986 on the 15 large datasets), then reopened by the user and running to step 2,000: **170.6 H100-h** so far, with the every-split read of step 1,000 (below) |
+| Outside the plan | A stage-3 taste on 3.2's weights, run from the supervising session at the user's word in its chat: stopped at step 1,000 by the user's rule (G 0.9986 on the 15 large datasets), then reopened by the user and running to step 2,000: **185.4 H100-h** so far, with the every-split read of step 1,000 and a failed resume (below) |
 
 ## Code before the runs
 
@@ -416,6 +416,10 @@ The plan ended at R3b. On 2026-12-04 the user decided, in the supervising sessio
   - The 15 large datasets (135 splits): G 0.9985 (0.9958 to 1.0004), 9 / 6. The other 36: 0.9993 (0.9975 to 1.0006), 16 / 20.
   - Recomputed from MLflow in this plan's session; it matches the supervising session's.
   - Reading: on the full board, the step-1,000 weights are level with 3.2's. The 1.9 Elo below is inside rerun noise.
+- **The continuation failed once.** Job `971611282284110` failed at 05:30 UTC after 1,665 s on 32 GPUs (14.8 H100-h), with no step line and no checkpoint.
+  - The cause in the log is an NCCL collective timeout (the 600 s watchdog; the dump signal came from rank 30), in the first steps after the resume.
+  - The same spec had resumed at step 200 without this. The supervising session read it as a transient fault and resubmitted it once with the same spec: job `459361391850914`, MLflow `3d56fa9082524235850195e723b7570d`, at 05:32 UTC.
+- **The taste's GPU time so far:** 38.6 + 129.1 + 1.0 + 1.9 + 14.8 = **185.4 H100-h**.
 
 ## The reference board (the user's decision of 2026-12-01)
 
