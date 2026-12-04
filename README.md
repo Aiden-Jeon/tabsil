@@ -145,6 +145,21 @@ Zero-shot with the same weights, at the Hub tag `v1.5`. The tables, protocols an
   </picture>
 </p>
 
+### Other benchmarks
+
+The 1.5 weights on the benchmarks that Causilo 1.5 and TabPFN-4 both report, each with its own protocol and ranking code and TabSil added alone to the published results (2026-12-04; not submitted). The tables, protocols and caveats are in [docs/benchmark-results.md](docs/benchmark-results.md).
+
+| Benchmark | TabSil 1.5 | Place | TabPFN-3.5 | Best entry |
+| --- | --- | --- | --- | --- |
+| BeyondArena Core2K (142 datasets, 2,000 splits) | Elo 1297 (+48/−40) | 7th of 41 | 1372 | Kumo-Tabular 1426 |
+| RamanBench v1 (135 tasks on Raman spectra) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 |
+| STRABLE, TF-IDF board (108 tables with strings) | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 |
+| MulTaBench text, Frozen-S (40 tables) | Elo 1602 | 10th of 25 | 1630 | Causilo 1.5 1822 |
+| MulTaBench image, Frozen-S (40 tables) | Elo 1743 | 6th of 25 | 1739 | Causilo 1.5 1873 |
+| ScoringBench, 64 of its 98 datasets | mean rank 14.6 | 11th of 69 | 12.2 | TabPFN-4 (API) 4.1 |
+
+On BeyondArena TabSil is 4th to 6th on random splits and on tables of up to medium size, and far behind on temporal splits (26th), large tables (23rd of 35), text and high-cardinality columns: it was trained on tables of at most 10,240 rows and 100 features.
+
 More results (per-problem-type Elo, the stage-1 checkpoint, the training recipe) are on the [model card](https://huggingface.co/aiden-jeon/tabsil-1-5); the AMLB numbers of the v1 weights are on the [earlier card](https://huggingface.co/aiden-jeon/tabsil).
 
 ## Training and evaluation
