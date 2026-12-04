@@ -212,13 +212,16 @@ The end of stage 1 is a branch of this repo, with the weights, config and a shor
 | --- | --- | --- | --- |
 | `stage1-500k` | `sha256:ecbee36419c5` | the end of stage 1 (500k steps, 1,024-row tables), the start of stage 2 | 1245 Elo against 1239 for the 250k-step stage 1 (`aiden-jeon/tabsil@v1.2-stage1-250k`) read the same way (ratio 0.986) |
 
-With the full context on every TabArena split the stage-1 weights score 1417 in the harness: they were trained on 1,024-row tables only, and their regression error rises on longer tables.
+The comparison in the table caps the context at 1,024 rows, the table size stage 1 trains on. With the full context on every TabArena split, the stage-1 weights score 1417 in the harness, against 1874 for the published weights (another suite and Elo pool than the capped 3-split column, so 1417 and 1245 do not compare). On the 20 datasets with at most 2,500 training rows they are level with the published weights (geometric-mean error ratio 1.002); on every larger dataset they are behind: 1.23 from 2,500 to 10,240 rows and 1.36 above, in classification (1.15 and 1.16) and much more in regression (1.65 and 1.86). Stage 2 is what makes the model work on tables longer than stage 1's.
+
+A revision of a repo is written after `@`:
 
 ```python
-clf = TabSilClassifier("aiden-jeon/tabsil@v1.2")  # the v1.2 weights, in the earlier repo
+clf = TabSilClassifier("aiden-jeon/tabsil-1-5@stage1-500k")  # the stage-1 weights, a branch of this repo
+clf = TabSilClassifier("aiden-jeon/tabsil@v1.2")  # the v1.2 weights, a tag of the earlier repo
 ```
 
-In the benchmark script, write the revision after `@`: `--classifier-path hf://aiden-jeon/tabsil-1-5@stage1-500k`.
+The benchmark script takes the same form: `--classifier-path hf://aiden-jeon/tabsil-1-5@stage1-500k`.
 
 ## Files
 
