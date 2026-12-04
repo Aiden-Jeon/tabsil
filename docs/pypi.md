@@ -4,7 +4,7 @@ TabSil is a tabular foundation model. One model handles both classification and 
 
 *Sil* (실) is Korean for *thread*: the model reads a table by weaving through its columns and rows.
 
-This package is inference only: the model, the scikit-learn style estimators and loading the weights from the Hugging Face Hub ([aiden-jeon/tabsil](https://huggingface.co/aiden-jeon/tabsil)). Training, the synthetic-data prior and the benchmarks are in the [GitHub repository](https://github.com/Aiden-Jeon/tabsil).
+This package is inference only: the model, the scikit-learn style estimators and loading the weights from the Hugging Face Hub ([aiden-jeon/tabsil-1-5](https://huggingface.co/aiden-jeon/tabsil-1-5)). Training, the synthetic-data prior and the benchmarks are in the [GitHub repository](https://github.com/Aiden-Jeon/tabsil).
 
 ## Install
 
@@ -16,7 +16,7 @@ Python ≥ 3.11, PyTorch ≥ 2.11.
 
 ## Use
 
-Without a model, the estimators download the v1.2 weights from the Hub at the tag `v1.2` (`tabsil.recipe.HUB_REVISION`), so a release keeps the same weights when the repo's `main` changes:
+Without a model, the estimators download the 1.5 weights from the Hub repo `aiden-jeon/tabsil-1-5` at the tag `v1.5` (`tabsil.recipe.HUB_REPO` and `HUB_REVISION`), so a release keeps the same weights when the repo's `main` changes:
 
 ```python
 from tabsil import TabSilClassifier, TabSilRegressor
@@ -28,11 +28,11 @@ reg = TabSilRegressor(device="cuda").fit(X_train, y_train)
 y_pred = reg.predict(X_test)
 ```
 
-Since tabsil 0.1.2 the same weights also run zero-shot forecasting (`TabSilForecaster`), outlier detection and imputation (`TabSilUnsupervised`) and treatment effects (`TabSilCATE`). Other weights, the inference settings and these estimators are described in the [repository README](https://github.com/Aiden-Jeon/tabsil#use).
+Since tabsil 0.1.2 the same weights also run zero-shot forecasting (`TabSilForecaster`), outlier detection and imputation (`TabSilUnsupervised`) and treatment effects (`TabSilCATE`). For forecasting the v1.2 weights score higher on fev-bench; `TabSilForecaster("aiden-jeon/tabsil@v1.2")` keeps them. Other weights, the inference settings and these estimators are described in the [repository README](https://github.com/Aiden-Jeon/tabsil#use).
 
 ## Results
 
-On [TabArena](https://huggingface.co/spaces/TabArena/leaderboard) (every split of the 51 datasets, the leaderboard's default view), the v1.2 weights score 1827 Elo in the repository's harness (v1: 1759), which sits between the 7th and 8th entries of the leaderboard of 2026-12-01; the official leaderboard entry is still the v1 weights (1726, 16th; 1755 on the TabArena-Lite table, tabsil 0.1.0). The charts, the other benchmarks and how they were run are in the [repository README](https://github.com/Aiden-Jeon/tabsil#benchmarks) and on the [model card](https://huggingface.co/aiden-jeon/tabsil).
+On [TabArena](https://huggingface.co/spaces/TabArena/leaderboard) (every split of the 51 datasets, the leaderboard's default view), the 1.5 weights score 1874 Elo in the repository's harness (v1.2: 1827, v1: 1759), which sits between the 5th and 6th entries of the leaderboard of 2026-12-03; the official leaderboard entry is still the v1 weights (1726, 16th; 1755 on the TabArena-Lite table, tabsil 0.1.0). The charts, the other benchmarks and how they were run are in the [repository README](https://github.com/Aiden-Jeon/tabsil#benchmarks) and on the [model card](https://huggingface.co/aiden-jeon/tabsil-1-5).
 
 ## License
 

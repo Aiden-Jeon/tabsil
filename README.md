@@ -16,7 +16,7 @@ This repository has everything needed to reproduce TabSil. It holds two packages
 - `tabsil` (`src/tabsil/`): inference only. The model, the scikit-learn style estimators, and loading weights from the Hugging Face Hub.
 - `tabsil-train` (`training/`, imported as `tabsil_train`): the synthetic-data prior, the training curriculum, the benchmark harness, and the Hub upload scripts.
 
-The weights (v1.2) and the model card are on the Hugging Face Hub: [aiden-jeon/tabsil](https://huggingface.co/aiden-jeon/tabsil); the v1 weights stay at the tags `v1` and `v1.1`.
+The weights (1.5) and the model card are on the Hugging Face Hub: [aiden-jeon/tabsil-1-5](https://huggingface.co/aiden-jeon/tabsil-1-5). The earlier weights stay in [aiden-jeon/tabsil](https://huggingface.co/aiden-jeon/tabsil): v1.2 at its tag `v1.2`, v1 at `v1.1` and `v1`.
 
 ## Install
 
@@ -29,7 +29,7 @@ Python ≥ 3.11, PyTorch ≥ 2.11.
 
 ## Use
 
-Without a model, the estimators download the v1.2 weights from the Hub at the tag `v1.2` (`tabsil.recipe.HUB_REVISION`; tabsil 0.1.1 to 0.2.0 download `v1.1`, the v1 weights), so a release keeps the same weights when the repo's `main` changes. Other weights are given as the first argument: a Hub repo id (`"aiden-jeon/tabsil@stage2-10k"` for a branch, tag or commit), a folder written by `tabsil.hub.save_pretrained`, or a model from `tabsil.models.load_checkpoint`.
+Without a model, the estimators download the 1.5 weights from the Hub repo `aiden-jeon/tabsil-1-5` at the tag `v1.5` (`tabsil.recipe.HUB_REPO` and `HUB_REVISION`; tabsil 0.2.1 downloads `aiden-jeon/tabsil` at `v1.2`, and 0.1.1 to 0.2.0 at `v1.1`, the v1 weights), so a release keeps the same weights when the repo's `main` changes. Other weights are given as the first argument: a Hub repo id (`"aiden-jeon/tabsil@v1.2"` for a branch, tag or commit), a folder written by `tabsil.hub.save_pretrained`, or a model from `tabsil.models.load_checkpoint`.
 
 ### Classification and regression
 
@@ -47,7 +47,7 @@ Both average an ensemble of 8 preprocessing members (column subsets, four numeri
 
 ### Forecasting
 
-(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`).
+(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`). On fev-bench the 1.5 weights score below the v1.2 weights (SQL Elo 1507 against 1583, [docs/task-results.md](docs/task-results.md#forecasting-fev-bench)); `TabSilForecaster("aiden-jeon/tabsil@v1.2")` uses the earlier ones.
 
 ```python
 from tabsil import TabSilForecaster
@@ -99,16 +99,17 @@ The module docstrings of `src/tabsil/tasks/forecast.py`, `unsupervised.py` and `
 
 [TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (3-fold cross-validation, repeated 10 times on the 17 smaller datasets and 3 times on the other 34); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000. The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the 98 public methods shipped with the pinned `tabarena` package (without the seven newest entrants) plus the checkpoint. It is on the leaderboard's scale but it is not the official protocol.
 
-| Weights | Harness Elo, 816 splits | Classification | Regression | Against the leaderboard of 2026-12-01 |
+| Weights | Harness Elo, 816 splits | Classification | Regression | Against the leaderboard of 2026-12-03 |
 | --- | --- | --- | --- | --- |
-| **v1.2** (tabsil 0.2.1) | **1827** (+90/−66) | 1812 | 2106 | between Inpriora (1835, 7th) and Seldon-Mini (1818, 8th); not submitted yet |
+| **1.5** (tabsil 0.2.2) | **1874** (+123/−74) | 1854 | 2190 | between Seldon (1908, 5th) and TabPFN-3.5 (1868, 6th); not submitted yet |
+| v1.2 (tabsil 0.2.1) | 1827 (+90/−66) | 1812 | 2106 | |
 | v1 (`v1.1`) | 1759 (+80/−59) | 1748 | 2010 | the official entry `TabSil` (v1, tabsil 0.1.0, 8-fold bagging) is 1726, 16th |
 
-v1.2 has a lower error than v1 on 40 of the 51 datasets over the 816 splits (geometric-mean error ratio 0.973, 95% CI 0.938 to 0.992). The official entry comes from TabArena's own run of the v1 weights ([autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)); v1.2 will be submitted after the next weights decision.
+Over the 816 splits 1.5 has a lower error than v1.2 on 45 of the 51 datasets (geometric-mean error ratio 0.983, 95% CI 0.968 to 0.993), and v1.2 than v1 on 40 (0.973, 95% CI 0.938 to 0.992). The official entry comes from TabArena's own run of the v1 weights ([autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)); 1.5 has not been submitted yet.
 
 ### TabArena-Lite
 
-TabArena-Lite is the first split of each dataset (51 splits), the leaderboard's quicker table. The v1.2 weights score 1861 Elo (+100/−79) in the repository's harness (v1: 1768), and 1880.7 when inserted into a refit of the Lite table of 2026-11-27 (TabArena's Elo method on the published per-dataset errors; the script is in [#54](https://github.com/Aiden-Jeon/tabsil/pull/54)), which would place 6th of 115 on that table (v1: 1780). The official Lite result below is the v1 weights: with TabArena's official pipeline (51 datasets, 8-fold bagging, [autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)), TabSil places 18th of 121 methods. Elo puts RandomForest (default) at 1000. Shown: a hand-picked subset (4 of the 17 methods above TabSil, TabPFN-3 and TabICLv2, RandomForest); the [full table](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite/blob/1c4beda3ed9683fa5bd15f4cc9569a8180b04ec4/leaderboard_website.md) has all 121. Measured with tabsil 0.1.0.
+TabArena-Lite is the first split of each dataset (51 splits), the leaderboard's quicker table. The 1.5 weights score 1905 Elo (+134/−86) in the repository's harness (v1.2: 1861, v1: 1768), and 1927.0 when inserted into a refit of the Lite table of 2026-12-04 (TabArena's Elo method on the published per-dataset errors; the script is in [#54](https://github.com/Aiden-Jeon/tabsil/pull/54)), which would place 5th of 115 on that table (v1.2: 1880.7, 6th). The official Lite result below is the v1 weights: with TabArena's official pipeline (51 datasets, 8-fold bagging, [autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)), TabSil places 18th of 121 methods. Elo puts RandomForest (default) at 1000. Shown: a hand-picked subset (4 of the 17 methods above TabSil, TabPFN-3 and TabICLv2, RandomForest); the [full table](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite/blob/1c4beda3ed9683fa5bd15f4cc9569a8180b04ec4/leaderboard_website.md) has all 121. Measured with tabsil 0.1.0.
 
 <p align="center">
   <picture>
@@ -135,7 +136,7 @@ TabArena-Lite is the first split of each dataset (51 splits), the leaderboard's 
 
 ### Other tasks
 
-Zero-shot with the same weights, at the Hub tag `v1.2` (imputation still at `v1.1`, see the document). The tables, protocols and comparison methods are in [docs/task-results.md](docs/task-results.md).
+Zero-shot with the same 1.5 weights. The tables, protocols and comparison methods are in [docs/task-results.md](docs/task-results.md).
 
 <p align="center">
   <picture>
@@ -144,7 +145,22 @@ Zero-shot with the same weights, at the Hub tag `v1.2` (imputation still at `v1.
   </picture>
 </p>
 
-More results (AMLB, per-problem-type and per-stage Elo) are on the [model card](https://huggingface.co/aiden-jeon/tabsil).
+### Other benchmarks
+
+The 1.5 weights on the benchmarks that Causilo 1.5 and TabPFN-4 both report (2026-12-04; not submitted). BeyondArena runs in this repository's harness, as TabArena above: one fit per split without bagging, here with the context capped at 200,000 training rows and one of the 2,000 splits filled with the RandomForest result. The others run with each benchmark's own protocol and ranking code. TabSil is added alone to the published results. The tables, protocols and caveats are in [docs/benchmark-results.md](docs/benchmark-results.md).
+
+| Benchmark | TabSil 1.5 | Place | TabPFN-3.5 | Best entry |
+| --- | --- | --- | --- | --- |
+| BeyondArena Core2K (142 datasets, 2,000 splits), repository harness | Elo 1297 (+48/−40) | 7th of 41 | 1372 | Kumo-Tabular 1426 |
+| RamanBench v1 (135 tasks on Raman spectra) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 |
+| STRABLE, TF-IDF board (108 tables with strings) | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 |
+| MulTaBench text, Frozen-S (40 tables) | Elo 1602 | 10th of 25 | 1630 | Causilo 1.5 1822 |
+| MulTaBench image, Frozen-S (40 tables) | Elo 1743 | 6th of 25 | 1739 | Causilo 1.5 1873 |
+| ScoringBench, 64 of its 98 datasets | mean rank 14.6 | 11th of 69 | 12.2 | TabPFN-4 (API) 4.1 |
+
+On BeyondArena TabSil is 4th to 6th on random splits and on tables of up to medium size, and far behind on temporal splits (26th), large tables (23rd of 35), text and high-cardinality columns: it was trained on tables of at most 10,240 rows and 100 features.
+
+More results (per-problem-type Elo, the stage-1 checkpoint, the training recipe) are on the [model card](https://huggingface.co/aiden-jeon/tabsil-1-5); the AMLB numbers of the v1 weights are on the [earlier card](https://huggingface.co/aiden-jeon/tabsil).
 
 ## Training and evaluation
 
@@ -178,7 +194,7 @@ TabSil puts together ideas from published work:
 
 - **TabPFN** (Prior Labs): the prior-fitted network approach; the TabPFN-3 / 3.5 technical reports for the column → row → row-ICL backbone. No weights are used. A few inference routines (balanced feature subsampling, chunked class attention) are adapted from the Apache-2.0 TabPFN inference code; see `NOTICE`.
 - **TabICL / TabICLv2** (Inria SODA): the graph SCM prior (used through the `tabicl` package), the three-stage training curriculum, and the QASSMax query gate of the `gated_logscale` attention temperature (BSD-3-Clause, `LICENSES/TabICL-BSD-3-Clause.txt`; see `NOTICE`).
-- **Kumo-Tabular** (NVIDIA, `NVIDIA/structured-data-models`): interleaved column/row stages, log-scale attention temperatures, and the quantile regression head, re-implemented from the blog post and public source. The per-member numeric transforms and the category count columns of the inference ensemble follow its `numerical_processor` and `AddCategoryCounts` (re-implemented, not copied). The log-scale attention temperature (`LogScale`) follows the Apache-2.0 NVIDIA code (`sdm/nn/scaling.py`), and the optional prior transforms (high-cardinality categorical columns, structured missing values, coarse values, correlated column blocks, relabeled targets) are adapted from its tabular prior (`sdm/prior/tabular/transform`); see `NOTICE`.
+- **Kumo-Tabular** (NVIDIA, `NVIDIA/structured-data-models`; Qu et al. 2026, [arXiv 2611.23001](https://arxiv.org/abs/2611.23001)): interleaved column/row stages, log-scale attention temperatures, and the quantile regression head, re-implemented from the blog post and public source. The per-member numeric transforms and the category count columns of the inference ensemble follow its `numerical_processor` and `AddCategoryCounts` (re-implemented, not copied). The log-scale attention temperature (`LogScale`) follows the Apache-2.0 NVIDIA code (`sdm/nn/scaling.py`), and the optional prior transforms (high-cardinality categorical columns, structured missing values, coarse values, correlated column blocks, relabeled targets) are adapted from its tabular prior (`sdm/prior/tabular/transform`); see `NOTICE`.
 - **TabPFN-TS** (Prior Labs): forecasting with a tabular model; `TabSilForecaster`'s time features are adapted from the Apache-2.0 `tabpfn-time-series` package (see `NOTICE`). The forecasting evaluation uses **fev** / **fev-bench** (AutoGluon) and the comparison results of fm-agent-bench.
 - **Treatment effects**: the meta-learners of Künzel et al. (S/T/X) and Kennedy (DR), with EconML as the baseline. The benchmarks are IHDP (Hill 2011, in the 100-realization files of Shalit et al. 2017) and ACIC 2016 (Dorie et al. 2019, from causallib, CDLA-Sharing-1.0), with the ACIC split of CausalPFN (see `NOTICE`). The data is downloaded at run time.
 - **Muon** optimizer, and the **nanoTabPFN speedrun** for the training speed options.

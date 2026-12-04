@@ -7,8 +7,8 @@ The regression borders (the buckets the quantile outputs are turned into) go int
 `model.safetensors` too, under the name `borders`.
 
     from tabsil import from_pretrained
-    model, borders = from_pretrained("aiden-jeon/tabsil")
-    model, borders = from_pretrained("aiden-jeon/tabsil@stage2-10k")
+    model, borders = from_pretrained("aiden-jeon/tabsil-1-5")
+    model, borders = from_pretrained("aiden-jeon/tabsil-1-5@stage1-500k")
 
 For inference alone this function is not needed: `TabSilClassifier()`·`TabSilRegressor()`
 (importable from `tabsil`) download from the default Hub repo (`tabsil.recipe.HUB_REPO` at the tag

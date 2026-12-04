@@ -1,6 +1,6 @@
 """TabSilUnsupervised.impute: missing values from the per-column conditional distributions (tiny
-randomized model on the CPU; `test_recovers_obvious_patterns_with_v1_weights` uses the v1 weights
-when they are in the local Hugging Face cache)."""
+randomized model on the CPU; `test_recovers_obvious_patterns_with_default_weights` uses the
+default Hub weights when they are in the local Hugging Face cache)."""
 
 from __future__ import annotations
 
@@ -220,7 +220,7 @@ def test_numeric_conditional_matches_the_regressor():
     np.testing.assert_allclose(cond.mean, reg.predict(x[40:, 1:]), rtol=1e-6)
 
 
-def _cached_v1():
+def _cached_default_weights():
     try:
         from huggingface_hub import try_to_load_from_cache
 
@@ -232,8 +232,11 @@ def _cached_v1():
     return path if isinstance(path, str) else None
 
 
-@pytest.mark.skipif(_cached_v1() is None, reason="v1 weights not in the local Hugging Face cache")
-def test_recovers_obvious_patterns_with_v1_weights():
+@pytest.mark.skipif(
+    _cached_default_weights() is None,
+    reason="the default Hub weights are not in the local Hugging Face cache",
+)
+def test_recovers_obvious_patterns_with_default_weights():
     rng = np.random.default_rng(0)
     n = 200
     a = rng.standard_normal(n)

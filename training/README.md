@@ -42,9 +42,11 @@ Synthetic tables come from the TabICLv2 graph SCM prior (`tabicl` package) with 
 | 2 | 400–10,240 (80%) | 20K | 1e-4 | stage 1 weights |
 | 3 | 400–60,000 (80%) | 5K | 2e-5 | stage 2 weights |
 
-**The published weights (v1.2, Hub tag `v1.2`)** use the first two stages: the 250K-step stage 1 (32×H100, 1,593 H100-hours; trained in minipfn and converted to the TabSil format by the script of [#55](https://github.com/Aiden-Jeon/tabsil/pull/55); published as the Hub branch `v1.2-stage1-250k`) and a 10K-step stage 2 on the `graph_scm_hicard_missing` prior (8×H100, 1 table per GPU, 200 H100-hours; the prior adds high-cardinality categorical columns to 10% of the tables and value-dependent missing values at Kumo-Tabular's rates, `priors/graph_scm/variants.py`). There is no stage 3: on v1's weights it changed TabArena-Lite by nothing (error ratio 1.000). The recipe, the reasons for each change (paired comparisons), the seed-1 replication and the scores are on the model card ([Training](https://huggingface.co/aiden-jeon/tabsil#training); source [`hub/tabsil/README.md`](hub/tabsil/README.md)); the runs are items 1.1 and 2.1 of the top-5 plan ([#55](https://github.com/Aiden-Jeon/tabsil/pull/55)).
+**The published weights (1.5, Hub repo `aiden-jeon/tabsil-1-5`, tag `v1.5`)** use the first two stages, both longer than in the table. Stage 1 has 500K steps in two 250K-step schedules: the 250K-step stage 1 of v1.2 (32×H100, 1,593 H100-hours; trained in minipfn and converted to the TabSil format by the script of [#55](https://github.com/Aiden-Jeon/tabsil/pull/55)), then a second schedule from its end weights with a new optimizer, warmup and cosine and another seed (80K steps on 8×H100, the rest on 32×H100; 1,192 H100-hours). Its end is published as the Hub branch `stage1-500k`. Stage 2 has 40K steps on the `graph_scm_hicard_missing` prior (32×H100, 1 table per GPU, 8 accumulation steps, 1,071 H100-hours; the prior adds high-cardinality categorical columns to 10% of the tables and value-dependent missing values at Kumo-Tabular's rates, `priors/graph_scm/variants.py`). There is no stage 3: a 2,000-step trial from these weights (32×H100, 328 H100-hours) ended level with them on every TabArena split (harness Elo 1873 against 1874, error ratio 0.9995; 0.9987 on the 15 datasets above 10,000 training rows), as stage 3 had on v1's weights (error ratio 1.000 on TabArena-Lite). The recipe, the reasons for each change (paired comparisons) and the scores are on the model card ([Training](https://huggingface.co/aiden-jeon/tabsil-1-5#training); source [`hub/tabsil-1-5/README.md`](hub/tabsil-1-5/README.md)); the runs are items 3.1 and 3.2 of the top-5 plan, and their settings and records are in its results document ([#55](https://github.com/Aiden-Jeon/tabsil/pull/55)).
 
-**The v1 weights** (tags `v1` and `v1.1`) used shorter stages, 150K / 10K / 2K steps (`--steps`; warmup and cosine follow the stage length), on the plain `graph_scm` prior. Read alone with the context capped at 1,024 rows, the 250K-step stage 1 is 1.3% better than the 150K one (74 of 99 datasets), and after stage 2 the difference is +63 Elo on the live TabArena-Lite board; an earlier reading of the 250K run at 225K steps with tabsil 0.1.0's inference had shown no gain. v1's intermediate stages are branches of the Hub repo (`stage1-150k`, `stage2-10k`); how v1 was trained is in the model card at the tag `v1.1`.
+**The v1.2 weights** (`aiden-jeon/tabsil@v1.2`) are the first schedule of that stage 1 alone (published as the branch `v1.2-stage1-250k` of that repo) and a 10K-step stage 2 on the same prior (8×H100, 200 H100-hours); a second seed of that stage 2 reproduced its score. Their card is [`hub/tabsil/README.md`](hub/tabsil/README.md); the runs are items 1.1 and 2.1 of the top-5 plan.
+
+**The v1 weights** (the tags `v1` and `v1.1` of `aiden-jeon/tabsil`) used shorter stages, 150K / 10K / 2K steps (`--steps`; warmup and cosine follow the stage length), on the plain `graph_scm` prior. Read alone with the context capped at 1,024 rows, the 250K-step stage 1 is 1.3% better than the 150K one (74 of 99 datasets), and after stage 2 the difference is +63 Elo on the live TabArena-Lite board; an earlier reading of the 250K run at 225K steps with tabsil 0.1.0's inference had shown no gain. v1's intermediate stages are branches of that repo (`stage1-150k`, `stage2-10k`); how v1 was trained is in its model card at the tag `v1.1`.
 
 ```bash
 # local check (CPU, about a minute)
@@ -57,9 +59,9 @@ uv run --package tabsil-train python training/scripts/train.py --config-name sta
 
 # the v1 weights: the same stages with --steps 150000 / 10000 / 2000
 
-# the v1.2 weights: stage 2 from the 250K stage 1 (the Hub branch v1.2-stage1-250k; the run
-# itself started from the same weights as an MLflow folder, which --init-hub takes with #55),
-# on the hicard/missing prior, one 8xH100 node, seed 0
+# the v1.2 weights: stage 2 from the 250K stage 1 (the Hub branch v1.2-stage1-250k of
+# aiden-jeon/tabsil; the run itself started from the same weights as an MLflow folder, which
+# --init-hub takes with #55), on the hicard/missing prior, one 8xH100 node, seed 0
 databricks air run -f training/scripts/train.yaml --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
   --override env_variables.TABSIL_CONFIG_NAME=stage2 --override env_variables.TABSIL_STEPS=10000 \
   --override env_variables.TABSIL_INIT_HUB=aiden-jeon/tabsil@v1.2-stage1-250k \
@@ -69,6 +71,10 @@ databricks air run -f training/scripts/train.yaml --override mlflow_experiment_d
   --override env_variables.TABSIL_TF32=1 --override env_variables.TABSIL_MUON_DISTRIBUTED=all
 # (run in two 5,000-step chunks with TABSIL_STOP_STEP and a resume; the published weights are the
 # run's final.pt, not the LAWA average final_avg.pt)
+
+# the 1.5 weights: the same stage 2 with TABSIL_STEPS=40000 on four 8xH100 nodes (32 GPUs, 8
+# accumulation steps), from the 500K-step stage 1 (the Hub branch stage1-500k of
+# aiden-jeon/tabsil-1-5); the launch scripts of both stages are recorded in #55
 ```
 
 Set `PYTHONHASHSEED=0` for reproducible data: the `tabicl` prior iterates over a set of strings, so its tables depend on the hash seed.

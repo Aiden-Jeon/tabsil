@@ -17,7 +17,8 @@ The checkpoint is converted to `model.safetensors` + `config.json` and uploaded 
 The card is given by `--model-card`, or else found at `training/hub/<name>/README.md` from the repo
 name. Only images the card links as `](images/...)` are copied from next to the card, and files in
 the Hub's `images/` that the card no longer uses are deleted. `--dry-run` builds the folder without
-uploading.
+uploading. A release tag is not created here: tag the upload commit by hand,
+`HfApi().create_tag(repo_id, tag=tabsil.recipe.HUB_REVISION, revision=<the commit>)`.
 
 The repo is TabSil's default Hub repo (`HUB_REPO`, `tabsil.recipe.HUB_REPO`) unless `--repo-id`
 gives another one. So that the card's figures and numbers cannot belong to another checkpoint, the

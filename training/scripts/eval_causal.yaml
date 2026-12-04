@@ -2,7 +2,7 @@
 # Runtime: tabsil.TabSilCATE (S-, T-, X-, DR-learner) on IHDP (100 realizations) and ACIC
 # 2016 (10 simulations) (tabsil_train.benchmarks.causal.causal), √PEHE and the ATE error
 # within-sample and out-of-sample. The model is TABSIL_REGRESSOR (default: the default Hub repo at
-# the v1 tag; it serves classification too, for the propensity). The EconML baselines run on the CPU
+# the tag v1.5; it serves classification too, for the propensity). The EconML baselines run on the CPU
 # and are not in this job (TABSIL_METHODS): `uv run --package tabsil-train --extra causal python
 # training/scripts/eval.py --suite causal --causal-methods econml_cf,econml_s,econml_t,econml_x,econml_dr`.
 # From the repository root:
@@ -28,7 +28,7 @@ code_source:
       - training/src
       - training/scripts/eval.py
 env_variables:
-  TABSIL_REGRESSOR: hf://aiden-jeon/tabsil@v1
+  TABSIL_REGRESSOR: hf://aiden-jeon/tabsil-1-5@v1.5
   TABSIL_METHODS: tabsil_s,tabsil_t,tabsil_x,tabsil_dr
   TABSIL_EXTRA_ARGS: ""
 max_retries: 0
