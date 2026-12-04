@@ -13,6 +13,114 @@ Results of the runs of [v2-top5-plan.md](https://github.com/Aiden-Jeon/tabsil/bl
 | Left of the cap | The cap no longer binds (the user, 2026-12-01). Nothing is running: the plan's runs are done |
 | Outside the plan | A stage-3 taste on 3.2's weights (2,000 steps), run from the supervising session at the user's word in its chat. No gain: every split 1873.2 against 3.2's 1874.2 (G 0.9995), so stage 3 stops. **334.1 H100-h** (below) |
 
+## Recipe of the final weights
+
+The final weights are 3.2's end: `runs:/<run_id>/model/final.pt`, weights digest `b0e6ba8a…` (`tabsil_train.hub.weights_digest`, regression borders included). They are v1's 250K-step stage 1, continued for 250K more stage-1 steps, then 40K steps of stage 2. There is no stage 3: the stage-3 taste (the section "Outside the plan: a stage-3 taste on 3.2's weights") made them slightly worse. Every step below names its runs, so each can be checked against the records.
+
+**Where it runs.**
+- Databricks AI Runtime, `training/scripts/train.yaml`, GPU_8xH100 nodes, image `databricks_ai_v6` (Python 3.12, torch 2.11.0+cu130).
+- The job's command sets `PYTHONHASHSEED=0`, which fixes the prior's table order.
+- Every training run of tier 3 ran the training code of `3e2f61c`, submitted from frozen copies (`git archive` of `src`, `training/src`, `training/scripts`). No later commit of this branch changes the training code or the package.
+- The overrides below are added to `databricks air run -f training/scripts/train.yaml -p <profile> -o json`, together with `--override mlflow_run_name=<name>` and `--override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook`.
+
+**Step 0: v1's 250K-step stage 1, converted.**
+- The source is v1's stage-1 run, written by minipfn in MLflow experiment `tabpfn-v3-reproduction`. Its chunks are listed in [v2-scaling.md](v2-scaling.md); the last is `<run_id>`.
+- Its `model/final.pt` was converted with `training/hub/convert_minipfn.py`, which checks every tensor bit for bit, and logged as `runs:/<run_id>/model` (run `tabsil-stage1-250k`, digest `04d8b862…`):
+
+```
+DATABRICKS_CONFIG_PROFILE=<profile> MLFLOW_TRACKING_URI=databricks \
+  uv run --frozen --package tabsil-train python training/hub/convert_minipfn.py \
+  --checkpoint runs:/<run_id>/model/final.pt --out-dir /tmp/convert-250k \
+  --log-run-name tabsil-stage1-250k --experiment /Users/<user>/pfn-cookbook/tabsil
+```
+
+**Step 1: stage 1 continued for 250K steps (items 3.0 and 3.1).**
+- Setup: the stage-1 preset (1,024 rows, train fraction 0.3 to 0.9, lr 8e-4, micro batch 4) on `graph_scm`, batch 256.
+- Schedule: a new 250K-step schedule, a 1% warmup (2,500 steps) and a cosine to 0. Seed 1.
+- The first chunk starts from step 0's folder:
+
+```
+--override timeout_minutes=90
+--override env_variables.TABSIL_CONFIG_NAME=stage1
+--override env_variables.TABSIL_STEPS=250000
+--override env_variables.TABSIL_STOP_STEP=300
+--override env_variables.TABSIL_SEED=1
+--override env_variables.TABSIL_INIT_HUB=runs:/<run_id>/model
+--override env_variables.TABSIL_NUM_WORKERS=16
+--override env_variables.TABSIL_COMPILE=1
+--override env_variables.TABSIL_TF32=1
+--override env_variables.TABSIL_MUON_DISTRIBUTED=all
+```
+
+- Every later chunk resumes the run before it. It passes `TABSIL_RESUME_RUN_ID=<the previous MLflow run>`, `TABSIL_CONFIG_NAME=stage1`, `TABSIL_STEPS=250000` and `TABSIL_NUM_WORKERS=16`, and a new `TABSIL_STOP_STEP`.
+  - `TABSIL_STEPS` must be given again on every resume, because `train.yaml` sets 300.
+  - The seed, the schedule, the batch, the prior and the speed options carry over from the resumed run.
+- The chunks as run:
+  - Steps 0 to 300: `<run_id>`.
+  - Steps 300 to 5,000: `<run_id>`.
+  - Steps 5,000 to 45,000: `<run_id>`.
+  - Steps 45,000 to 80,000: `<run_id>`. It was cancelled at 80,800, and the next chunk resumed its step-80,000 checkpoint.
+  - All of these ran on one node (8 GPUs, 8 accumulation steps).
+  - Steps 80,000 to 250,000: `<run_id>`, on four nodes (`--override compute.num_accelerators=32`, 2 accumulation steps).
+- The end is `checkpoints/step_0250000.pt` of the last run. It holds the same weights as its `model/final.pt` (digest `4317da5d…`).
+- The GPU count decides which tables a step draws, as a seed does. One uninterrupted run on 8 or on 32 GPUs draws other tables from the same prior, so its weights differ from these by run-to-run noise. 2.1's 32-GPU replication read G 1.004 against 2.1.
+
+**Step 2: stage 2 for 40K steps (item 3.2).**
+- Setup: the stage-2 preset (400 to 10,240 rows, lr 1e-4, micro batch 1) on `graph_scm_hicard_missing`, batch 256 on 32 GPUs, so 8 accumulation steps.
+- Schedule: 40K steps, a 1% warmup (400 steps) and a cosine to 0. Seed 0, the default.
+- `TABSIL_INIT_RUN_ID` takes only the weights and the regression borders. It starts a new optimizer at step 0, and inherits no seed, schedule, batch, prior or table sizes.
+- One chunk:
+
+```
+--override compute.num_accelerators=32
+--override timeout_minutes=2700
+--override env_variables.TABSIL_CONFIG_NAME=stage2
+--override env_variables.TABSIL_STEPS=40000
+--override env_variables.TABSIL_INIT_RUN_ID=<run_id>
+--override env_variables.TABSIL_INIT_STEP=250000
+--override env_variables.TABSIL_PRIOR_TYPE=graph_scm_hicard_missing
+--override env_variables.TABSIL_BATCH_SIZE=256
+--override env_variables.TABSIL_NUM_WORKERS=16
+--override env_variables.TABSIL_COMPILE=1
+--override env_variables.TABSIL_TF32=1
+--override env_variables.TABSIL_MUON_DISTRIBUTED=all
+--override env_variables.TABSIL_WEIGHT_AVERAGE=10
+--override env_variables.TABSIL_WEIGHT_AVERAGE_EVERY=100
+```
+
+- The run is `<run_id>`. Its `model/final.pt` holds the end weights, and `model/final_avg.pt` the average of the last 10 snapshots; their validation losses are equal. The final weights are `model/final.pt`, as for 2.1.
+- Checkpoints are written every 1,000 steps and kept every 5,000. A resume passes `TABSIL_RESUME_RUN_ID`, `TABSIL_CONFIG_NAME=stage2`, `TABSIL_STEPS=40000` and `compute.num_accelerators=32`.
+
+**Step 3: the reads (R3b).**
+- All reads use `--member-kinds numeric-cycle --categories counts`, 8 members, uncapped training rows and `--shards 8`, on one 8xH100 node.
+- Every split: `training/scripts/eval_arena.yaml` of main (`7ebb59f`) with:
+
+```
+--override env_variables.TABSIL_SUITE=tabarena
+--override "env_variables.TABSIL_CHECKPOINTS=--classifier-path runs:/<run_id>/model/final.pt --regressor-path runs:/<run_id>/model/final.pt"
+--override "env_variables.TABSIL_EXTRA_ARGS=--method-name tabsil-top5-3-2 --member-kinds numeric-cycle --categories counts"
+--override env_variables.TABSIL_SHARDS=8
+--override env_variables.TABSIL_OPENML_CACHE_RUN=<run_id>
+```
+
+  The last override is only needed while OpenML's split download fails.
+- 3-split and Lite: `--suite tabarena-3split` and `--suite tabarena-lite` with the same arguments, run with this branch's `eval.py`, the code of 2.1's runs. While OpenML fails, they read the TabArena cache (`runs:/<run_id>/cache/oc.zip`, extracted into `OPENML_CACHE_DIR`).
+- Pairing: `training/scripts/paired_report.py --a runs:/<control eval> --b runs:/<arm eval>` (`--out-dir` writes the per-dataset ratios).
+- Lite's live Elo: `training/scripts/gap_report.py --cache-dir <dir> --out-dir <dir> --run "3.2=<Lite eval run>" --no-planning` (on the plan's branch, PR #54).
+- Expected results: every split 1874.2, 3-split 1891.7, Lite 1905.0 in repo units and 1927.0 live. Within run-to-run noise, these are what a rerun should give.
+
+**Cost and speed** (job records):
+- Step 1: 1,192.6 H100-h, with three intermediate reads. On 32 GPUs a step took 0.575 s, 5.13 H100-h per 1K steps; on one node, 1.71 s and 3.84.
+- Step 2: 1,079.9 H100-h, with five intermediate reads. 3.0 s per step on 32 GPUs, 27.1 H100-h per 1K steps.
+- R3b: 3.4 H100-h.
+- Stage 3, for scale: 15.4 s per step on 32 GPUs, 137 H100-h per 1K steps.
+
+**Stage 3 is left out.** Measured on 2,000 steps from these weights (the stage-3 taste's section):
+- Every split: 1874.2 to 1873.2.
+- Lite, repo Elo: 1905.0 to 1902.2.
+- Lite, live: 1927.0 to 1924.0.
+- G 0.9995 against these weights, with no dataset group better beyond noise.
+
 ## Code before the runs
 
 - **The 250K-step stage 1 as a start for stage 2** (item 1.1; PR #55). `training/hub/convert_minipfn.py` applies the config mapping PR #3 removed and checks every tensor bit for bit. Converting the 150K run's `model/final.pt` (`<run_id>`) gives exactly the weights of `hf://aiden-jeon/tabsil@stage1-150k` (weights digest `50105695…`), so the conversion is the one that produced the published branch. The 250K run's `model/final.pt` (`<run_id>`, MLflow experiment `tabpfn-v3-reproduction`) is converted and logged as `tabsil-stage1-250k`, `runs:/<run_id>/model` (digest `04d8b862…`); the weights are not on the Hub. `train.py --init-hub` takes such a `runs:/` folder.
@@ -373,6 +481,7 @@ The plan ended at R3b. On 2026-12-04 the user decided, in the supervising sessio
   - Start: 3.2's `checkpoints/step_0040000.pt` with a new optimizer; 3.2's options otherwise.
   - The start's weights digest, `b0e6ba8a…`, equals that of 3.2's `model/final.pt` (checked in this plan's session).
   - It stopped at step 200 (`TABSIL_STOP_STEP`).
+  - Its overrides, for a rerun: `compute.num_accelerators=32`, `TABSIL_CONFIG_NAME=stage3`, `TABSIL_STEPS=2000`, `TABSIL_STOP_STEP=200`, `TABSIL_INIT_RUN_ID=<run_id>`, `TABSIL_INIT_STEP=40000`, `TABSIL_PRIOR_TYPE=graph_scm_hicard_missing`, `TABSIL_BATCH_SIZE=256`, `TABSIL_NUM_WORKERS=16`, `TABSIL_COMPILE=1`, `TABSIL_TF32=1`, `TABSIL_MUON_DISTRIBUTED=all`, `TABSIL_WEIGHT_AVERAGE=10` and `TABSIL_WEIGHT_AVERAGE_EVERY=100`. The later chunks resume with `TABSIL_RESUME_RUN_ID=<the previous run>`, `TABSIL_CONFIG_NAME=stage3` and `TABSIL_STEPS=2000`.
   - GPU time: 4,343 s on 32 GPUs, **38.6 H100-h**.
   - Steps 1 to 100: 22.7 s per step, with the compile. Steps 101 to 200: 15.4 s per step. Data wait 0%.
   - Validation loss at step 200, on the stage-3 tables (not comparable with stage 2's): 0.2245 (classification 0.3843, regression 0.0647).
