@@ -547,6 +547,24 @@ The plan ended at R3b. On 2026-12-04 the user decided, in the supervising sessio
 - **Against the adoption rule over 3.2's weights:** G 0.9995 is not at most 0.9944, and the every-split Elo is 1.0 lower. The stage-3 end is not a candidate, and 3.2's weights stay the adopted ones.
 - **The taste's GPU time:** 38.6 + 129.1 + 14.8 + 145.3 + 1.0 + 1.9 + 3.4 = **334.1 H100-h**, apart from the plan's 2,492.1.
 
+## Outside the plan: the stage-1 end with the full context, on every split
+
+Asked by the user on 2026-12-02, apart from the plan's rules and its GPU time: the 500K-step stage-1 end (`runs:/eff73077…/checkpoints/step_0250000.pt`, the weights 3.2 starts from) on the full TabArena without the 1,024-row cap of R3a.
+
+- Job `789404771570155`, MLflow `03123c9ae2524f9eab237e5f468d7320`: `--suite tabarena`, `--member-kinds numeric-cycle --categories counts`, 8 members. 853 s on one 8xH100 node, 1.9 H100-h. 816 splits, none imputed.
+- Harness Elo **1416.8**: classification 1530.8 (binary 1476.1, multiclass 1878.4), regression 1183.5. 3.2's end reads 1874.2 on the same splits (`0ec92b41…`), and R3a's capped 3-split read of these weights is 1245.
+- Per dataset against 3.2's end: the mean error over the dataset's splits, the stage-1 end's divided by 3.2's; G is the geometric mean over the datasets of a group. The groups are by the dataset's training rows (`max_train_rows` in the run's `tasks.csv`).
+
+| Training rows | Datasets | G | Median | Range | Behind | Classification G | Regression G |
+|---|---|---|---|---|---|---|---|
+| Fewer than 2,000 | 18 | 1.001 | 1.000 | 0.993 to 1.018 | 11 | 1.002 (13) | 1.000 (5) |
+| 2,000 to 10,000 | 18 | 1.202 | 1.036 | 1.003 to 2.389 | 18 | 1.129 (15) | 1.647 (3) |
+| More than 10,000 | 15 | 1.357 | 1.163 | 1.029 to 2.654 | 15 | 1.158 (10) | 1.863 (5) |
+
+- The three smallest datasets of the middle group are within 1%: splice (2,127 training rows) 1.006, Bioresponse (2,501) 1.007, hiva_agnostic (2,563) 1.003. So the stage-1 weights are level with 3.2's up to about 2,500 training rows, 2.5 times the tables they were trained on, and behind on all 30 datasets above.
+- The largest ratios: diamonds 2.65, polish_companies_bankruptcy 2.39, miami_housing 2.21, superconductivity 2.08, houses 1.92, physiochemical_protein 1.82, in_vehicle_coupon_recommendation 1.62, QSAR-TID-11 1.56.
+- These group ratios are not `paired_report.py` output (it has no size groups): they are computed from the two runs' `eval/tabarena/results_per_split.csv`.
+
 ## The reference board (the user's decision of 2026-12-01)
 
 On 2026-12-01 the user set the reference board to the full TabArena: the leaderboard's default table, every split of the 51 datasets (`splits_all`), not Lite ("전체 tab arena 기준임"). The plan's reading points change accordingly:
