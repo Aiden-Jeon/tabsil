@@ -15,8 +15,8 @@ for the same weights, this script makes the tag the release downloads (tabsil 0.
 `main` keep their settings: tabsil 0.1.0 rejects member kinds it does not know. An existing tag is
 never moved. `--dry-run` prints the new `inference` entry and changes nothing.
 
-    uv run python training/hub/tag_inference.py --dry-run
-    uv run python training/hub/tag_inference.py   # after the dry run looks right
+    uv run python training/hub/tag_inference.py --source v1 --tag v1.1 --dry-run
+    uv run python training/hub/tag_inference.py --source v1 --tag v1.1   # after the dry run looks right
 """
 
 from __future__ import annotations
@@ -37,11 +37,22 @@ WEIGHTS_NAME = "model.safetensors"
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo-id", default=HUB_REPO)
-    parser.add_argument("--source", default="v1", help="the tag (or commit) of the weights")
+    parser.add_argument(
+        "--source",
+        default=None,
+        help="the tag (or commit) of the weights the new tag keeps (required: a release whose"
+        " weights are new is tagged by push_to_hub.py, not by this script)",
+    )
     parser.add_argument("--tag", default=HUB_REVISION, help="the tag to create")
     parser.add_argument("--branch", default=None, help="default: inference-<tag>")
     parser.add_argument("--dry-run", action="store_true")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.source is None:
+        parser.error(
+            f"--source is required: the tag of the weights that {args.tag} keeps (tabsil 0.1.1's"
+            " v1.1 was made from v1). New weights are uploaded and tagged with push_to_hub.py."
+        )
+    return args
 
 
 def recipe_inference() -> dict:

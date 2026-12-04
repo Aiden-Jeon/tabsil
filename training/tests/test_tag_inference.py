@@ -1,3 +1,4 @@
+import pytest
 """`training/hub/tag_inference.py`: the `inference` entry a release tags onto the published weights
 (no Hub access: only the config it writes)."""
 
@@ -35,6 +36,10 @@ def test_tagged_inference_is_the_recipe_and_reads_back_as_the_defaults():
         assert got == {**inference, "member_kinds": recipe.NUMERIC_CYCLE}
 
 
-def test_default_tag_is_the_release_revision():
-    args = tag_inference.parse_args([])
+def test_default_tag_is_the_release_revision_and_the_source_is_explicit():
+    args = tag_inference.parse_args(["--source", "v1"])
     assert (args.repo_id, args.source, args.tag) == (recipe.HUB_REPO, "v1", recipe.HUB_REVISION)
+    # Without --source the script stops: a default run must not tag the v1 weights as a release
+    # whose weights are new (v1.2 was uploaded and tagged by push_to_hub.py)
+    with pytest.raises(SystemExit):
+        tag_inference.parse_args([])

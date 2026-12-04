@@ -500,7 +500,7 @@ def other_tasks(mode: str) -> str:
                 "x1": ax1,
                 "rows": a_rows,
                 "ticks": (1000, 1500, 2000),
-                "scale": lin_scale(700, 2100, ax0, ax1),
+                "scale": lin_scale(600, 2100, ax0, ax1),
                 "fmt": lambda v: f"{v:.0f}",
             }
         ],
