@@ -15,8 +15,11 @@ for the same weights, this script makes the tag the release downloads (tabsil 0.
 `main` keep their settings: tabsil 0.1.0 rejects member kinds it does not know. An existing tag is
 never moved. `--dry-run` prints the new `inference` entry and changes nothing.
 
-    uv run python training/hub/tag_inference.py --source v1 --tag v1.1 --dry-run
-    uv run python training/hub/tag_inference.py --source v1 --tag v1.1   # after the dry run looks right
+The example is the tabsil 0.1.1 tag, made in the earlier repo (the default repo is now the 1.5
+weights' `aiden-jeon/tabsil-1-5`):
+
+    uv run python training/hub/tag_inference.py --repo-id aiden-jeon/tabsil --source v1 \
+      --tag v1.1 --dry-run   # then without --dry-run, once the printed entry looks right
 """
 
 from __future__ import annotations

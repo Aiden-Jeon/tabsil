@@ -179,7 +179,7 @@ def test_dry_run_keeps_both_tasks_and_predicts_the_same(tmp_path):
 def test_repo_id_defaults_to_the_tabsil_repo():
     from tabsil.recipe import HUB_REPO
 
-    assert push.parse_args(["--checkpoint", "x.pt"]).repo_id == HUB_REPO == "aiden-jeon/tabsil"
+    assert push.parse_args(["--checkpoint", "x.pt"]).repo_id == HUB_REPO == "aiden-jeon/tabsil-1-5"
     with pytest.raises(SystemExit):
         push.parse_args(["--checkpoint", "x.pt", "--member-kinds", "standard"])  # the flag is gone
 

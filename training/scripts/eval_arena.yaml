@@ -1,9 +1,9 @@
 # TabSil TabArena-Lite / BeyondArena evaluation (training/scripts/eval.py --suite tabarena-lite
 # etc.) on Databricks AI Runtime. Runs the official splits and computes Elo, normalized score,
 # improvability and win rates the same way as the public leaderboard. The suite is TABSIL_SUITE,
-# the checkpoints TABSIL_CHECKPOINTS (default: the default Hub repo at the tag v1.2,
-# `hf://aiden-jeon/tabsil@v1.2`: the v1.2 weights with tabsil 0.1.1's inference settings, for both
-# tasks; `v1.1` is the v1 weights).
+# the checkpoints TABSIL_CHECKPOINTS (default: the default Hub repo at the tag v1.5,
+# `hf://aiden-jeon/tabsil-1-5@v1.5`: the 1.5 weights with tabsil 0.1.1's inference settings, for
+# both tasks; `hf://aiden-jeon/tabsil@v1.2` is the v1.2 weights and `@v1.1` the v1 weights).
 # While OpenML's split download is broken, TABSIL_OPENML_CACHE_RUN names an MLflow run whose
 # artifact openml_cache_tabarena_v0.1_nopkl.zip is the OpenML cache of the 51 TabArena-v0.1 tasks
 # (run ebbbbf8301524749b45e7c402b89b6a1: the TabArena maintainers' backup, TabArena issue #319,
@@ -50,8 +50,8 @@ code_source:
 env_variables:
   TABSIL_SUITE: tabarena-lite
   TABSIL_CHECKPOINTS: >-
-    --classifier-path hf://aiden-jeon/tabsil@v1.2
-    --regressor-path hf://aiden-jeon/tabsil@v1.2
+    --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5
+    --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5
   TABSIL_EXTRA_ARGS: ""
   # One worker per GPU takes datasets from a queue, most expensive first (eval.py --shards); the
   # main process prints progress every 5 minutes (--heartbeat-minutes). For 8, change compute to
