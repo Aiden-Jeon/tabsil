@@ -11,7 +11,7 @@ Parts that priors share:
 - `pipeline`: the hyperparameters -> generator -> transforms -> `PriorBatch` assembler
 - `table_size`: the table size rule that draws the train rows and feature count of each batch
 - `transforms`: group post-processing (classes, missing values, high-cardinality categorical
-  columns, coarse and noisy values, filters)
+  columns, coarse and noisy values, filters, task-shaped tables)
 
 The graph SCM, in one folder:
 
@@ -22,7 +22,7 @@ The graph SCM, in one folder:
 - `graph_scm.variants`: the prior with some of its options at fixed values, each under its own
   name
 
-Registered priors (`PRIOR_TYPES`; the three after `graph_scm` are its variants):
+Registered priors (`PRIOR_TYPES`; the four after `graph_scm` are its variants):
 
 - `graph_scm`: graph SCM generator + table size rule + missing values (TabSil's training prior)
 - `graph_scm_hicard_missing`: `graph_scm` with high-cardinality categorical columns and structured
@@ -34,6 +34,11 @@ Registered priors (`PRIOR_TYPES`; the three after `graph_scm` are its variants):
   its stage-1 values (Kumaraswamy-warped columns, up to 200 categories, correlated column blocks,
   structured missing values, random missing cells in 1% of the tables, too-easy tables drawn
   again)
+- `graph_scm_task_probe`: `graph_scm_hicard_missing` with every table task-shaped (regression
+  tables whose eval rows lie beyond the train rows in one column, classification tables of data
+  rows with hidden anomalies against reference rows), for a short fine-tuning that asks whether
+  such tables move a task metric. Not a prior for weights meant for classification and
+  regression: no ordinary table is left
 - `real_tables`: subsamples of the OpenML tables of a pinned corpus with their own targets, through
   the preprocessing of one inference member (`real_tables`); it continues a model and takes the
   regression borders of its start checkpoint
@@ -78,6 +83,7 @@ PRIOR_TYPES: dict[str, str] = {
     "graph_scm_hicard_missing": "tabsil_train.priors.graph_scm.variants:HICARD_MISSING",
     "graph_scm_realism": "tabsil_train.priors.graph_scm.variants:REALISM",
     "graph_scm_base_realism": "tabsil_train.priors.graph_scm.variants:BASE_REALISM",
+    "graph_scm_task_probe": "tabsil_train.priors.graph_scm.variants:TASK_PROBE",
     "real_tables": "tabsil_train.priors.real_tables",
 }
 # old name -> current name, accepted when reading older training runs whose params still use it
