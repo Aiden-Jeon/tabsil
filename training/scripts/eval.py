@@ -355,6 +355,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         " members (per_member)",
     )
     parser.add_argument(
+        "--datetime-features",
+        action="store_true",
+        help="TabArena / BeyondArena: also give the model calendar features of each datetime"
+        " column (year, month, day, hour, weekday and their sines and cosines,"
+        " `tabsil_train.benchmarks.tabular.datetime_features`); the seconds stay. An experiment:"
+        " by default a datetime column is its seconds only",
+    )
+    parser.add_argument(
         "--state-device-gb",
         type=float,
         default=None,
@@ -708,6 +716,7 @@ def arena_fingerprint(args: argparse.Namespace, paths: dict, factories: dict) ->
                 if getattr(args, "subsample_train_rows", None) is not None
                 else {}
             ),
+            **({"datetime_features": True} if getattr(args, "datetime_features", False) else {}),
             **(
                 {"member_kinds": list(resolve_member_kinds(args.member_kinds))}
                 if getattr(args, "member_kinds", None)
@@ -757,6 +766,10 @@ def run_arena(args: argparse.Namespace, out_dir: Path, use_mlflow: bool) -> dict
     suite = arena_suite(args.suite)
     paths = {"classification": args.classifier_path, "regression": args.regressor_path}
     make, factories = arena_estimator_factory(args, paths)
+    if getattr(args, "datetime_features", False):
+        from tabsil_train.benchmarks.tabular import datetime_features
+
+        datetime_features.install()  # in this process (and in each shard worker, which runs this)
     print(f"members: { {t: f.n_estimators for t, f in factories.items()} }")
 
     fingerprint = arena_fingerprint(args, paths, factories)
@@ -1347,6 +1360,7 @@ def log_arena_mlflow(args, summary: dict, out_dir: Path, factories: dict) -> Non
                 if getattr(args, "state_device_gb", None) is not None
                 else {}
             ),
+            **({"datetime_features": True} if getattr(args, "datetime_features", False) else {}),
             **inference_options(args),
             **applied_inference_params(factories),
         }
