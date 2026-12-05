@@ -1,0 +1,133 @@
+# Forecast research: `TabSilForecaster` on fev-bench with the 1.5 weights
+
+**Status:** draft, 2026-12-05. Diagnosis done; rows without training in progress; the pilot fine-tuning from the 1.5 weights is running. Nothing in `tabsil` changes and nothing is released.
+
+The question: why the forecaster is weaker on fev-bench with the 1.5 weights (SQL Elo 1507) than with v1.2's (1583), what raises it, and what the next step would gain and cost. The reading is the paired SQL ratio against the 1.5 default on the same 129 windows (per task, the geometric mean over the 10 tasks, intervals); SQL Elo is the summary. The line to pass is v1.2's 1583, which costs nothing. The scripts are in [`training/scripts/forecast_research`](../scripts/forecast_research/README.md).
+
+## Reading
+
+- **The suite** is `eval.py --suite fev` ([docs/task-results.md](../../docs/task-results.md#forecasting-fev-bench)): 10 univariate fev-bench tasks, every rolling window (129), fev 0.10.0's SQL and MASE, the fm-agent-bench P7 pool, Elo over the task means with Seasonal Naive at 1000. Its Elo interval is about +200/−150 with 10 tasks, so the verdicts use the paired ratios.
+- **A ratio** is b's task-mean SQL over a's on the same windows (below 1: b is better). Per task its 95% interval is a paired bootstrap over the task's windows (2,000 rounds). Over the tasks it is the geometric mean, with two intervals: windows resampled within every task (the noise of these windows, tasks fixed) and tasks resampled (the spread over tasks). `analyze.py paired`.
+- **The runs** are `fev_run.py` jobs, which run the suite unchanged and keep every window's truth, quantiles, point forecast and seasonal error; a check stops a job if SQL or MASE recomputed from the kept arrays differ from fev's. The reruns of 1.5 and v1.2 reproduce the suite's earlier runs window by window (largest relative difference 0 in SQL and MASE), so the Hub tags `aiden-jeon/tabsil-1-5@v1.5` and `aiden-jeon/tabsil@v1.2` are the weights those numbers came from.
+
+## 1. Diagnosis
+
+### 1.1 1.5 against v1.2
+
+v1.2 over 1.5, from the reruns (MLflow `9a8a31e7…` for 1.5, `370efc57…` for v1.2):
+
+| Task | SQL ratio v1.2 / 1.5 | 95% interval | Windows where v1.2 is lower | MASE ratio |
+| --- | --- | --- | --- | --- |
+| rohlik_orders_1D | 0.903 | 0.843 to 0.972 | 5 of 5 | 0.988 |
+| ecdc_ili | 0.910 | 0.849 to 0.956 | 10 of 10 | 0.948 |
+| us_consumption_1M | 0.938 | 0.901 to 0.968 | 8 of 10 | 0.958 |
+| ercot_1D | 0.969 | 0.926 to 1.005 | 13 of 20 | 0.971 |
+| redset_1H | 0.974 | 0.950 to 0.991 | 9 of 10 | 0.991 |
+| hospital | 0.995 | 0.989 to 1.001 | 3 of 4 | 0.997 |
+| solar_1D | 0.998 | 0.986 to 1.012 | 4 of 10 | 1.004 |
+| hospital_admissions_1D | 1.000 | 0.999 to 1.000 | 14 of 20 | 1.000 |
+| solar_with_weather_1H | 1.010 | 0.961 to 1.064 | 6 of 20 | 1.018 |
+| epf_be | 1.026 | 0.978 to 1.080 | 11 of 20 | 1.052 |
+| **Geometric mean** | **0.971** | windows 0.959 to 0.985; tasks 0.946 to 0.995 | 8 of 10 tasks | 0.992 |
+
+- **The drop is real and concentrated.** v1.2 is better on 8 of 10 tasks, on every window of rohlik_orders_1D and ecdc_ili, and the interval over windows excludes 1.
+- **It is a drop of the quantiles, not of the median.** The MASE ratio, which reads only the point forecast, is 0.992 overall and near 1 on rohlik_orders_1D (0.988), where the SQL ratio is 0.903.
+
+What the kept forecasts show (`analyze.py diagnose`; scale = the series' in-sample seasonal error, the SQL denominator; means over windows):
+
+| Task | Run | SQL at 0.1 / 0.5 / 0.9 | 80% interval width (scales) | Median bias (scales) | Truth below the 0.5 / 0.9 quantile | Truth above the context maximum |
+| --- | --- | --- | --- | --- | --- | --- |
+| rohlik_orders_1D | 1.5 | 0.86 / 1.55 / 1.75 | 11.4 | −1.11 | 23% / 90% | 26% |
+| | v1.2 | 0.79 / 1.53 / 1.37 | 9.3 | −1.15 | 23% / 91% | |
+| ecdc_ili | 1.5 | 0.83 / 2.99 / 4.03 | 17.3 | −0.55 | 54% / 91% | 12% |
+| | v1.2 | 0.83 / 2.83 / 3.40 | 13.0 | −0.82 | 51% / 89% | |
+| us_consumption_1M | 1.5 | 1.47 / 2.20 / 1.45 | 7.1 | −1.57 | 23% / 70% | 67% |
+| | v1.2 | 1.31 / 2.11 / 1.28 | 6.8 | −1.44 | 24% / 75% | |
+| redset_1H | 1.5 | 0.60 / 1.54 / 2.21 | 6.1 | −0.77 | 55% / 95% | 2% |
+| | v1.2 | 0.55 / 1.53 / 2.17 | 5.5 | −0.72 | 54% / 95% | |
+
+- **1.5's intervals are wider**, by 5% to 33% on the five tasks where it lost most (ercot_1D 3.93 against 3.69), and the loss sits in the upper quantiles (0.7 to 0.9) on rohlik_orders_1D and ecdc_ili.
+- **The extra width costs where nothing unusual happens.** Split by whether the truth of a series and window goes above the context's largest value, the ratio 1.5 / v1.2 of the mean SQL over those series and windows is 1.15 (rohlik_orders_1D), 1.13 (ecdc_ili) and 1.05 (redset_1H) where the truth stays inside, and 1.02, 1.04 and 1.00 where it goes above. us_consumption_1M loses 6% to 7% in both groups.
+- **Both weights under-forecast a rising series.** On rohlik_orders_1D and us_consumption_1M the truth lies above the median in 77% of the cases (50% for a calibrated median), the median is 1.1 to 1.6 scales too low, and on us_consumption_1M the truth exceeds the context's largest value in two thirds of the series and windows. That is D1's finding on real series (section 1.3).
+- **The width is a part of the drop, not all of it.** Narrowing every forecast around its median by a factor c (a diagnostic chosen on these tasks, not a candidate): the best common factor for 1.5, c = 0.8, lowers its SQL by 0.8%, and leaves it 2.1% behind v1.2; the best factor per task leaves it 1.0% behind. The same factor helps v1.2 by 0.5%. Narrowing helps the tasks with uncertain peaks and trends (rohlik_orders_1D 0.95, ecdc_ili 0.97, redset_1H 0.98 at c = 0.8) and hurts the regular ones (hospital 1.015, solar_1D 1.003, ercot_1D 1.006).
+
+### 1.2 Against the other methods
+
+Task-mean SQL of each method over 1.5's (below 1: the method is better). The other methods' per-window values are fm-agent-bench's (`fev_windows.csv`); TabPFN-TS-3's are the public task means (`fev_public.csv`).
+
+| Task | v1.2 | TabPFN-TS (v2) | TabPFN-TS-3 | TimesFM-2.5 | Chronos-2 | Context steps (median) |
+| --- | --- | --- | --- | --- | --- | --- |
+| rohlik_orders_1D | 0.903 | 0.782 | 0.697 | 0.666 | 0.635 | 939 |
+| us_consumption_1M | 0.938 | 0.818 | 0.878 | 0.830 | 0.757 | 726 |
+| ecdc_ili | 0.910 | 0.822 | 0.864 | 0.778 | 0.798 | 125 |
+| redset_1H | 0.974 | 0.867 | 0.879 | 0.897 | 0.896 | 2,016 |
+| ercot_1D | 0.969 | 1.070 | 0.927 | 0.910 | 0.953 | 4,096 of 6,158 |
+| solar_with_weather_1H | 1.010 | 0.978 | 0.933 | 1.153 | 1.086 | 4,096 of 49,396 |
+| hospital | 0.995 | 0.998 | 0.966 | 0.975 | 0.984 | 54 |
+| solar_1D | 0.998 | 0.999 | 0.983 | 1.012 | 0.971 | 211 |
+| epf_be | 1.026 | 1.065 | 1.041 | 0.964 | 0.983 | 4,096 of 52,164 |
+| hospital_admissions_1D | 1.000 | 1.013 | 0.999 | 1.002 | 0.999 | 1,436 |
+| **Geometric mean** | 0.971 | 0.936 | 0.912 | 0.909 | 0.896 | |
+
+- **Four tasks carry the gap**: rohlik_orders_1D, us_consumption_1M, ecdc_ili and redset_1H. Each of TabPFN-TS (v2), TabPFN-TS-3, TimesFM-2.5 and Chronos-2 is 10% to 37% better on each of them. Two of them have a trend, ecdc_ili has seasonal epidemics with irregular peaks, and redset_1H has the cases where the series leaves its range: in 25 of its 1,370 series and windows the truth goes above the context's largest value, and their mean SQL is 41, against 0.78 for the others, so these 2% of the cases carry half of the task's loss.
+- **On the other six tasks the gap is smaller**: 0% to 4% to the best method on four of them, 9% on ercot_1D (TimesFM-2.5) and 7% on solar_with_weather_1H (TabPFN-TS-3), where 1.5 is ahead of Chronos-2 and TimesFM-2.5.
+- **TabPFN-TS (v2) has the same features as TabSil's forecaster** (running index, calendar, FFT periods; section 1.4) and is 13% to 22% better on the four tasks. So on these tasks the gap is the tabular model's answer beyond the context, not the features. Its paper says it "does not extrapolate trends when future values fall outside the range of the conditioning set" either (arXiv 2501.02945, the qualitative evaluation, "Trend", Figure 4b), so the difference is in how the two models fall short. Not examined here: the TabPFN v2 regressor's quantiles (only its per-window SQL and MASE are on file) and its D1 reading. (my guess) It holds a level near the context's end where TabSil falls back toward the context (D1's capture −1.08). Its inference pipeline differs too: its own feature and target transforms, a context of 5,000.
+
+### 1.3 D1: the trend beyond the context
+
+D1 of the v2 tiers (synthetic daily series, 365 context steps, horizon 56, linear trend of strength 15; MASE, mean of 4 series seeds), on the 1.5 weights (job `636862283480665`, MLflow `bf075519…`), next to tier 2's reading of #14's weights:
+
+| Arm | 1.5: trend capture | 1.5: MASE | #14's run: MASE | Mean MASE of the 9 trend cells, 1.5 |
+| --- | --- | --- | --- | --- |
+| default | −1.08 | 10.63 | 12.76 | 3.96 |
+| `no-target-power` | −0.92 | 9.89 | 12.46 | 3.89 |
+| `plain8` | −0.75 | 9.33 | 10.25 | 3.52 |
+| seasonal naive | | 3.67 | 3.67 | 2.25 |
+| least squares on index and seasonal terms | | 0.37 | 0.37 | |
+
+- **1.5 does not continue a trend either.** Its forecast falls back toward the context (capture below 0, where 1 continues the trend and 0 holds the last level), as v1.1's and #14's did. Longer training on the same prior did not change this.
+
+### 1.4 TabPFN-TS-3 against TabPFN-TS (v2)
+
+From the primary sources (read 2026-12-05):
+
+| | TabPFN-TS (v2) | TabPFN-TS-3 | Source |
+| --- | --- | --- | --- |
+| Checkpoint | the general TabPFN v2 regressor (`tabpfn-v2-regressor-2noar4o2.ckpt`) | a TabPFN-3 checkpoint "fine-tuned on synthetic time-series data" (`tabpfn-v3-regressor-v3_20260506_timeseries.ckpt`) | TabPFN-3 report (arXiv 2605.13986), section 3.3; fev `benchmarks/fev_bench/results/tabpfn-ts-3.csv`, `model_kwargs` |
+| Features | running index, calendar, FFT periods (top 5); no lags of the target | the same three (`tabpfn-time-series` 1.1.0); FFT periods up to 12 | TabPFN-TS paper (arXiv 2501.02945) section 3.2; `tabpfn-time-series` CHANGELOG 1.1.0: "`AutoSeasonalFeature.max_top_k` default: 5 → 12" |
+| Context | 4,096 in the paper ("gains diminish beyond 4096 points", for v2); 5,000 in the fev wrapper | 32,768 ("evaluated with up to 32k historical time steps") | paper; CHANGELOG 1.1.0: "`max_context_length` default: 4096 → 32768"; report section 3.3 |
+| Covariates | known covariates as columns | the same, `use_covariates: true` | fev results `model_kwargs` |
+| fev-bench, 100 tasks, SQL skill | 39.6% | 43.1% (2nd of the foundation models) | report Table 1(a) |
+
+- **The 3.5-point gain cannot be split from the sources.** The checkpoint, the base model (TabPFN-3 against v2), the context and the FFT period count all changed at once, and no ablation is reported. The report says the time-series prior has "zero contamination from any specific real time series"; its generator is not described.
+- **What it does say:** a time-series checkpoint of a tabular model, trained on synthetic series only and used with the same three features, is the form that reached 2nd place. That is the form of the pilot here (sorted-split tables) and of a forecaster-only weight file.
+- (my inference) The fine-tuned checkpoint is a separate file, used only by the forecaster: the general TabPFN-3 classifier and regressor are not the time-series one.
+
+## 2. Rows without training
+
+Each arm's expectation and the decision for each outcome were written here before its run.
+
+| Row | Expected beforehand | Decision rule | Measured |
+| --- | --- | --- | --- |
+| **v1.2 weights for the forecaster** (`aiden-jeon/tabsil@v1.2`) | measured: 1583 | the line to pass | SQL Elo **1583** / MASE 1499; ratio to 1.5 0.971 (windows 0.959 to 0.985). 0 H100-h |
+| Quantile average of 1.5 and v1.2 (two fits per series) | between the two; better than v1.2 on the tasks where 1.5 is better | kept only if better than v1.2 with the window interval below 1 | 1561 / 1509; ratio to v1.2 **1.010** (windows 1.003 to 1.017). Dropped. 0 H100-h (computed from the kept forecasts) |
+| `ctx32768`: context up to 32,768 steps | changes only epf_be, ercot_1D and solar_with_weather_1H, whose series are longer than 4,096 (TabPFN-TS-3 uses 32,768 and is 7% better than 1.5 on ercot_1D and solar_with_weather_1H, 4% worse on epf_be; for TabPFN v2 the paper saw little gain beyond 4,096). Within ±3% per task, ±1% over the suite; sign unknown | a candidate setting only if the three tasks' geometric mean is below 0.98 with the window interval below 1 and none of the three is worse by more than 2%; otherwise recorded and dropped | running |
+| `ctx10240`: context up to 10,240 steps, the largest table of 1.5's stage 2 | as `ctx32768`, between it and the default | as `ctx32768` | running |
+
+Not run, with the reason:
+
+- **A wider or narrower forecast** (a spread factor or a per-series calibration from a backtest on the context): the best factor per task, chosen on the scored tasks, leaves 1.5 1.0% behind v1.2 (section 1.1), so no width rule reaches the line.
+- **More members** (16 instead of 8): averaging more members narrows nothing that matters here; expected below 0.5%, which is below what the user has called worth a run.
+- **The tier-1 arms** (`no-target-power`, `standard`, `plain8`, a line fitted outside the model): measured on v1.1, #14's and the tier-2 weights, none better than the default (v2-findings).
+
+## 3. Pilot
+
+Running: tier 2's pilot from the 1.5 weights (job `185225611660063`, MLflow `b2345ca5…`, `tabsil-fr-pilot-v15`): `graph_scm_task_probe` (every regression table a sorted split, every classification table an outlier table), 2,000 steps at batch 32 on one H100, tables of 400 to 2,048 rows, stage 2's other settings (lr 1e-4, 1% warmup, weight average of 10 snapshots), seed 11, from `runs:/f3156150…/checkpoints/step_0040000.pt`. Its params equal those of tier 2's pilot (`485af416…`) except the start.
+
+## 4. Next steps
+
+To be written after the pilot.
+
+## 5. Not measured
+
+To be written.

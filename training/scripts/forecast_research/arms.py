@@ -19,8 +19,12 @@ the same recipes:
   the row index (after the forecaster's filling, on the rows it keeps), the model forecasts the
   residual, and the line's continuation is added to the point forecast and to every quantile
 
-Arms added for this unit (`training/docs/forecast-research.md`, "Inference arms") are listed in
-`NEW_ARMS` with their own docstrings below.
+Arms added for this unit (`training/docs/forecast-research.md`, "Rows without training"):
+
+- `ctx<N>` (e.g. `ctx32768`): the default recipe with a context of up to N rows per series
+  (`TabSilForecaster(max_context_length=N)`; the default is 4096). Only series longer than 4096
+  steps change, so a run on the tasks that have them (`CONTEXT_TASKS`) and the default run on the
+  others give the whole suite (`analyze.py splice`)
 """
 
 from __future__ import annotations
@@ -45,8 +49,11 @@ FORECAST_ARMS: dict[str, tuple[dict, bool]] = {
 TREND = "+trend"
 # A residual whose range is below this share of the target's size is an exact line
 EXACT_LINE = 1e-9
-# Arms of this unit, besides FORECAST_ARMS (each a subclass below)
+# Arms of this unit, besides FORECAST_ARMS and ctx<N> (each a subclass below)
 NEW_ARMS: dict[str, type] = {}
+CONTEXT_PREFIX = "ctx"
+# The fev-bench tasks of the suite with series longer than the default context (4096 steps)
+CONTEXT_TASKS = ("epf_be", "ercot_1D", "solar_with_weather_1H")
 
 
 @contextlib.contextmanager
@@ -121,9 +128,18 @@ class ArmForecaster(TabSilForecaster):
         return point + line, quantiles + line[:, None]
 
 
+def context_rows(arm: str) -> int | None:
+    """N of an arm `ctx<N>`, else None."""
+    digits = arm.removeprefix(CONTEXT_PREFIX)
+    return int(digits) if arm.startswith(CONTEXT_PREFIX) and digits.isdigit() else None
+
+
 def make_forecaster(model, borders, arm: str, **kwargs) -> TabSilForecaster:
-    """The forecaster of an arm name: a tier-1 arm (`FORECAST_ARMS`, optionally `+trend`) or an
-    arm of this unit (`NEW_ARMS`)."""
+    """The forecaster of an arm name: a tier-1 arm (`FORECAST_ARMS`, optionally `+trend`), a
+    context length (`ctx<N>`) or an arm of this unit (`NEW_ARMS`)."""
     if arm in NEW_ARMS:
         return NEW_ARMS[arm](model, borders, **kwargs)
+    rows = context_rows(arm)
+    if rows is not None:
+        return TabSilForecaster(model, borders, max_context_length=rows, **kwargs)
     return ArmForecaster(model, borders, arm, **kwargs)
