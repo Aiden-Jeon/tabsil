@@ -12,12 +12,12 @@ The question: why the forecaster is weaker on fev-bench with the 1.5 weights (SQ
 | **v1.2 weights** (`aiden-jeon/tabsil@v1.2`) | **1583** (5th) | 1499 | 0.971 (0.959 to 0.985) | 1 | 0 H100-h |
 | Pilot's weights: 1.5 fine-tuned on sorted-split tables | 1584 (5th) | 1556 | **0.943** (0.911 to 0.977) | 0.971 (0.945 to **1.001**) | 2.24 H100-h of training |
 | Quantile average of the pilot's and v1.2's forecasts | **1606 (4th)** | 1514 | 0.948 (0.928 to 0.970) | **0.976** (0.963 to 0.991) | two fits per series |
-| For comparison: TabPFN-TS (v2) 1604, TimesFM-2.5 1707, TabPFN-TS-3 1752, Chronos-2 1841 | | | | | |
+| For comparison, in 1.5's pool (each refit moves them by up to 12): TabPFN-TS (v2) 1604, TimesFM-2.5 1707, TabPFN-TS-3 1752, Chronos-2 1841 | | | | | |
 
 - **Why 1.5 is behind v1.2:** its forecast intervals are wider (by 5% to 33% on the tasks it lost), and the extra width costs in the windows where nothing unusual happens. It is not trend capture: neither set of weights continues a trend (D1), and v1.2 is not the better extrapolator.
 - **Where TabSil loses to the field:** four tasks (rohlik_orders_1D, us_consumption_1M, ecdc_ili, redset_1H), on which TabPFN-TS (v2), TabPFN-TS-3, TimesFM-2.5 and Chronos-2 are each 10% to 37% better; TabPFN-TS (v2), with the same features, by 13% to 22%. Two have a trend, on which TabSil's median is 1.1 to 1.6 seasonal errors too low.
 - **No inference change of the 1.5 weights reaches v1.2:** the average of 1.5's and v1.2's forecasts (1561), contexts of 10,240 or 32,768 steps (1507), and a width factor chosen on these tasks (0.8% at best).
-- **The pilot reproduces tier 2 on the 1.5 weights:** SQL 5.7% lower (tier 2: 5.0%), Elo +77 (tier 2: +44), trend capture on D1 as tier 2's. It also narrows 1.5's intervals: to v1.2's width on ecdc_ili, below it on rohlik_orders_1D. Against v1.2 it is level in Elo; the interval of the ratio touches 1. Its weights are forecaster-only: TabArena-Lite 1905 to 1236.
+- **The pilot reproduces tier 2 on the 1.5 weights:** SQL 5.7% lower (tier 2: 5.0%), Elo +77 (tier 2: +44), trend capture on D1 as tier 2's. It also narrows 1.5's intervals: to v1.2's width on ecdc_ili, below it on rohlik_orders_1D. Against v1.2 it is level in Elo, and the window interval of the ratio contains 1 (its upper end is 1.001). Its weights are forecaster-only: TabArena-Lite 1905 to 1236.
 - **The best measured row is the average of the pilot's and v1.2's forecasts** (1606, ahead of TabPFN-TS (v2)), better than v1.2 on 7 of the 10 tasks. It was set up after the pilot's reading, on the same tasks, and rests on one fine-tuning seed.
 - **Next (section 4):** the forecaster on v1.2's weights is +76 Elo at no GPU cost and needs only the user's decision. The forecaster-only paths (+77 and +99 over 1.5, so +1 and +23 over that row) need a second seed of the pilot first (about 3 H100-h) and decisions on a separate weights file. Nothing measured here comes near TimesFM-2.5 (1707): the four weak tasks at TabPFN-TS (v2)'s level would give about 1663 (a what-if, section 4).
 
@@ -123,7 +123,7 @@ From the primary sources (read 2026-12-05):
 
 ## 2. Rows without training
 
-Each arm's expectation and the decision for each outcome were written here before its run.
+Each arm's expectation and the decision for each outcome were written here before its run, except the first average (1.5 with v1.2): it was computed from the diagnosis runs before this document existed, with the rule in its row set before the computation.
 
 | Row | Expected beforehand | Decision rule | Measured |
 | --- | --- | --- | --- |
@@ -135,7 +135,7 @@ Each arm's expectation and the decision for each outcome were written here befor
 Not run, with the reason:
 
 - **A wider or narrower forecast** (a spread factor or a per-series calibration from a backtest on the context): the best factor per task, chosen on the scored tasks, leaves 1.5 1.0% behind v1.2 (section 1.1), so no width rule reaches the line.
-- **More members** (16 instead of 8): averaging more members narrows nothing that matters here; expected below 0.5%, which is below what the user has called worth a run.
+- **More members** (16 instead of 8): they reduce the members' sampling noise, not the width or the bias found in section 1.1; expected below 0.5% of SQL (about 10 Elo), below what the user has called worth a run.
 - **The tier-1 arms** (`no-target-power`, `standard`, `plain8`, a line fitted outside the model): measured on v1.1, #14's and the tier-2 weights, none better than the default (v2-findings).
 
 ## 3. Pilot
@@ -192,7 +192,7 @@ The training run: 8,050 s on one H100 (2.24 H100-h; tier 2's pilot 2.26), 3.8 s 
 
 **Written after the pilot's fev reading and before its computation:** the quantile average of the pilot's and v1.2's forecasts (two fits per series, computed from the kept forecasts). Expected: better than both on SQL where they err in different directions (the pinball loss is convex, so the average's loss is at most the mean of the two); overall a ratio to v1.2 of about 0.96 to 0.98. Decision: a row of the next-step table if it beats v1.2 with the window interval below 1 and the SQL Elo is above 1583; otherwise recorded.
 
-- **Result: a row.** 0.976 against v1.2 (windows 0.963 to 0.991), better on 7 of 10 tasks, SQL Elo 1606, 4th of 10, ahead of TabPFN-TS (v2) (1596 in that pool). The pilot alone has the lower geometric mean (0.971) but gains on fewer tasks, and the Elo counts tasks won. Two caveats: the average was chosen after the pilot was read (not before the project), on the same 10 tasks; and it rests on one fine-tuning seed.
+- **Result: a row.** 0.976 against v1.2 (windows 0.963 to 0.991), better on 7 of 10 tasks, SQL Elo 1606, 4th of 10, ahead of TabPFN-TS (v2) (1596 in that pool). The pilot alone has the lower geometric mean (0.971) but gains on fewer tasks, and the Elo counts tasks won. Two caveats: the average was set up after the pilot was read, not planned before the runs, and is scored on the same 10 tasks; and it rests on one fine-tuning seed.
 
 **TabArena-Lite of the pilot's weights** (a record; job `826859660292671`, MLflow `de5145f7…`, one H100, 51 datasets, none imputed; paired with 1.5's reading at the tag, MLflow `10e12e59…`, by `paired_report.py`):
 
