@@ -18,9 +18,11 @@ training and test rows together (within float rounding). Other models, and table
 contexts would take more than `train_context_device_bytes` of device memory, run the training and
 test rows through the model together at every prediction, one member at a time.
 
-Setting `device` after fit moves the estimator: the network and the train contexts go to that
-device at the next prediction. A context fit on CUDA (bfloat16 autocast) becomes float32 on the
-CPU, so its predictions there match a CPU fit within bfloat16 rounding.
+Setting `device` (a `torch.device`) after fit moves the estimator: the network and the train
+contexts go to that device at the next prediction, with the contexts' attention keys and values in
+the dtype the forward computes them in there (bfloat16 on CUDA, float32 on the CPU). A context fit
+on CUDA predicts on the CPU like a CPU fit within bfloat16 rounding, and moved back it predicts as
+before the move.
 
 - per member: shuffled feature order, (classification) shuffled class indices, and a sample
   identifier column of standard normal noise
@@ -93,6 +95,8 @@ from tabsil.models.quantile_distribution import quantiles_to_bucket_probs
 MAX_FEATURES = 160
 
 SOFTMAX_TEMPERATURE = 0.9
+# The autocast dtype of CUDA forwards (`_forward_mode`), as in training
+AUTOCAST_DTYPE = torch.bfloat16
 # Output width counted per test row when sizing a member batch at prediction (`_iter_logits`): at
 # least the regression quantiles (999) and the class cap (160)
 PREDICT_OUTPUT_WIDTH = 1000
@@ -269,10 +273,13 @@ class _Base:
 
     def _device_contexts(self) -> list[tuple[int, int, TrainContext]]:
         # the train contexts on `device`, as `_device_model` moves the network: setting `device`
-        # after fit moves the estimator. Without autocast (the CPU) a context fit on CUDA is cast
-        # to float32 (`TrainContext.to`); on CUDA autocast casts the attention inputs itself. The
-        # moved contexts replace the fitted ones (the old device's copy is released)
-        dtype = None if self.device.type == "cuda" else torch.float32
+        # after fit moves the estimator. The attention keys and values go to the dtype of this
+        # device's forward (`_forward_mode`: the autocast dtype on CUDA, float32 on the CPU), so
+        # a context fit on CUDA reads on the CPU, and a round trip keeps the fit's dtype and
+        # device memory (`_fit_contexts`' budget). The moved contexts replace the fitted ones
+        # (the old device's copy is released)
+        cuda = self.device.type == "cuda"
+        dtype = AUTOCAST_DTYPE if cuda else torch.float32
         self.contexts_ = [(a, b, c.to(self.device, dtype)) for a, b, c in self.contexts_]
         return self.contexts_
 
@@ -288,7 +295,7 @@ class _Base:
             backends = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]
             kernels = sdpa_kernel(backends)
         with (
-            torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=cuda),
+            torch.autocast(self.device.type, dtype=AUTOCAST_DTYPE, enabled=cuda),
             torch.inference_mode(),
             kernels,
         ):
