@@ -2,13 +2,13 @@
 
 Unit A of the 1.5 follow-up research (the user's decision of 2026-12-05). The question: on BeyondArena's tables with at least 100,000 training rows, where does TabSil 1.5's error and its prediction time come from, what does changing only the inference do, and what would the next step (with training) be worth. Everything here uses the 1.5 weights (`runs:/<run_id>/model/final.pt`, the Hub tag `v1.5`) and changes no published table.
 
-**Status: draft.** Sections 3 to 5 are filled in as the runs finish.
-
 ## Outlook
 
-- Spent so far: 0.62 H100-h (job records; the table in "GPU time").
-- The gap (section 1): over the 22 datasets with at least 100,000 training rows that TabSil runs, TabSil's error is 1.077 times TabPFN-3.5's (geometric mean over datasets, 95% interval 1.021 to 1.147; ahead on 4 of 22). Most of it is on the tables with 500,000 rows or more (1.114, 11 datasets), which the 2026-12-04 run read with a 200,000-row context.
-- The time (section 2): on a GPU_1xH100 node, about 73% of the training-row stages of the widest split is waiting for the host copies of the cell state the inference keeps on the CPU. On the 2026-12-04 GPU_8xH100 run these copies were about 2.8 times slower again, and 62% of that job's GPU time was idle GPUs.
+- **Result, without training:** each member reading its own context, 50,000 rows for regression and 200,000 for classification, lowers TabSil's error on the 22 large datasets by 3.4% against the 2026-12-04 setting (G 0.966, 95% interval 0.939 to 0.986; regression 0.927, all 9 better) and leaves TabArena unchanged. Against TabPFN-3.5 the gap goes from 1.077 to 1.040; about half of it is left. With 50,000 rows for both tasks the error is the same (0.967) and fit and predict take 6.7 times less time than on 2026-12-04 (section 5).
+- **Why** (sections 1 to 3): (1) regression gets worse with long contexts (50,000 rows beat 200,000 on all 9 regression tables, by 6%), so the 200,000-row cap hurt the 1M-row tables, which are mostly regression; (2) one subsample shared by the 8 members wastes the rows: one context per member is better on all 22 datasets at equal cost (G 0.979); (3) classification still gains from rows (10,000 → 50,000 → 200,000).
+- **Slowness** (section 2): above 16 GiB the context's cell state lives on the CPU, and the host copies are 73% of the training-row stages of the widest table on a GPU_1xH100 node and slower on the GPU_8xH100 node of 2026-12-04; 62% of that job's GPU time were idle GPUs, from the eval queue's host-memory estimate (fixed here).
+- **Spent:** 10.49 H100-h by the job records (cap 80). Nothing is left running.
+- **Next** (section 5.2): reading the stage-3 weights on these tables (about 1.5 H100-h, not run: the submission was refused by this session's permission check) decides whether a training stage on long regression tables is worth estimating further; no training is proposed now.
 
 ## Scope and sources
 
@@ -16,7 +16,7 @@ Unit A of the 1.5 follow-up research (the user's decision of 2026-12-05). The qu
 - TabSil's control run: BeyondArena core2k of 2026-12-04, `--subsample-train-rows 200000` (one random 200,000-row context per fit, shared by the 8 members), job `<job_id>`, MLflow `<run_id>` (`eval/beyondarena/results_per_split.csv`, `tasks.csv`).
 - The other methods: their per-split results that `tabarena` 0.1.1.dev20261031114042 downloads (`hpo_results.parquet` under `~/.cache/tabarena/artifacts/beyondarena-*` and `beyond_iid_benchmark_2026`): the "(default)" and "(tuned + ensemble)" entries of the leaderboard. They were run with TabArena's protocol (8-fold bagging, refits), TabSil with one fit per split (the harness's difference, `docs/benchmark-results.md`).
 - Error: TabArena's `metric_error` (1 − ROC AUC, log loss, RMSE). A dataset's ratio is the mean over its splits; G is the geometric mean over datasets, with a 95% percentile bootstrap interval over datasets. Above 1 means TabSil is worse.
-- Scripts and job specs: `training/scripts/large_tables/` (README at the end).
+- Scripts and job specs: `training/scripts/large_tables/` (listed at the end).
 
 ## 1. The gap
 
@@ -218,36 +218,106 @@ The option added to `tabsil.inference.ensemble` on this branch (off by default):
 - Every dataset is better with a context per member than with the shared one, at the same cost. Against the control, the binary tables are level with the 200,000-row context at a quarter of its rows per member (`ieee_fraud_detection` 1.067 is the one still behind; `sepsis_prediction_1m` 0.898 ahead), and the regression tables keep the gain of the shorter context (`rossmann_store_sales` 0.770, `electric_motor_temperature_prediction` 0.877, `climate_model_weather_forecasting_1m` 0.929, `mercari_price_suggestion_1m` 0.939, `maps_router_eta_1m` 0.938).
 - Decision: adopted as the inference-only setting for large tables (section 5).
 
-### 4.2 Calendar features of datetime columns (`eval.py --datetime-features`)
+### 4.2 The context length per member, by task
+
+Planned after 4.1: per member, does regression do better below 50,000 rows, and classification above it? Expected within about ±2% of the 50,000-row run; read against it at the same seed; the length that is better by more than 1% (G) is taken, otherwise the one that leaves more of TabArena unchanged.
+
+- **Regression at 25,000 rows** (job `<job_id>`, MLflow `<run_id>`, the 9 regression datasets, no failed split): against the control 0.924 (0.874-0.969), 9 better; against 50,000 rows per member **0.996** (0.980-1.007), 2 / 7. `electric_motor_temperature_prediction` prefers the shorter context (0.821 against 0.877), `climate_model_weather_forecasting_1m` and `mercari_price_suggestion_1m` the longer one. Fit and predict 1,433 s against 1,815.
+- **Classification at 200,000 rows** on the 8 classification datasets with more than 200,000 training rows (jobs `<job_id>` and `<job_id>`, MLflow `<run_id>` and `<run_id>`, no failed split): against the control (one shared 200,000-row context) **0.989** (0.979-0.998), 5 / 3; at 50,000 rows per member on the same 8 0.990 (0.956-1.020), 3 / 5. Per dataset (200K / 50K per member): `ieee_fraud_detection` 0.958 / 1.067, `consumer_complaints_1m` 0.973 / 1.005, `covertype` 0.988 / 0.951, `sepsis_prediction_1m` 1.003 / 0.898, `lending_club_1m` 0.994 / 1.000, `porto_seguro` 0.995 / 0.994, `home_credit_default_stability_1m` 1.001 / 1.002, `home_credit_default_risk` 1.001 / 1.008. Fit and predict 8,155 s against 1,990.
+- Decision: regression 50,000 (25,000 is level and would change TabArena's three regression tables above 25,000 rows); classification 200,000 (level with 50,000 on average, and it leaves every classification table up to 200,000 rows as it is).
+
+### 4.3 Calendar features of datetime columns (`eval.py --datetime-features`)
 
 TabArena's model-agnostic preprocessing gives every other method its datetime columns expanded by skrub's `DatetimeEncoder` (year, month, day, hour, weekday, circular encodings; `tabarena/benchmark/preprocessing/date_feature_generators.py`). TabSil's arena system is an external system that gets the raw table and passes a datetime column as its seconds only (`_arena_system.prepare_frame`). The flag appends year, month, day, hour, weekday and the sines and cosines of month, day, hour and weekday per datetime column, by wrapping `prepare_frame` from `eval.py` (the module `datetime_features.py`; `_arena_system.py` is unit C's file and is not changed).
 
 - Planned: expected 0 to −5% on the tables where time of day, weekday or season matter; read at the same seed against the same setting without the flag. Adopt as a default if G ≤ 0.99 with the interval below 1 on the large tables and no loss below 100,000 rows.
-- Large tables with a datetime column (13), at the shared 50,000-row setting, against the 50K arm: job `<job_id>` (MLflow `<run_id>`); `maps_router_eta_1m` rerun pending. On the 12 others G **0.986** (0.963-1.005), 5 better / 7 worse: `rossmann_store_sales` **0.877**, `kickstarter` 0.940, the others within 2.5% of 1 (`consumer_complaints_1m` 1.024).
+- Large tables with a datetime column (13), at the shared 50,000-row setting, against the 50K arm: job `<job_id>` (MLflow `<run_id>`) with `maps_router_eta_1m` from job `<job_id>` (`<run_id>`, after the same out-of-memory failure). G **0.987** (0.965-1.005), 6 better / 7 worse: `rossmann_store_sales` **0.877**, `kickstarter` 0.940, the others within 2.5% of 1 (`consumer_complaints_1m` 1.024, `maps_router_eta_1m` 0.997).
 - The 10 BeyondArena datasets below 100,000 rows with a datetime column, at the control's setting, against the control: job `<job_id>` (MLflow `<run_id>`), 101 splits, none failed: G **0.999** (0.974-1.017), 3 / 7; the 4 binary tables 1.006 to 1.034 worse, `ghanas_indigenous_intel` 0.904.
 - Decision: not adopted. The gain is two datasets' (`rossmann_store_sales` −12%, `kickstarter` −6%), the rest is within the seed noise. A change of the column count reshuffles every member's column order, which is itself a reseed, so single-dataset moves of 1-3% are expected either way.
 - Found on the way, not measured: the package's own preprocessing (`tabsil.inference.preprocessing.to_numeric`, for callers outside this harness) treats a datetime column as categorical; a later timestamp than any training row is then an unseen category and becomes missing (checked on a 3-row frame). On a temporal split every test row would lose the column. That file is unit C's.
 
-### 4.3 Speed without a change of values
+### 4.4 Speed without a change of values
 
-- **The cell state on the GPU.** With the context rows' state allowed up to 48 GB on an 80 GB H100 (`interleaved_state_device_bytes`, `eval.py --state-device-gb 48`), a 50,000-row context of the widest table stays on the GPU and the host copies of section 2 disappear (`maps_router` one member: 73 s against 314 s at 200,000 rows on the CPU). The same computation runs either way (`_rows_interleaved_offload` with the state on the device or on the CPU), so the values agree to rounding. A state that large is one allocation: it needs `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` after other tables have fragmented the caching allocator (section 3). No TabArena table reaches the default 16 GiB, so TabArena does not change.
+- **The cell state on the GPU.** With the context rows' state allowed up to 48 GB on an 80 GB H100 (`interleaved_state_device_bytes`, `eval.py --state-device-gb 48`), a 50,000-row context of the widest table stays on the GPU and the host copies of section 2 disappear (`maps_router` one member: 73 s against 314 s at 200,000 rows on the CPU). The same computation runs either way (`_rows_interleaved_offload` with the state on the device or on the CPU), so the values agree to rounding. A state that large is one allocation: after other tables have fragmented the caching allocator it needs `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (section 3), and on this branch an allocation that still fails is retried after `torch.cuda.empty_cache()` and then falls back to the CPU state (`_device_state`, tested in `tests/test_interleaved_host_state.py`).
 - **`torch.compile`** of the repeated blocks: 2.0 times faster on the test rows' block pairs after a compilation of about 20 s, but the largest prediction difference was 0.096 target standard deviations; not adopted without an accuracy run (not done).
 - **CPU preprocessing** (not changed): the `power` kind's Yeo-Johnson fit is 124 s per member on 200,000 × 768 (2 of 8 members). At 50,000 context rows it is about 31 s per member. Fitting its λ on a subsample would save most of it; not measured.
 
 ## 5. Proposal and estimates for the next step
 
-Pending.
+### 5.1 What to adopt, without training
+
+Proposed as the default of `tabsil.recipe.INFERENCE` (a change of the default is the user's decision; this branch only adds the options, off by default):
+
+- **Each member reads its own context** (`context_sampling="per_member"`) once the training rows exceed `max_context_rows`.
+- **`max_context_rows`: 50,000 for regression, 200,000 for classification.**
+- **The context's cell state on the GPU** when it fits: `interleaved_state_device_bytes` raised on 80 GB GPUs (48 GB measured), with the fallback to the CPU state when the allocation runs out of memory (on this branch). A speed setting; the values agree to rounding.
+
+What it does on BeyondArena's 22 large datasets against the 2026-12-04 setting (one shared random 200,000-row context), per dataset from the runs of section 4 (regression from the per-member 50K run; classification above 200,000 rows from the per-member 200K runs, jobs `<job_id>` and `<job_id>`, MLflow `<run_id>` and `<run_id>`; the 5 classification tables at or below 200,000 rows are unchanged):
+
+| | G against 2026-12-04 (95% interval) | Better / worse / same | Against TabPFN-3.5 |
+|---|---|---|---|
+| 2026-12-04 setting | 1 | | 1.077 (1.021-1.147), ahead on 4 |
+| **This proposal** | **0.966** (0.939-0.986) | 14 / 3 / 5 | **1.040** (0.992-1.096), ahead on 5 |
+| Variant: 50,000 per member for both tasks | 0.967 (0.938-0.992) | 13 / 9 / 0 | 1.041 (0.995-1.095), ahead on 6 |
+
+- Regression (9 datasets): 0.927 (9 better); against TabPFN-3.5 from 1.123 to 1.041. Classification above 200,000 rows (8): 0.989 (0.979-0.998).
+- Time of fit and predict on the 39 splits: the variant 4,471 s against 29,836 (6.7 times less; on the same kind of node about 4 times); the proposal keeps the classification tables' 200,000 rows per member, 8,155 s for the 8 of them against 1,990 with 50,000.
+- The two are equally accurate on average; per dataset, 200,000 rows suit `ieee_fraud_detection` (0.958 against 1.067) and `consumer_complaints_1m`, 50,000 rows the grouped splits (`sepsis_prediction_1m` 0.898 against 1.003, `covertype` 0.951 against 0.988).
+- BeyondArena large-subset Elo (summary only; each subset is its own fit, interval about ±80 to ±130): 820 for the 2026-12-04 run, 892 for the per-member 50K run (with `maps_router_eta_1m` filled in by RandomForest in that job's leaderboard, so a low estimate); TabPFN-3.5 1166.
+
+The guard (TabArena's full board) is not run because the proposal changes no TabArena table: the largest TabArena regression table has 35,960 training rows (`diamonds`) and the largest classification table 100,000 (`GiveMeSomeCredit`), below the two caps, so `context_rows` returns all rows and the fit is the default's (`test_max_context_rows_off_or_above_the_rows_changes_nothing`); and by the column counts of section 2 no TabArena table's cell state is above the default 16 GiB (the largest, `APSFailure` and `kddcup09_appetency`, about 13 GB), so a larger device budget changes nothing there either. Below 100,000 rows on BeyondArena only `5g_energy_consumption` (regression, 62,529 rows) changes: 0.989 (job `<job_id>`, MLflow `<run_id>`, 8 splits). The variant with 50,000 rows for classification would change TabArena's 4 largest classification tables and needs the guard; on BeyondArena's 5 classification tables of 100,000 to 200,000 rows it gives 0.995 to 1.009 (G 1.004).
+
+Not part of the proposal: the calendar features (4.3) and `torch.compile` (4.4).
+
+### 5.2 The next steps
+
+The first row trains nothing; each row says what it adds over the row above and on what evidence; costs are measured on the setup that would run, or marked as extrapolated (rules 2 and 6 of `v2-retrospective.md`). The unit is the error on BeyondArena's 22 datasets with at least 100,000 training rows (G against the 2026-12-04 setting, and against TabPFN-3.5); TabArena is unchanged by rows 0 and 1.
+
+| Row | What | Adds (on the 22 large datasets) | Evidence | Cost |
+|---|---|---|---|---|
+| 0 | the proposal above (no training) | G 0.966 against 2026-12-04; against TabPFN-3.5 1.077 → 1.040; regression 0.927 | measured, sections 3 and 4 | a change of defaults; done |
+| 1 | read the stage-3 end weights at the proposal's setting (inference) | tells whether training on longer tables helps here; nothing by itself | not run (refused by this session's permission check) | about 1.5 H100-h |
+| 2 | context selection by similarity for classification (inference) | unknown | not measured; retrieval helps in-context models on large tables in the literature (LoCalPFN, TabDPT) | a new inference path; per test chunk its own context, roughly 2 to 10 times the inference time of row 0 |
+| 3 | training on long regression tables (a stage at 50,000 to 200,000 rows) | unknown; it would aim at the loss of section 3 (regression worse at 200,000 context rows than at 25,000 to 50,000) | none yet: stage 3 (400 to 60,000 rows) changed TabArena by less than 0.1% and was never read on these tables (row 1) | extrapolated, no timing job: stage 3 cost 137 H100-h per 1,000 steps on 32 GPUs at up to 60,000 rows; at 200,000 rows the row ICL of a table costs about 11 times as much |
+
+What row 3 would have to do differently from stage 3: stage 3 trained on tables up to 60,000 rows and was judged on TabArena, whose tables reach 100,000 rows and on which the 1.5 weights show no long-context loss (section 1: G 1.016 against TabPFN-3.5 at 10,000 to 100,000 rows). The loss found here is regression at contexts of 100,000 rows and more. So a long-table stage would be judged on BeyondArena's large regression tables, with row 0 as the control, and would only be worth its cost if row 1 first shows that the stage-3 weights already lose less at long contexts.
 
 ## Not measured
 
-Pending.
+- **The stage-3 end weights on these tables.** Stage 3 (400 to 60,000 rows, 2,000 steps from the 1.5 weights; `runs:/<run_id>/model/final.pt`) was read only on TabArena (largest table 100,000 rows) and ScoringBench. Whether it degrades less on regression with long contexts is the direct evidence for a long-table training stage (section 5); reading it on the 22 tables at the 50,000-row setting is an inference job of about 1.5 H100-h. Not run: its submission was refused by this session's permission check, and it awaits the user.
+- **The full context** on the 1M-row tables (about 31 GPU-h for all of them, `maps_router_eta_1m` alone 6.8 h; one 1M-row state at 771 columns is 790 GB of host memory, above a GPU_1xH100 node's 249 GB). Section 3 makes it unlikely to help regression; for classification the per-member contexts were tried instead (section 4).
+- **Other context lengths.** 100,000 rows per member, and lengths per split type (the grouped splits did better with shorter contexts on every dataset); not run.
+- **Context selection by similarity** (the nearest training rows of a chunk of test rows, as TabDPT and LoCalPFN retrieve): a new inference path; not built.
+- **Rows by time on temporal splits** (the most recent training rows as the context): the arena system does not pass the split's time column to the estimator, and the training rows' order in a split is not documented; not built.
+- **Target statistics for high-cardinality categories** (`rossmann_store_sales`' 1,115 stores are codes and a count column): a preprocessing change in unit C's file; not built.
+- **Text columns**: unit C's.
+- **The host-memory estimate's column count** (one count column per original column is assumed on tables with categorical columns, about twice `maps_router_eta_1m`'s real width): left as an upper bound.
+- **Faster CPU preprocessing** (the `power` kind's λ fit on a row sample; the `quantile` transform of 250,000 test rows, 34 s per member) and `torch.compile` (2 times faster test rows, prediction differences unexplained): not measured for accuracy.
+- **The GPU_8xH100 node's copy rate**: about 2.8 s per GB of state is fitted to the 2026-12-04 split times; the copy benchmark was not run on such a node (all runs here used GPU_1xH100 nodes).
 
 ## GPU time
 
-| Job | What | GPUs | Seconds | H100-h |
-|---|---|---|---|---|
-| <job_id> | one-member profile (`profile_large.py`) | 1 | 2,247 | 0.62 |
-| <job_id> | copy benchmark and speed variants (failed at `chunk4`, out of GPU memory) | 1 | 232 | 0.06 |
+All jobs on GPU_1xH100 nodes; seconds from `databricks air get` (`duration_seconds`). "Failed" jobs logged their results and stopped on the one split that ran out of GPU memory (section 3); that split's rerun is the row below it.
+
+| Job | What | Seconds | H100-h |
+|---|---|---|---|
+| <job_id> | one-member profile (`profile_large.py`) | 2,247 | 0.62 |
+| <job_id> | copy benchmark and speed variants (stopped at `chunk4`, out of GPU memory) | 232 | 0.06 |
+| <job_id> | shared 10K | 3,008 | 0.84 |
+| <job_id> | shared 50K, seed 0 (failed on `maps_router_eta_1m`) | 4,122 | 1.15 |
+| <job_id> | its `maps_router_eta_1m` | 944 | 0.26 |
+| <job_id> | shared 50K, seed 1 (failed on `maps_router_eta_1m`) | 4,090 | 1.14 |
+| <job_id> | its `maps_router_eta_1m` | 963 | 0.27 |
+| <job_id> | per-member 50K (failed on `maps_router_eta_1m`) | 4,342 | 1.21 |
+| <job_id> | its `maps_router_eta_1m` | 973 | 0.27 |
+| <job_id> | calendar features, large tables (failed on `maps_router_eta_1m`) | 3,053 | 0.85 |
+| <job_id> | its `maps_router_eta_1m` | 954 | 0.27 |
+| <job_id> | calendar features, small tables | 2,257 | 0.63 |
+| <job_id> | per-member 25K, regression | 1,725 | 0.48 |
+| <job_id> | per-member 200K, classification (3 datasets) | 4,632 | 1.29 |
+| <job_id> | per-member 200K, classification (5 datasets) | 3,940 | 1.09 |
+| <job_id> | per-member 50K, `5g_energy_consumption` (guard) | 282 | 0.08 |
+| **Total** | | **37,764** | **10.49** |
 
 ## Files
 
