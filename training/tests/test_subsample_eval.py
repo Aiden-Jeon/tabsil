@@ -102,3 +102,36 @@ def test_eval_context_flags_reach_the_ensemble_and_the_fingerprint(monkeypatch, 
     assert plain.max_context_rows is None and plain.context_sampling == "shared"
     with pytest.raises(SystemExit):
         script.parse_args([*base, "--context-sampling", "per_member"])  # needs a cap
+
+
+def test_eval_context_rows_per_task(monkeypatch, tmp_path):
+    script = _eval_script()
+    model = _tiny_model()
+    monkeypatch.setattr(script, "load_model", lambda *a, **k: (model, torch.linspace(-4, 4, 33)))
+    base = ["--classifier-path", "unused", "--regressor-path", "unused", "--out-dir", str(tmp_path)]
+    args = script.parse_args(
+        [
+            *base,
+            "--max-context-rows",
+            "regression=50,classification=200",
+            "--context-sampling",
+            "per_member",
+        ]  # fmt: skip
+    )
+    assert args.max_context_rows == {"classification": 200, "regression": 50}
+    task = types.SimpleNamespace(categorical_indices=[])
+    clf = script.make_estimator_factory("classification", args)(task)
+    reg = script.make_estimator_factory("regression", args)(task)
+    assert (clf.max_context_rows, reg.max_context_rows) == (200, 50)
+    assert clf.context_sampling == reg.context_sampling == "per_member"
+    assert script.context_cap(args) == 200  # the larger cap: an upper bound for the queue
+    assert script.inference_options(args)["max_context_rows"] == {
+        "classification": 200,
+        "regression": 50,
+    }
+    only = script.parse_args([*base, "--max-context-rows", "regression=50"])
+    assert script.make_estimator_factory("classification", only)(task).max_context_rows is None
+    assert script.context_cap(only) is None  # classification keeps every row
+    for bad in ("0", "ranking=5", "regression=0"):
+        with pytest.raises(SystemExit):
+            script.parse_args([*base, "--max-context-rows", bad])

@@ -145,11 +145,94 @@ TabPFN-4's preview reports 1591 on BeyondArena's 100K+ subset against 1161 for T
 
 ## 3. Error and time by context size
 
-Pending: A1 (shared 50K, seed 0), A2 (shared 10K), A3 (shared 50K, seed 1: the noise of the subsample and the member seeds).
+The 22 large datasets (39 splits; `eval_large.yaml`) with one random context of 10,000 or 50,000 rows per fit, shared by the 8 members (`--subsample-train-rows`, as the 200,000 of the control), seed 0, against the 2026-12-04 control (200,000 rows, seed 0) on the same splits; and the 50,000-row arm again with seed 1, which draws other rows and other member seeds (the noise). The cell state stays on the GPU up to 48 GB (`--state-device-gb 48`; the values are those of the CPU path up to rounding), on GPU_1xH100 nodes. G is the arm's error over the control's (`paired_large.py`), below 1 better.
+
+| Group | Datasets | 10K | 50K | 50K, seed 1 |
+|---|---|---|---|---|
+| All | 22 | 1.049 (0.989-1.126), 9 better / 13 worse | 0.988 (0.953-1.026), 12 / 10 | 0.996 (0.963-1.034), 12 / 10 |
+| Regression | 9 | **0.945** (0.890-0.992), 8 / 1 | **0.939** (0.893-0.973), 9 / 0 | 0.944 (0.907-0.975), 9 / 0 |
+| Binary | 11 | **1.146** (1.070-1.257), 0 / 11 | 1.030 (0.991-1.086), 2 / 9 | 1.040 (0.999-1.095), 2 / 9 |
+| Multiclass | 2 | 1.028, 1 / 1 | 0.985, 1 / 1 | 1.000, 1 / 1 |
+| 100K-200K rows | 7 | 1.083, 1 / 6 | 1.011, 3 / 4 | 1.017, 3 / 4 |
+| 200K-500K rows | 4 | 1.173, 1 / 3 | 1.062, 1 / 3 | 1.072, 1 / 3 |
+| 500K-1M rows | 11 | 0.987, 7 / 4 | 0.948 (0.904-0.985), 8 / 3 | 0.957, 8 / 3 |
+| Grouped splits | 3 | 0.897, 2 / 1 | 0.923, 3 / 0 | 0.931, 3 / 0 |
+| Fit + predict, s (control: 29,836) | | 2,595 | 4,263 | 4,242 |
+
+Runs: 10K job `776582315906457` (MLflow `8e1b3cc7f70d49daa7cb968fb2e5d7b6`); 50K job `61893951226475` (`1151ea5c…`) with `maps_router_eta_1m` from job `423009569974162` (`57cfc33d…`); 50K seed 1 job `308558418292828` (`c11eb48a…`) with `maps_router_eta_1m` from job `224191220716427` (`73905bdf…`). In the first jobs `maps_router_eta_1m` ran out of GPU memory: its 37.5 GiB state did not fit as one block next to 28.6 GiB the caching allocator held reserved but unused. The reruns of that split alone use `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (now in `eval_large.yaml`). No other split failed; `amex_non_iid_1m` is above the supported size in every run.
+
+Per dataset (error over the control's):
+
+| Dataset | Train rows | Task | 10K | 50K | 50K, seed 1 |
+|---|---|---|---|---|---|
+| give_me_some_credit | 100,000 | binary | 1.034 | 1.003 | 1.009 |
+| santander_customer_transaction | 133,334 | binary | 1.184 | 1.026 | 1.043 |
+| acquire_valued_shoppers | 140,701 | binary | 1.011 | 0.997 | 0.993 |
+| kickstarter | 166,292 | binary | 1.202 | 1.040 | 1.065 |
+| homesite_quote_conversion | 173,836 | binary | 1.174 | 1.038 | 1.032 |
+| home_credit_default_risk | 205,005 | binary | 1.096 | 1.023 | 1.025 |
+| porto_seguro | 396,804 | binary | 1.093 | 1.008 | 1.011 |
+| ieee_fraud_detection | 417,559 | binary | 1.738 | 1.288 | 1.311 |
+| lending_club_1m | 814,751 | binary | 1.053 | 1.009 | 1.021 |
+| sepsis_prediction_1m | 970,175 | binary | 1.033 | 0.919 | 0.932 |
+| home_credit_default_stability_1m | 1,000,000 | binary | 1.136 | 1.019 | 1.035 |
+| covertype | 482,741 | multiclass | 0.910 | 0.956 | 0.972 |
+| consumer_complaints_1m | 1,000,000 | multiclass | 1.161 | 1.015 | 1.029 |
+| sf_permit_time | 108,379 | regression | 1.003 | 0.991 | 0.998 |
+| allstate_claims_severity | 125,545 | regression | 0.998 | 0.982 | 0.983 |
+| rossmann_store_sales | 802,996 | regression | 0.855 | 0.784 | 0.823 |
+| electric_motor_temperature | 968,996 | regression | 0.767 | 0.895 | 0.890 |
+| climate_model_weather_1m | 1,000,000 | regression | 1.000 | 0.960 | 0.957 |
+| cooking_time_1m | 1,000,000 | regression | 0.980 | 0.970 | 0.973 |
+| delivery_eta_1m | 1,000,000 | regression | 0.991 | 0.981 | 0.981 |
+| maps_router_eta_1m | 1,000,000 | regression | 0.951 | 0.944 | 0.944 |
+| mercari_price_suggestion_1m | 1,000,000 | regression | 0.994 | 0.960 | 0.959 |
+
+Reading:
+
+- **Regression gets worse with long contexts.** A 50,000-row context beats the 200,000-row one on all 9 regression datasets (G 0.939), and 10,000 rows beat it on 8 of 9 (0.945); between the two, 50,000 is better on 8 of 9 (not on `electric_motor_temperature_prediction`, 0.767 at 10,000). So the regression error has a minimum between 10,000 and 200,000 context rows, near 50,000 on most of these tables. This is the pattern the stage-1 weights showed on TabArena with the full context ("Outside the plan: the stage-1 end with the full context", `v2-top5-results.md`: regression the worst beyond the trained length), now for the 1.5 weights at about 5 to 20 times their trained 10,240 rows.
+- **Classification keeps gaining from rows.** On the binary tables the error falls from 10,000 to 50,000 to 200,000 rows (G 1.146, 1.030, 1); `ieee_fraud_detection` most (1.738 and 1.288). The exceptions are the grouped splits (`sepsis_prediction_1m`, `covertype`, and `electric_motor_temperature_prediction` among the regressions), where fewer rows did better.
+- **Noise.** Seed 1 against seed 0 at 50,000 rows: G 1.008 (1.004-1.014), the error per dataset differing by 1.0% on average (standard deviation of the log ratio 1.2%) and at most 4.9% (`rossmann_store_sales`). The member seeds are the same for every dataset of a run, so a seed moves all datasets a little in the same direction, and the interval of one G over datasets does not cover that. Below, a difference is read as an effect only when it is clearly above this: about 1% on G between runs with different seeds, a few percent on one dataset. Comparisons at the same seed share the member seeds.
+- **Time.** 50,000 rows take 4,263 s of fit and predict on the 39 splits instead of 29,836, 7.0 times less (the control ran on an 8x node, where copies are about 2.8 times slower; the cost model puts the control's setting at 5.1 GPU-h on a 1x node, so about 1.6 times of the 7.0 is the node and about 4.3 times the setting).
 
 ## 4. Inference-only prescriptions
 
-Pending.
+Each was planned with its expected effect, the resolution of the comparison and the decision before it ran (rule 5 of `v2-retrospective.md`); the resolution is the seed noise of section 3.
+
+### 4.1 One context per member (`max_context_rows`, `context_sampling="per_member"`)
+
+The option added to `tabsil.inference.ensemble` on this branch (off by default): above `max_context_rows` training rows, each member's context is its own slice of one shuffled row order, so the 8 members together see up to 8 times as many distinct rows as one shared subsample, at the same cost; every class keeps a row in every context. Kumo-Tabular's adapter does the same with 16 members of 200,000 rows.
+
+- Planned: expected 0 to −3%, more for classification (more distinct rows); read against the shared 50,000-row arm at the same seed. Adopt if G ≤ 0.99 with the interval below 1.
+- Run: 50,000 rows per member, job `557690439006603` (MLflow `243beda11bd1474c9fd8cc2685376291`) with `maps_router_eta_1m` from job `494035453615731` (`c7bdfe9a…`); 22 datasets, no failed split.
+
+| Group | vs shared 50K, same seed | vs the control (shared 200K) |
+|---|---|---|
+| All, 22 datasets | **0.979** (0.962-0.990), 22 better / 0 worse | **0.967** (0.938-0.992), 13 / 9 |
+| Regression, 9 | 0.988 (0.981-0.995), 9 / 0 | **0.927** (0.880-0.967), 9 / 0 |
+| Binary, 11 | 0.969 (0.938-0.988), 11 / 0 | 0.998 (0.973-1.018), 3 / 8 |
+| Multiclass, 2 | 0.992, 2 / 0 | 0.977, 1 / 1 |
+| 500K-1M rows, 11 | 0.985 (0.980-0.991), 11 / 0 | 0.934 (0.889-0.972), 8 / 3 |
+| Fit + predict, s | 4,471 (shared 50K: 4,263) | 4,471 (control 29,836) |
+
+- Every dataset is better with a context per member than with the shared one, at the same cost. Against the control, the binary tables are level with the 200,000-row context at a quarter of its rows per member (`ieee_fraud_detection` 1.067 is the one still behind; `sepsis_prediction_1m` 0.898 ahead), and the regression tables keep the gain of the shorter context (`rossmann_store_sales` 0.770, `electric_motor_temperature_prediction` 0.877, `climate_model_weather_forecasting_1m` 0.929, `mercari_price_suggestion_1m` 0.939, `maps_router_eta_1m` 0.938).
+- Decision: adopted as the inference-only setting for large tables (section 5).
+
+### 4.2 Calendar features of datetime columns (`eval.py --datetime-features`)
+
+TabArena's model-agnostic preprocessing gives every other method its datetime columns expanded by skrub's `DatetimeEncoder` (year, month, day, hour, weekday, circular encodings; `tabarena/benchmark/preprocessing/date_feature_generators.py`). TabSil's arena system is an external system that gets the raw table and passes a datetime column as its seconds only (`_arena_system.prepare_frame`). The flag appends year, month, day, hour, weekday and the sines and cosines of month, day, hour and weekday per datetime column, by wrapping `prepare_frame` from `eval.py` (the module `datetime_features.py`; `_arena_system.py` is unit C's file and is not changed).
+
+- Planned: expected 0 to −5% on the tables where time of day, weekday or season matter; read at the same seed against the same setting without the flag. Adopt as a default if G ≤ 0.99 with the interval below 1 on the large tables and no loss below 100,000 rows.
+- Large tables with a datetime column (13), at the shared 50,000-row setting, against the 50K arm: job `595129987883947` (MLflow `177e7d55249f4a6bb7d699bc086e02f1`); `maps_router_eta_1m` rerun pending. On the 12 others G **0.986** (0.963-1.005), 5 better / 7 worse: `rossmann_store_sales` **0.877**, `kickstarter` 0.940, the others within 2.5% of 1 (`consumer_complaints_1m` 1.024).
+- The 10 BeyondArena datasets below 100,000 rows with a datetime column, at the control's setting, against the control: job `493226433834789` (MLflow `40a8330a0e154883b11ccb763d17f3db`), 101 splits, none failed: G **0.999** (0.974-1.017), 3 / 7; the 4 binary tables 1.006 to 1.034 worse, `ghanas_indigenous_intel` 0.904.
+- Decision: not adopted. The gain is two datasets' (`rossmann_store_sales` −12%, `kickstarter` −6%), the rest is within the seed noise. A change of the column count reshuffles every member's column order, which is itself a reseed, so single-dataset moves of 1-3% are expected either way.
+- Found on the way, not measured: the package's own preprocessing (`tabsil.inference.preprocessing.to_numeric`, for callers outside this harness) treats a datetime column as categorical; a later timestamp than any training row is then an unseen category and becomes missing (checked on a 3-row frame). On a temporal split every test row would lose the column. That file is unit C's.
+
+### 4.3 Speed without a change of values
+
+- **The cell state on the GPU.** With the context rows' state allowed up to 48 GB on an 80 GB H100 (`interleaved_state_device_bytes`, `eval.py --state-device-gb 48`), a 50,000-row context of the widest table stays on the GPU and the host copies of section 2 disappear (`maps_router` one member: 73 s against 314 s at 200,000 rows on the CPU). The same computation runs either way (`_rows_interleaved_offload` with the state on the device or on the CPU), so the values agree to rounding. A state that large is one allocation: it needs `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` after other tables have fragmented the caching allocator (section 3). No TabArena table reaches the default 16 GiB, so TabArena does not change.
+- **`torch.compile`** of the repeated blocks: 2.0 times faster on the test rows' block pairs after a compilation of about 20 s, but the largest prediction difference was 0.096 target standard deviations; not adopted without an accuracy run (not done).
+- **CPU preprocessing** (not changed): the `power` kind's Yeo-Johnson fit is 124 s per member on 200,000 × 768 (2 of 8 members). At 50,000 context rows it is about 31 s per member. Fitting its λ on a subsample would save most of it; not measured.
 
 ## 5. Proposal and estimates for the next step
 
