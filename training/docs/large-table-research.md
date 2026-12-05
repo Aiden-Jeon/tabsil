@@ -124,6 +124,13 @@ TabPFN-4's preview reports 1591 on BeyondArena's 100K+ subset against 1161 for T
 - CPU preprocessing, one member on 200,000 × 768: the `power` kind's Yeo-Johnson fit 123.7 s (sklearn `PowerTransformer.fit`), `quantile` 12.8 s fit and 27.3 / 33.8 s to transform the training / test rows, `robust` 6.8 s, `standard` 2.2 s. The 8 default members (2 of each kind) take 397 s to fit, which is the 408 s fit time of the 2026-12-04 split.
 - The 8-member split is about 8 × 290 s + 530 s of CPU, 2,850 s, on this node. The same split took 4,966 s on the 2026-12-04 GPU_8xH100 node. Fitting the copy rate to that run's offloaded splits (`maps_router`, `santander`) gives about 2.8 s per GB there, against 1.0 here. The splits without an offloaded state agree with the profile (`covertype` predicted 207 s, measured 217).
 
+### The copies, and the state on the GPU
+
+- The copy bandwidth of the GPU_1xH100 node itself (`profile_large.py --copy-bench`, job `<job_id>`): a 1.6 GB chunk host to device 14.2 GB/s, device to host 6.9-7.3 GB/s, both at once 9.5-9.9 GB/s, the same for a pinned buffer from the caching allocator and for one registered in place. The offload's 10 GB/s is that limit, so the copy pipeline (`_HostRows`) is not what to fix; keeping the state off the CPU is.
+- `maps_router` at 50,000 context rows with the state on the GPU (`interleaved_state_device_bytes` 48 GB; the state is 39.5 GB): one member fits in 16.0 s and predicts in 57.0 s, 4.3 times faster than the 314 s at 200,000 rows on the CPU. The test rows' block pairs, 45.2 s, are now most of it. Peak GPU memory 54.9 GB.
+- `torch.compile` of the row blocks, the column spread and summary and the row ICL layers (dynamic shapes; `--variants compile`): the test rows' block pairs take 22.4 s instead of 45.2, after a fit slowed by the compilation (35.2 s against 16.0). The largest prediction difference from the eager run is 0.096 target standard deviations, more than rounding; it is not used below without an accuracy check.
+- 4 times larger row chunks (`chunk4`) ran out of GPU memory with the state on the GPU.
+
 ### A cost model
 
 `cost_model.py`: per member, 0.38 µs per context cell, 0.23 µs per test cell, 0.24 ns per (context row, row) pair of the row ICL, 1.0 s (one-H100 node) or 2.8 s (eight-H100 node) per GB of offloaded state, and 2.6 µs per context cell and 0.69 µs per test cell of CPU for all 8 members. On the 39 large splits of 2026-12-04 it predicts 8.81 GPU-h against 8.29 measured (median split ratio 1.02; the range 0.47-3.20 is mostly the column count, which one-hot encoding raises: `porto_seguro`'s 37 features become about 100 columns).
@@ -157,6 +164,7 @@ Pending.
 | Job | What | GPUs | Seconds | H100-h |
 |---|---|---|---|---|
 | <job_id> | one-member profile (`profile_large.py`) | 1 | 2,247 | 0.62 |
+| <job_id> | copy benchmark and speed variants (failed at `chunk4`, out of GPU memory) | 1 | 232 | 0.06 |
 
 ## Files
 
