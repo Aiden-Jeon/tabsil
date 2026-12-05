@@ -1,0 +1,68 @@
+# Text columns research (training/docs/text-columns-research.md): one arm of TabSil 1.5 on the
+# BeyondArena (core2k) splits of the datasets with text columns, on one H100. The arm is
+# TABSIL_TEXT_FEATURES (eval.py --text-features): empty for the control (text columns are
+# categorical codes, the default), drop, tfidf, or tabarena-embedding (the cached embedding
+# TabArena gives every other method). The other settings are those of the 2026-12-04 BeyondArena
+# run (default inference, a 200,000-row context cap), plus --latency for the fit records, which name
+# the text columns each fit found. Before the evaluation, the text feature and arena system unit
+# tests run in this environment (pandas 2.3 and tabarena, which the local dev environment lacks).
+# From the repository root, one arm per job, more than 5 minutes apart (Hugging Face rate limit):
+#   databricks air run -f training/scripts/text_columns/eval_text.yaml -p <workspace> \
+#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
+#     --override mlflow_run_name=tabsil-v15-text-tfidf-small \
+#     --override env_variables.TABSIL_TEXT_FEATURES=tfidf
+# TABSIL_DATASETS defaults to the 11 text datasets under 100,000 training rows; the 5 larger ones
+# are training/scripts/text_columns/datasets_large.txt.
+experiment_name: tabsil
+mlflow_run_name: tabsil-v15-text-control-small
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/eval_arena.yaml, plus pytest for the unit tests
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+    - pytest>=8
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/eval.py
+      - training/scripts/text_columns
+      - tests/helpers.py
+      - tests/test_text_features.py
+      - training/tests/train_helpers.py
+      - training/tests/test_arena.py
+env_variables:
+  TABSIL_CHECKPOINTS: >-
+    --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5
+    --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5
+  # empty: the control (no --text-features)
+  TABSIL_TEXT_FEATURES: ""
+  TABSIL_METHOD: tabsil-1.5-text
+  # the 11 BeyondArena text datasets with under 100,000 training rows (datasets_small.txt)
+  TABSIL_DATASETS: >-
+    drug_induced_autoimmunity_prediction-752f934a6ee0,regensburg_pediatric_appendicitis-e7c24901d0c7,mutual_funds_india-5fbf8efc1836,wine_world_cost-59804d5f92e6,coffee_rating_prediction-5ff37781e0a3,immoscout_german_house_prices-58b4f389c67d,emscad-1790bb44ad91,california_house_prices_2020-08905ffc576b,labour_inspection_compliance-17b501f52bd1,wids_diabetes_mellitus-d05f898265f2,pva_revenue_prediction_kddcup98-94a4b79d0042
+  TABSIL_EXTRA_ARGS: ""
+max_retries: 0
+timeout_minutes: 240
+command: >-
+  cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  && python -m pytest -q -p no:cacheprovider tests/test_text_features.py
+  training/tests/test_arena.py -k "text or prepare_frame"
+  && python training/scripts/eval.py --suite beyondarena $TABSIL_CHECKPOINTS
+  --datasets $TABSIL_DATASETS --subsample-train-rows 200000 --latency
+  --method-name $TABSIL_METHOD
+  ${TABSIL_TEXT_FEATURES:+--text-features $TABSIL_TEXT_FEATURES} $TABSIL_EXTRA_ARGS

@@ -30,6 +30,11 @@ test rows through the model together at every prediction, one member at a time.
 - (with `max_features_per_member`) on tables with more features than that, each member picks that
   many original columns: `feature_subsampling="random"` draws independently per member
   (`tabsil.inference.preprocessing.feature_subset`), `"balanced"` spreads the columns evenly
+- (with `text_features`, off by default) text columns are replaced by numeric columns fitted on
+  the training rows before the members' preprocessing (`tabsil.inference.text`): TF-IDF and SVD
+  (`"tfidf"`), a caller's string embedding (a callable), or nothing (`"drop"`). Without it a text
+  column is a categorical column of codes. The text feature columns do not count toward
+  `max_one_hot_width`, so the one-hot choices are those of the table without its text columns
 - classification: softmax of the logits divided by a temperature (`softmax_temperature`, default
   0.9), averaged over members
 - regression: y is z-normalized, and half of the members also apply a power transform to y (off,
@@ -82,6 +87,7 @@ from tabsil.inference.preprocessing import (
     select_features,
     to_numeric,
 )
+from tabsil.inference.text import TextFeatures, text_columns
 from tabsil.models.column_row_transformer import TrainContext
 from tabsil.models.quantile_distribution import quantiles_to_bucket_probs
 
@@ -167,6 +173,8 @@ class _Base:
         random_state: int = 0,
         train_context: bool = True,
         categories: str = "codes",
+        text_features: str | Any | None = None,
+        text_features_indices: list[int] | None = None,
     ) -> None:
         if feature_subsampling not in FEATURE_SUBSAMPLINGS:
             raise ValueError(
@@ -195,11 +203,42 @@ class _Base:
         # keep each member's train context at fit (module docstring); False: run the training and
         # test rows together at every prediction
         self.train_context = train_context
+        # text columns as numeric features (`tabsil.inference.text`): None (off: codes like any
+        # categorical column), "drop", "tfidf" or a callable encoder; `text_features_indices`
+        # names the text columns (None: `text_columns` finds them)
+        self.text_features = text_features
+        self.text_features_indices = text_features_indices
+
+    def _fit_text(self, X: Any) -> tuple[Any, list[int] | None]:
+        """With `text_features`, fit `text_` on the training rows X and return them with their text
+        columns replaced, and the categorical positions in that frame; otherwise (or without text
+        columns) X and `categorical_features_indices` unchanged and `text_` None."""
+        self.text_ = None
+        categorical = self.categorical_features_indices
+        if self.text_features is None:
+            return X, categorical
+        columns = self.text_features_indices
+        if columns is None:
+            columns = text_columns(X, exclude=categorical)
+        self.text_columns_ = sorted(columns)
+        if not columns:
+            return X, categorical
+        self.text_ = TextFeatures(self.text_features, columns, seed=self.random_state).fit(X)
+        return self.text_.transform(X), self.text_.categorical(categorical)
+
+    def _apply_text(self, X: Any) -> Any:
+        # the fitted text features on other rows (test rows); X unchanged without them
+        text = getattr(self, "text_", None)
+        return X if text is None else text.transform(X)
 
     def _fit_members(self, X: Any, members: list[Member]) -> None:
         # training rows as a numeric array: `cat_ix_` are the categorical columns (strings and
-        # categories turned into codes)
-        X_num, self.cat_ix_, self.encoder_ = to_numeric(X, self.categorical_features_indices)
+        # categories turned into codes). With `text_features` the text columns are replaced first;
+        # their feature columns are the last `n_text`
+        X, categorical = self._fit_text(X)
+        X_num, self.cat_ix_, self.encoder_ = to_numeric(X, categorical)
+        n_text = 0 if self.text_ is None else self.text_.n_features
+        text_ix = np.arange(X_num.shape[1] - n_text, X_num.shape[1])
         # columns per member (only when features exceed the cap; set from the member seed, so a
         # member always gets the same columns)
         if self.feature_subsampling == "balanced":
@@ -216,7 +255,9 @@ class _Base:
         self.X_trains_ = []
         for m, cols in zip(members, self.feature_subsets_, strict=True):
             x, cat_ix = select_features(X_num, self.cat_ix_, cols)
-            prep = MemberPreprocessor(m, cat_ix, self.max_one_hot_width).fit(x)
+            # text feature columns do not count toward the one-hot width (module docstring)
+            n_text_member = len(text_ix) if cols is None else int(np.isin(cols, text_ix).sum())
+            prep = MemberPreprocessor(m, cat_ix, self.max_one_hot_width + n_text_member).fit(x)
             self.preprocessors_.append(prep)
             # the transformed training rows do not change, so compute them once per member
             identifier = np.random.default_rng(m.seed + 2).standard_normal((x.shape[0], 1))
@@ -238,7 +279,7 @@ class _Base:
 
     def _test_inputs(self, X: Any):
         """A function `inputs(i)`: member i's model input columns of the test rows X (T, F_i)."""
-        X_test = apply_encoder(pd.DataFrame(X), self.cat_ix_, self.encoder_)
+        X_test = apply_encoder(pd.DataFrame(self._apply_text(X)), self.cat_ix_, self.encoder_)
         # a test row's identifier depends on that row only (not on the batch or row order): a hash
         # of all its encoded values, hashed once and mixed with each member's seed
         hashes = row_hashes(X_test)

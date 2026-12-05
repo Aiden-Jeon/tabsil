@@ -49,6 +49,33 @@ def experiments(suite, method: str, key: str) -> list:
     return bundle(models=[(generator, 0)], system_experiments=True).build_experiments()
 
 
+def tabarena_text_embedding(strings: np.ndarray) -> np.ndarray:
+    """TabArena's embedding of text values, as its preprocessing gives them to every other method
+    (`TabArenaModelAgnosticPreprocessing`'s `SemanticTextFeatureGenerator`): each string sanitized
+    the same way (`sanitize_text`) and looked up in the task's cached Qwen3-Embedding-8B vectors
+    (Matryoshka 32 dimensions; `tabarena.benchmark.preprocessing.text_cache.SEMANTIC_EMBEDDING`).
+
+    The text encoder of the estimators' `text_features` (`tabsil.inference.text`, eval.py
+    `--text-features tabarena-embedding`). The experiment loads the task's cache for its whole run
+    (fit and prediction, `use_text_cache_for_task`), so it is read at call time; a string without
+    a cached vector raises, as TabArena's generator does in its cache-only mode. A missing cell
+    never reaches the encoder (its features are missing), where TabArena embeds "Missing Data"."""
+    from tabarena.benchmark.preprocessing.text_feature_generators import (
+        SemanticTextFeatureGenerator,
+        sanitize_text,
+    )
+
+    lookup = SemanticTextFeatureGenerator._embedding_look_up
+    keys = sanitize_text(pd.Series(strings, dtype=object)).to_numpy()
+    unknown = [k for k in keys if k not in lookup]
+    if unknown:
+        raise KeyError(
+            f"{len(unknown)} of {len(keys)} text values have no cached TabArena embedding "
+            f"(cache entries: {len(lookup)}), e.g. {unknown[:3]}"
+        )
+    return np.stack([np.asarray(lookup[k], dtype=np.float64) for k in keys])
+
+
 def prepare_frame(X: pd.DataFrame) -> tuple[pd.DataFrame, list[int]]:
     """Convert datetime columns to seconds and return non-numeric columns (categorical, text,
     non-bool object) as categorical indices. Column order is unchanged."""
