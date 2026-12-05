@@ -195,6 +195,27 @@ def main(argv=None) -> None:
                 f" {r['arm_s']:.0f} |"
             )
         lines.append("")
+    # one ratio column per arm (datasets in every arm's comparison)
+    wide = None
+    for name in report:
+        part = pd.read_csv(out / f"{name}_per_dataset.csv")[["dataset", "ratio"]]
+        part = part.rename(columns={"ratio": name})
+        wide = part if wide is None else wide.merge(part, on="dataset", how="outer")
+    if wide is not None and len(report) > 1:
+        wide = wide.merge(datasets, left_on="dataset", right_index=True, how="left")
+        wide = wide.sort_values(["problem_type", "train_rows"])
+        wide.to_csv(out / "paired_large_wide.csv", index=False)
+        names = list(report)
+        lines += ["## Ratios by arm (error over the control's)", "",
+                  "| dataset | rows | type | " + " | ".join(names) + " |",
+                  "|---|---|---|" + "---|" * len(names)]  # fmt: skip
+        for _, r in wide.iterrows():
+            cells = ["-" if pd.isna(r[n]) else f"{r[n]:.3f}" for n in names]
+            lines.append(
+                f"| {r['dataset'].rsplit('-', 1)[0]} | {int(r['train_rows'])} |"
+                f" {r['problem_type']} | " + " | ".join(cells) + " |"
+            )
+        lines.append("")
     (out / "paired_large.md").write_text("\n".join(lines) + "\n")
     (out / "paired_large.json").write_text(json.dumps(report, indent=1, default=float))
     print("\n".join(lines))

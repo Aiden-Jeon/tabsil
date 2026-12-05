@@ -123,3 +123,46 @@ def test_profile_speed_variants_are_undone():
         pass
     with pytest.raises(ValueError), script.speed_variant(model, "fastest"):
         pass
+
+
+def _split_rows(rows):
+    return pd.DataFrame(
+        [
+            {
+                "dataset": d,
+                "fold": f,
+                "metric_error": e,
+                "time_train_s": 1.0,
+                "time_infer_s": 1.0,
+                "imputed": imp,
+                "problem_type": "binary",
+            }
+            for d, f, e, imp in rows
+        ]  # fmt: skip
+    )
+
+
+def test_paired_large_joins_a_rerun_and_compares(tmp_path):
+    pytest.importorskip("scipy")
+    script = load_script("scripts/large_tables/paired_large.py", "large_paired")
+    run, _ = _made_up_run(tmp_path)
+    control = _split_rows([("a", 0, 0.1, False), ("a", 1, 0.1, False), ("b", 0, 0.2, False),
+                           ("b", 1, 0.2, False)])  # fmt: skip
+    first = _split_rows([("a", 0, 0.09, False), ("a", 1, 0.09, False), ("b", 0, 0.5, True),
+                         ("b", 1, 0.5, True)])  # fmt: skip
+    rerun = _split_rows([("b", 0, 0.22, False), ("b", 1, 0.22, False)])
+    for name, frame in (("control", control), ("first", first), ("rerun", rerun)):
+        frame.to_csv(tmp_path / f"{name}.csv", index=False)
+    joined = script.read_run(f"{tmp_path / 'first.csv'}+{tmp_path / 'rerun.csv'}")
+    assert len(joined) == 4 and not joined["imputed"].any()
+    with pytest.raises(ValueError):
+        script.read_run(f"{tmp_path / 'first.csv'}+{tmp_path / 'first.csv'}")
+    out = tmp_path / "out"
+    script.main(["--tasks", str(run / "tasks.csv"), "--control", str(tmp_path / "control.csv"),
+                 "--arm", f"x={tmp_path / 'first.csv'}+{tmp_path / 'rerun.csv'}",
+                 "--arm", f"y={tmp_path / 'first.csv'}", "--out-dir", str(out)])  # fmt: skip
+    per = pd.read_csv(out / "x_per_dataset.csv").set_index("dataset")
+    np.testing.assert_allclose(per.loc["a", "ratio"], 0.9)
+    np.testing.assert_allclose(per.loc["b", "ratio"], 1.1)
+    wide = pd.read_csv(out / "paired_large_wide.csv").set_index("dataset")
+    assert pd.isna(wide.loc["b", "y"])  # b failed in y's only run: left out of y
