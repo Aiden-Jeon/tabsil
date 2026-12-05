@@ -75,17 +75,18 @@ Task-mean SQL of each method over 1.5's (below 1: the method is better). The oth
 
 ### 1.3 D1: the trend beyond the context
 
-D1 of the v2 tiers (synthetic daily series, 365 context steps, horizon 56, linear trend of strength 15; MASE, mean of 4 series seeds), on the 1.5 weights (job `<job_id>`, MLflow `<run_id>`), next to tier 2's reading of #14's weights:
+D1 of the v2 tiers (synthetic daily series, 365 context steps, horizon 56, linear trend of strength 15; MASE, mean of 4 series seeds) on the 1.5 weights (job `<job_id>`, MLflow `<run_id>`) and v1.2's (job `<job_id>`, MLflow `<run_id>`), next to tier 2's reading of #14's weights:
 
-| Arm | 1.5: trend capture | 1.5: MASE | #14's run: MASE | Mean MASE of the 9 trend cells, 1.5 |
-| --- | --- | --- | --- | --- |
-| default | −1.08 | 10.63 | 12.76 | 3.96 |
-| `no-target-power` | −0.92 | 9.89 | 12.46 | 3.89 |
-| `plain8` | −0.75 | 9.33 | 10.25 | 3.52 |
-| seasonal naive | | 3.67 | 3.67 | 2.25 |
-| least squares on index and seasonal terms | | 0.37 | 0.37 | |
+| Arm | 1.5: trend capture | 1.5: MASE | v1.2: trend capture | v1.2: MASE | #14's run: MASE | Mean MASE of the 9 trend cells: 1.5 / v1.2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| default | −1.08 | 10.63 | −1.54 | 12.96 | 12.76 | 3.96 / 3.90 |
+| `no-target-power` | −0.92 | 9.89 | −1.48 | 12.63 | 12.46 | 3.89 / 3.79 |
+| `plain8` | −0.75 | 9.33 | −1.22 | 11.36 | 10.25 | 3.52 / 3.33 |
+| seasonal naive | | 3.67 | | 3.67 | 3.67 | 2.25 |
+| least squares on index and seasonal terms | | 0.37 | | 0.37 | 0.37 | |
 
-- **1.5 does not continue a trend either.** Its forecast falls back toward the context (capture below 0, where 1 continues the trend and 0 holds the last level), as v1.1's and #14's did. Longer training on the same prior did not change this.
+- **Neither weights continue a trend.** The forecast falls back toward the context (capture below 0, where 1 continues the trend and 0 holds the last level), as v1.1's and #14's did. Longer training on the same prior did not change this.
+- **v1.2 is not the better extrapolator.** On the strongest linear trend it is further off than 1.5 (12.96 against 10.63) and over the 9 trend cells level with it (3.90 against 3.96). So what v1.2 gains on fev-bench is not trend capture, which agrees with section 1.1: 1.5's extra loss is its wider forecast where nothing unusual happens.
 
 ### 1.4 TabPFN-TS-3 against TabPFN-TS (v2)
 
@@ -111,8 +112,8 @@ Each arm's expectation and the decision for each outcome were written here befor
 | --- | --- | --- | --- |
 | **v1.2 weights for the forecaster** (`aiden-jeon/tabsil@v1.2`) | measured: 1583 | the line to pass | SQL Elo **1583** / MASE 1499; ratio to 1.5 0.971 (windows 0.959 to 0.985). 0 H100-h |
 | Quantile average of 1.5 and v1.2 (two fits per series) | between the two; better than v1.2 on the tasks where 1.5 is better | kept only if better than v1.2 with the window interval below 1 | 1561 / 1509; ratio to v1.2 **1.010** (windows 1.003 to 1.017). Dropped. 0 H100-h (computed from the kept forecasts) |
-| `ctx32768`: context up to 32,768 steps | changes only epf_be, ercot_1D and solar_with_weather_1H, whose series are longer than 4,096 (TabPFN-TS-3 uses 32,768 and is 7% better than 1.5 on ercot_1D and solar_with_weather_1H, 4% worse on epf_be; for TabPFN v2 the paper saw little gain beyond 4,096). Within ±3% per task, ±1% over the suite; sign unknown | a candidate setting only if the three tasks' geometric mean is below 0.98 with the window interval below 1 and none of the three is worse by more than 2%; otherwise recorded and dropped | running |
-| `ctx10240`: context up to 10,240 steps, the largest table of 1.5's stage 2 | as `ctx32768`, between it and the default | as `ctx32768` | running |
+| `ctx32768`: context up to 32,768 steps | changes only epf_be, ercot_1D and solar_with_weather_1H, whose series are longer than 4,096 (TabPFN-TS-3 uses 32,768 and is 7% better than 1.5 on ercot_1D and solar_with_weather_1H, 4% worse on epf_be; for TabPFN v2 the paper saw little gain beyond 4,096). Within ±3% per task, ±1% over the suite; sign unknown | a candidate setting only if the three tasks' geometric mean is below 0.98 with the window interval below 1 and none of the three is worse by more than 2%; otherwise recorded and dropped | the three tasks 0.986 (windows 0.945 to 1.032): solar_with_weather_1H **0.934**, ercot_1D 0.983, epf_be **1.043**; the suite 0.996 (0.983 to 1.010), SQL Elo 1507, MASE 1482. Dropped by the rule. 0.16 H100-h |
+| `ctx10240`: context up to 10,240 steps, the largest table of 1.5's stage 2 | as `ctx32768`, between it and the default | as `ctx32768` | the three tasks 1.003 (0.963 to 1.049): solar_with_weather_1H 0.975, ercot_1D 0.983 (its series are shorter than 10,240, so as `ctx32768`), epf_be 1.053; the suite 1.001, SQL Elo 1507. Dropped. 0.09 H100-h |
 
 Not run, with the reason:
 
@@ -122,7 +123,16 @@ Not run, with the reason:
 
 ## 3. Pilot
 
-Running: tier 2's pilot from the 1.5 weights (job `<job_id>`, MLflow `<run_id>`, `tabsil-fr-pilot-v15`): `graph_scm_task_probe` (every regression table a sorted split, every classification table an outlier table), 2,000 steps at batch 32 on one H100, tables of 400 to 2,048 rows, stage 2's other settings (lr 1e-4, 1% warmup, weight average of 10 snapshots), seed 11, from `runs:/<run_id>/checkpoints/step_0040000.pt`. Its params equal those of tier 2's pilot (`<run_id>`) except the start.
+Tier 2's pilot from the 1.5 weights (job `<job_id>`, MLflow `<run_id>`, `tabsil-fr-pilot-v15`): `graph_scm_task_probe` (every regression table a sorted split, every classification table an outlier table; `priors/transforms/tasks.py`, carried over from the tier-2 branch), 2,000 steps at batch 32 on one H100, tables of 400 to 2,048 rows, stage 2's other settings (lr 1e-4, 1% warmup, weight average of 10 snapshots), seed 11, from `runs:/<run_id>/checkpoints/step_0040000.pt`. Its params equal those of tier 2's pilot (`<run_id>`) except the start. Read like tier 2's: `model/final.pt` on fev-bench (default recipe), D1 (default, `no-target-power`, `plain8`) and TabArena-Lite (`--member-kinds numeric-cycle --categories counts`, one H100).
+
+Written before the results:
+
+- **Expected:** tier 2's pilot from #14's weights gave a SQL ratio of 0.950 against its start (Elo 1538 to 1582; rohlik_orders_1D 0.72, us_consumption_1M 0.87, ercot_1D 0.95, redset_1H 0.96), D1's linear trend from MASE 12.46 to 0.66 without the target transform, and TabArena-Lite 1808 to 1252. If the gain carries over to 1.5, the ratio against 1.5 is about 0.95 and the Elo about 1550 to 1590. Whether that passes v1.2 is open: v1.2 is at 0.971 against 1.5, so the pilot has to be about 2% better than v1.2, and its extra width (section 1.1) is not what the sorted-split tables train.
+- **Decision by the result**, read as the paired ratio pilot / v1.2:
+  - below 1 with the window interval below 1: the pilot's weights are a forecaster-only candidate, and the next step is the user's decision on keeping such weights (section 4)
+  - an interval that contains 1: v1.2's weights stay the best row; the pilot is recorded
+  - pilot / 1.5 at or above 1: the sorted-split tables do not help the 1.5 weights; that line stops
+- **TabArena-Lite of the pilot's weights is a record, not a guard:** the weights would be used by the forecaster only. Expected far below 1.5 (tier 2: 1808 to 1252), since every classification table was an outlier table.
 
 ## 4. Next steps
 
@@ -131,3 +141,33 @@ To be written after the pilot.
 ## 5. Not measured
 
 To be written.
+
+## Cost
+
+Counted from the job records (`duration_seconds` of each job times its GPUs).
+
+| Job | Run name | Job id | Seconds | GPUs | H100-h |
+| --- | --- | --- | --- | --- | --- |
+| fev, 1.5, default (diagnosis) | `tabsil-fr-v15-fev-default` | `<job_id>` | 2,027 | 1 | 0.563 |
+| fev, v1.2, default (diagnosis) | `tabsil-fr-v12-fev-default` | `<job_id>` | 2,016 | 1 | 0.560 |
+| D1, 1.5, three arms | `tabsil-fr-v15-d1` | `<job_id>` | 122 | 1 | 0.034 |
+| fev, 1.5, `ctx32768`, three tasks | `tabsil-fr-v15-fev-ctx32768` | `<job_id>` | 573 | 1 | 0.159 |
+| fev, 1.5, `ctx10240`, three tasks | `tabsil-fr-v15-fev-ctx10240` | `<job_id>` | 332 | 1 | 0.092 |
+| D1, v1.2, three arms | `tabsil-fr-v12-d1` | `<job_id>` | 112 | 1 | 0.031 |
+| Pilot training | `tabsil-fr-pilot-v15` | `<job_id>` | running | 1 | |
+
+## Runs
+
+MLflow experiment `tabsil` (`/Users/<user>/pfn-cookbook/tabsil`). The fev runs hold the suite's files under `eval/fev` and the kept forecasts under `forecast_research/`; `analyze.py fetch` downloads both.
+
+| Run | MLflow run | Weights | Arm |
+| --- | --- | --- | --- |
+| `tabsil-fr-v15-fev-default` | `<run_id>` | `hf://aiden-jeon/tabsil-1-5@v1.5` | default |
+| `tabsil-fr-v12-fev-default` | `<run_id>` | `hf://aiden-jeon/tabsil@v1.2` | default |
+| `tabsil-fr-v15-d1` | `<run_id>` | 1.5 | D1: default, `no-target-power`, `plain8` |
+| `tabsil-fr-v12-d1` | `<run_id>` | v1.2 | D1: the same arms |
+| `tabsil-fr-v15-fev-ctx32768` | `<run_id>` | 1.5 | `ctx32768` on epf_be, ercot_1D, solar_with_weather_1H |
+| `tabsil-fr-v15-fev-ctx10240` | `<run_id>` | 1.5 | `ctx10240` on the same tasks |
+| `tabsil-fr-pilot-v15` (training) | `<run_id>` | from `runs:/<run_id>/checkpoints/step_0040000.pt` | `graph_scm_task_probe`, 2,000 steps |
+
+The earlier suite runs the reruns reproduce: 1.5 `<run_id>`, v1.2 `<run_id>`. Tier 2's pilot: training `<run_id>`, fev `<run_id>`. The code of every job is this branch, submitted from frozen copies of its commits (`git archive`).
