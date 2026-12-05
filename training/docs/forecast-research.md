@@ -134,13 +134,38 @@ Written before the results:
   - pilot / 1.5 at or above 1: the sorted-split tables do not help the 1.5 weights; that line stops
 - **TabArena-Lite of the pilot's weights is a record, not a guard:** the weights would be used by the forecaster only. Expected far below 1.5 (tier 2: 1808 to 1252), since every classification table was an outlier table.
 
+The training run: 8,050 s on one H100 (2.24 H100-h; tier 2's pilot 2.26), 3.8 s per step, data wait 0% to 2%; loss 0.85 over the first 50 steps, 0.16 at the end; validation loss 0.138 (classification 0.194, regression 0.083).
+
+**D1** (job `412804440754922`, MLflow `98ba9d33…`; MASE, mean of 4 series seeds):
+
+| Arm | Weights | Linear 15: trend capture | Linear 15 | Exponential 15 | Piecewise 15 | Linear 5 | No trend | Mean of the 9 trend cells | Piecewise 15: largest forecast minus largest context value (truth 14.1) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 1.5 | −1.08 | 10.63 | 5.82 | 6.07 | 4.47 | 0.510 | 3.96 | 0.1 |
+| default | pilot | 0.43 | **2.95** | 3.50 | 3.90 | 0.90 | 0.511 | **1.74** | 0.0 |
+| `no-target-power` | 1.5 | −0.92 | 9.89 | 5.86 | 6.13 | 4.40 | 0.509 | 3.89 | 2.9 |
+| `no-target-power` | pilot | 1.39 | 2.04 | 1.62 | 1.52 | 0.96 | 0.510 | 1.15 | 23.5 |
+| `plain8` | 1.5 | −0.75 | 9.33 | 5.18 | 5.24 | 4.19 | 0.510 | 3.52 | 4.0 |
+| `plain8` | pilot | 1.50 | 2.62 | 2.84 | 4.03 | 1.25 | 0.512 | 1.62 | 53.9 |
+| seasonal naive | | | 3.67 | 4.36 | 4.59 | 1.62 | 0.858 | 2.25 | |
+
+- **The pilot continues a trend from the 1.5 weights as it did from #14's.** With the default recipe the numbers are close to tier 2's (trend capture 0.43 against 0.42, linear-15 MASE 2.95 against 2.97, mean of the trend cells 1.74 against 1.77), and the series without a trend is unchanged.
+- **Without the target transform it overshoots more than tier 2's pilot did**: capture 1.39 against 0.93, and on the piecewise trend a forecast 23.5 above the context's maximum where the truth is 14.1 (tier 2's pilot 12.8, its probe 32.8). The default recipe's cap holds the median at the context's range, as before.
+
+**Written after the pilot's fev reading and before its computation:** the quantile average of the pilot's and v1.2's forecasts (two fits per series, computed from the kept forecasts). Expected: better than both on SQL where they err in different directions (the pinball loss is convex, so the average's loss is at most the mean of the two); overall a ratio to v1.2 of about 0.96 to 0.98. Decision: a row of the next-step table if it beats v1.2 with the window interval below 1 and the SQL Elo is above 1583; otherwise recorded.
+
 ## 4. Next steps
 
 To be written after the pilot.
 
 ## 5. Not measured
 
-To be written.
+- **Why TabPFN-TS (v2) is better on the four weak tasks.** Only its per-window SQL and MASE are on file (fm-agent-bench), not its quantiles, and it was not run on D1. The guess in section 1.2 (it holds a level where TabSil falls back) is untested.
+- **The noise of the fine-tuning.** The pilot is one seed. Between two stage-2 trainings tier 2 measured 0.5% in the task-mean SQL and up to 6% on one task (v2-findings); for a 2,000-step fine-tuning the spread is not known.
+- **fev-bench beyond the 10 tasks**, and the multivariate tasks, past and static covariates. With 10 tasks the Elo interval is about +200/−150, and the pool is fm-agent-bench's, not the public board's.
+- **A fine-tuning that mixes ordinary and sorted-split tables**, and what it does to TabArena. Never run (tier 2 neither).
+- **A prior of synthetic series** (the TabPFN-TS-3 form). Its generator is not public.
+- **A per-series calibration of the width** (a backtest on the context). Ruled out by the bound in section 1.1, not run.
+- **The pilot's weights on the other task suites** (ADBench, imputation, treatment effects). As forecaster-only weights they would not be used there.
 
 ## Cost
 
