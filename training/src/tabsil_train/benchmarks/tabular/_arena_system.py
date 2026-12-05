@@ -77,8 +77,15 @@ def tabarena_text_embedding(strings: np.ndarray) -> np.ndarray:
 
 
 def prepare_frame(X: pd.DataFrame) -> tuple[pd.DataFrame, list[int]]:
-    """Convert datetime columns to seconds and return non-numeric columns (categorical, text,
-    non-bool object) as categorical indices. Column order is unchanged."""
+    """Convert datetime columns to seconds and return the non-numeric columns (categorical,
+    non-bool object) as categorical indices, except the text columns: those with pandas'
+    `"string"` dtype, TabArena's text columns (`select_dtypes(include=["string"])` in its task
+    metadata). Column order is unchanged.
+
+    Leaving the text columns out of the indices changes nothing by default: the estimator turns
+    every non-numeric column into codes (`tabsil.inference.preprocessing.to_numeric`). With
+    `text_features` it lets the estimator find them, since it never takes a column the caller
+    marked categorical for text (`tabsil.inference.text.text_columns`)."""
     X = X.copy()
     categorical = []
     for i, col in enumerate(X.columns):
@@ -89,7 +96,7 @@ def prepare_frame(X: pd.DataFrame) -> tuple[pd.DataFrame, list[int]]:
             X[col] = (s - pd.Timestamp(0)) / pd.Timedelta(seconds=1)
         elif pd.api.types.is_bool_dtype(s):
             X[col] = s.astype(float)
-        elif not pd.api.types.is_numeric_dtype(s):
+        elif not pd.api.types.is_numeric_dtype(s) and "string" not in str(s.dtype):
             categorical.append(i)
     return X, categorical
 

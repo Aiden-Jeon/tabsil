@@ -615,6 +615,12 @@ class RecordedEstimator:
             **getattr(self.estimator, "fit_record_", {}),
             **text_record(self.estimator, X),
         }
+        if "text_columns" in self.record_:  # visible in the job log while the run goes
+            print(
+                f"text columns {self.record_['text_columns']} -> "
+                f"{self.record_['text_feature_columns']} feature columns",
+                flush=True,
+            )
         if not self.latency:
             self._write()
         return self

@@ -190,3 +190,15 @@ def test_a_callable_encoder_embeds_each_distinct_string():
         features.transform(df[60:])
     with pytest.raises(ValueError, match="text_features"):
         TextFeatures("bag", [3])
+
+
+def test_listing_a_string_column_as_categorical_or_not_predicts_the_same():
+    # every non-numeric column becomes codes whether or not the caller lists it (the arena
+    # harness leaves its text columns out of the list, `prepare_frame`)
+    df, y, y_value = _table()
+    listed, unlisted = (
+        TabSilClassifier(tiny_model(), categorical_features_indices=c).fit(df[:60], y[:60])
+        for c in ([1, 3], [1])
+    )
+    assert listed.cat_ix_ == unlisted.cat_ix_ == [1, 3]
+    assert np.array_equal(listed.predict_proba(df[60:]), unlisted.predict_proba(df[60:]))
