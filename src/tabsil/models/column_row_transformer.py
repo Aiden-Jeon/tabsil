@@ -1128,6 +1128,20 @@ class TrainContext:
             opt(self.labels),
         )
 
+    def to(self, device: torch.device | str, dtype: torch.dtype | None = None) -> TrainContext:
+        """The context on `device`; with `dtype`, its floating-point tensors in that dtype (the
+        valid-value counts stay integers). Tensors already there are kept, not copied.
+
+        A context computed under bfloat16 autocast (CUDA) holds its summaries and attention keys
+        and values in bfloat16; a forward without autocast (the CPU) needs them in float32."""
+
+        def move(t):
+            if dtype is not None and t.is_floating_point():
+                return t.to(device, dtype)
+            return t.to(device)
+
+        return self._map(move, move)
+
     def select(self, start: int, stop: int) -> TrainContext:
         """Tables start..stop-1 (views, no copy)."""
         c = self.n_columns

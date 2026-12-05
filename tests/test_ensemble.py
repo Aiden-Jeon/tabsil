@@ -797,3 +797,80 @@ def test_an_unknown_member_kind_is_rejected_without_numeric_columns():
     X = np.random.default_rng(0).integers(0, 5, size=(30, 2)).astype(float)  # all categorical
     with pytest.raises(ValueError, match="member kind"):
         MemberPreprocessor(Member(None, False, seed=0, kind="rank"), [0, 1], 100).fit(X)
+
+
+def _bfloat16_attention(context):
+    # what bfloat16 autocast on CUDA leaves in a train context: the inducing points' summaries,
+    # the ICL keys and values and the decoder keys in bfloat16; the cell statistics in float32
+    import dataclasses
+
+    def low(t):
+        return None if t is None else t.to(torch.bfloat16)
+
+    return dataclasses.replace(
+        context,
+        summaries=[low(s) for s in context.summaries],
+        icl_kv=[(low(k), low(v)) for k, v in context.icl_kv],
+        decoder_keys=low(context.decoder_keys),
+    )
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_a_bfloat16_train_context_predicts_on_the_cpu(task):
+    # A context fit on CUDA (bfloat16 keys and values) predicts on the CPU, which runs float32
+    # without autocast, after the estimator moves there (`device`): the context is cast to float32
+    X, y = _context_tables()
+    if task == "classification":
+        est = EnsembleClassifier(_tiny_model(), n_estimators=4).fit(
+            X[:60], (y[:60] > 0).astype(int)
+        )
+        predict = est.predict_proba
+    else:
+        est = TabSilRegressor(_tiny_model(), torch.linspace(-4, 4, 33), n_estimators=4)
+        est.fit(X[:60], y[:60])
+        predict = est.predict
+    want = predict(X[60:])
+    est.contexts_ = [(a, b, _bfloat16_attention(c)) for a, b, c in est.contexts_]
+    got = predict(X[60:])
+    for _, _, c in est.contexts_:
+        assert all(t.dtype != torch.bfloat16 for t in c.tensors())
+    np.testing.assert_allclose(got, want, atol=5e-2, rtol=0)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_an_estimator_fit_on_cuda_predicts_after_moving_to_the_cpu(task):
+    # Setting `device` after fit moves the estimator: the network and the train contexts follow
+    # at prediction. The contexts were computed under bfloat16 autocast, so the moved predictions
+    # match a CPU fit within bf16 rounding; the reverse move matches a CUDA fit
+    X, y = _context_tables()
+
+    def fit(device):
+        kw = {"n_estimators": 4, "device": device}
+        if task == "classification":
+            est = EnsembleClassifier(_tiny_model(), **kw).fit(X[:60], (y[:60] > 0).astype(int))
+            return est, est.predict_proba
+        est = TabSilRegressor(_tiny_model(), torch.linspace(-4, 4, 33), **kw).fit(X[:60], y[:60])
+        return est, est.predict
+
+    moved, predict_moved = fit("cuda")
+    assert moved.contexts_[0][2].icl_kv[0][0].dtype == torch.bfloat16
+    on_cuda = predict_moved(X[60:])
+    moved.device = torch.device("cpu")
+    got = predict_moved(X[60:])
+    for _, _, c in moved.contexts_:
+        assert all(t.device.type == "cpu" and t.dtype != torch.bfloat16 for t in c.tensors())
+    _, predict_cpu = fit("cpu")
+    want = predict_cpu(X[60:])
+    print(f"{task}: cuda fit moved to cpu vs cpu fit max |diff|", np.abs(got - want).max())
+    np.testing.assert_allclose(got, want, atol=5e-3 if task == "classification" else 5e-2)
+    # and back: a context fit on the CPU (float32) predicts on CUDA like a CUDA fit
+    moved.device = torch.device("cuda")
+    back = predict_moved(X[60:])
+    print(f"{task}: moved back to cuda vs cuda fit max |diff|", np.abs(back - on_cuda).max())
+    np.testing.assert_allclose(back, on_cuda, atol=5e-3 if task == "classification" else 5e-2)
+    cpu_fit, predict_cpu_fit = fit("cpu")
+    cpu_fit.device = torch.device("cuda")
+    up = predict_cpu_fit(X[60:])
+    print(f"{task}: cpu fit moved to cuda vs cuda fit max |diff|", np.abs(up - on_cuda).max())
+    np.testing.assert_allclose(up, on_cuda, atol=5e-3 if task == "classification" else 5e-2)

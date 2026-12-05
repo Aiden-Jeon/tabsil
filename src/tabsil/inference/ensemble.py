@@ -18,6 +18,10 @@ training and test rows together (within float rounding). Other models, and table
 contexts would take more than `train_context_device_bytes` of device memory, run the training and
 test rows through the model together at every prediction, one member at a time.
 
+Setting `device` after fit moves the estimator: the network and the train contexts go to that
+device at the next prediction. A context fit on CUDA (bfloat16 autocast) becomes float32 on the
+CPU, so its predictions there match a CPU fit within bfloat16 rounding.
+
 - per member: shuffled feature order, (classification) shuffled class indices, and a sample
   identifier column of standard normal noise
 - numeric values more than 12 standard deviations from the column mean are clipped to that bound
@@ -263,6 +267,15 @@ class _Base:
     def _device_model(self) -> nn.Module:
         return self.model.to(self.device).eval()
 
+    def _device_contexts(self) -> list[tuple[int, int, TrainContext]]:
+        # the train contexts on `device`, as `_device_model` moves the network: setting `device`
+        # after fit moves the estimator. Without autocast (the CPU) a context fit on CUDA is cast
+        # to float32 (`TrainContext.to`); on CUDA autocast casts the attention inputs itself. The
+        # moved contexts replace the fitted ones (the old device's copy is released)
+        dtype = None if self.device.type == "cuda" else torch.float32
+        self.contexts_ = [(a, b, c.to(self.device, dtype)) for a, b, c in self.contexts_]
+        return self.contexts_
+
     @contextlib.contextmanager
     def _forward_mode(self, attention_pairs: int):
         # bfloat16 autocast on CUDA, as in training; no autograd; cuDNN attention only for large
@@ -354,7 +367,7 @@ class _Base:
         model = self._device_model()
         inputs = self._test_inputs(X)
         n_test = len(X)
-        for start, stop, context in self.contexts_:
+        for start, stop, context in self._device_contexts():
             # members per forward: their test inputs and logits stay within `predict_batch_bytes`
             per_member = n_test * (context.n_columns + PREDICT_OUTPUT_WIDTH) * 4
             step = max(1, min(stop - start, self.predict_batch_bytes // max(1, per_member)))
