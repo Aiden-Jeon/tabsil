@@ -800,8 +800,8 @@ def test_an_unknown_member_kind_is_rejected_without_numeric_columns():
 
 
 def _bfloat16_attention(context):
-    # what bfloat16 autocast on CUDA leaves in a train context: the inducing points' summaries,
-    # the ICL keys and values and the decoder keys in bfloat16; the cell statistics in float32
+    # what bfloat16 autocast on CUDA leaves in a train context: the ICL keys and values and the
+    # decoder keys in bfloat16; the statistics, summaries and labels in float32
     import dataclasses
 
     def low(t):
@@ -809,7 +809,6 @@ def _bfloat16_attention(context):
 
     return dataclasses.replace(
         context,
-        summaries=[low(s) for s in context.summaries],
         icl_kv=[(low(k), low(v)) for k, v in context.icl_kv],
         decoder_keys=low(context.decoder_keys),
     )
@@ -834,7 +833,7 @@ def test_a_bfloat16_train_context_predicts_on_the_cpu(task):
     got = predict(X[60:])
     for _, _, c in est.contexts_:
         assert all(t.dtype != torch.bfloat16 for t in c.tensors())
-    np.testing.assert_allclose(got, want, atol=5e-2, rtol=0)
+    np.testing.assert_allclose(got, want, atol=5e-3 if task == "classification" else 5e-2, rtol=0)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
@@ -854,7 +853,10 @@ def test_an_estimator_fit_on_cuda_predicts_after_moving_to_the_cpu(task):
         return est, est.predict
 
     moved, predict_moved = fit("cuda")
-    assert moved.contexts_[0][2].icl_kv[0][0].dtype == torch.bfloat16
+    fitted = moved.contexts_[0][2]
+    assert fitted.icl_kv[0][0].dtype == torch.bfloat16
+    assert all(t.dtype == torch.float32 for t in fitted.summaries)
+    cuda_bytes = sum(c.nbytes for _, _, c in moved.contexts_)
     on_cuda = predict_moved(X[60:])
     moved.device = torch.device("cpu")
     got = predict_moved(X[60:])
@@ -864,13 +866,16 @@ def test_an_estimator_fit_on_cuda_predicts_after_moving_to_the_cpu(task):
     want = predict_cpu(X[60:])
     print(f"{task}: cuda fit moved to cpu vs cpu fit max |diff|", np.abs(got - want).max())
     np.testing.assert_allclose(got, want, atol=5e-3 if task == "classification" else 5e-2)
-    # and back: a context fit on the CPU (float32) predicts on CUDA like a CUDA fit
+    # and back: the fit's dtypes and device memory, and its predictions
     moved.device = torch.device("cuda")
     back = predict_moved(X[60:])
-    print(f"{task}: moved back to cuda vs cuda fit max |diff|", np.abs(back - on_cuda).max())
-    np.testing.assert_allclose(back, on_cuda, atol=5e-3 if task == "classification" else 5e-2)
+    assert moved.contexts_[0][2].icl_kv[0][0].dtype == torch.bfloat16
+    assert sum(c.nbytes for _, _, c in moved.contexts_) == cuda_bytes
+    np.testing.assert_array_equal(back, on_cuda)
+    # a context fit on the CPU (float32) predicts on CUDA like a CUDA fit, in its memory
     cpu_fit, predict_cpu_fit = fit("cpu")
     cpu_fit.device = torch.device("cuda")
     up = predict_cpu_fit(X[60:])
+    assert sum(c.nbytes for _, _, c in cpu_fit.contexts_) == cuda_bytes
     print(f"{task}: cpu fit moved to cuda vs cuda fit max |diff|", np.abs(up - on_cuda).max())
     np.testing.assert_allclose(up, on_cuda, atol=5e-3 if task == "classification" else 5e-2)
