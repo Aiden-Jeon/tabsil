@@ -155,3 +155,35 @@ def test_constant_column_and_checks():
         _model().log_density(x)
     with pytest.raises(ValueError, match="borders"):
         TabSilUnsupervised(tiny_model())
+
+
+def test_small_context_score_is_the_mean_over_small_contexts():
+    # `outlier_score(context_rows=m)`: minus the mean of the log densities of `n_contexts` models
+    # fit on m random rows each, with one column order and `context_estimators` members
+    x = _table()
+    model = _model(n_permutations=3, random_state=5).fit(x[:40])
+    logs = model.context_log_densities(x[40:], 16, n_contexts=3, context_estimators=1)
+    assert logs.shape == (3, 20) and np.isfinite(logs).all()
+    rng = np.random.default_rng([5, 16])
+    for b in range(3):
+        rows = np.sort(rng.choice(40, 16, replace=False))
+        one = TabSilUnsupervised(
+            tiny_model(),
+            BORDERS,
+            n_permutations=1,
+            n_estimators=1,
+            categorical_features=[2],
+            random_state=5 + 1000 * (b + 1),
+        )
+        np.testing.assert_allclose(logs[b], one.fit(x[:40][rows]).log_density(x[40:]), rtol=1e-6)
+    score = model.outlier_score(x[40:], context_rows=16, n_contexts=3, context_estimators=1)
+    np.testing.assert_allclose(score, -logs.mean(0))
+    # the default score is unchanged; contexts of at least the fit rows use them all
+    np.testing.assert_array_equal(model.outlier_score(x[40:]), -model.log_density(x[40:]))
+    whole = model.context_log_densities(x[40:], 40, n_contexts=2, context_estimators=1)
+    fit_all = TabSilUnsupervised(
+        tiny_model(), BORDERS, n_permutations=1, n_estimators=1, random_state=1005
+    ).fit(x[:40])
+    np.testing.assert_allclose(whole[0], fit_all.log_density(x[40:]), rtol=1e-6)
+    with pytest.raises(ValueError, match="context_rows"):
+        model.outlier_score(x[40:], context_rows=0)
