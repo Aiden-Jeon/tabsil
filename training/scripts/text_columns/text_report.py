@@ -102,7 +102,11 @@ def compare_all(
             if legacy:
                 lr = legacy_ratio(against, frame)
                 summary[col]["G_legacy"] = float(np.exp(lr.mean()))
-            table = part if table is None else table.merge(part, on=["dataset", "problem_type", "splits"])
+            table = (
+                part
+                if table is None
+                else table.merge(part, on=["dataset", "problem_type", "splits"])
+            )
     return table, summary
 
 
