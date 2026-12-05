@@ -65,6 +65,14 @@ limit is lifted, so splits wider than the supported size run.
 one row per class, drawn with `--seed`, the same rows for every member). `--max-train-rows` filters
 splits by their original training row count.
 
+`--text-features` turns text columns into numeric features (`tabsil.inference.text`; default: off,
+text columns are categorical codes): `tfidf` (TF-IDF of character n-grams and a 30-component SVD
+fitted on the training rows), `drop` (the text columns are removed), or, on TabArena / BeyondArena
+only, `tabarena-embedding`: the embedding TabArena's own preprocessing gives every other method
+(the task's cached Qwen3-Embedding-8B vectors, 32 dimensions per text column;
+`_arena_system.tabarena_text_embedding`). Text columns are found by TabArena's rule
+(`tabsil.inference.text.text_columns`). With `--latency` the fit records name them.
+
 `--suite fev` is time series forecasting on 10 fev-bench tasks
 (`tabsil_train.benchmarks.forecast.fevbench`, needs the `fev` extra, installed apart from the dev
 group like the arena extra:
@@ -166,6 +174,7 @@ from tabsil.inference.ensemble import (
     max_features_of,
 )
 from tabsil.inference.preprocessing import CATEGORY_ENCODINGS
+from tabsil.inference.text import TEXT_FEATURES
 from tabsil.recipe import SUPPORTED_SIZE, default_inference, resolve_member_kinds
 from tabsil_train.benchmarks.tabular import amlb as bm
 from tabsil_train.benchmarks.tabular import uncertainty as unc
@@ -180,6 +189,9 @@ from tabsil_train.hub import load_model, weights_digest
 from tabsil_train.utils import mlflow_eval_run
 
 ARENA_SUITES = ("tabarena-lite", "tabarena-3split", "tabarena", "beyondarena", "beyondarena-lite")
+# `--text-features`: the estimator's named options, and TabArena's cached embedding (arena only)
+TABARENA_EMBEDDING = "tabarena-embedding"
+TEXT_FEATURE_CHOICES = (*TEXT_FEATURES, TABARENA_EMBEDDING)
 FEV_SUITE = "fev"
 ADBENCH_SUITE = "adbench"
 CAUSAL_SUITE = "causal"
@@ -375,6 +387,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="categorical columns that stay codes with more than 20 categories: keep the codes"
         " only, or add a log count column (default: the model's; TabSil counts)",
     )
+    parser.add_argument(
+        "--text-features",
+        choices=TEXT_FEATURE_CHOICES,
+        default=None,
+        help="text columns as numeric features: tfidf (character n-gram TF-IDF and SVD), drop, or"
+        " tabarena-embedding (TabArena / BeyondArena: the cached embedding TabArena gives the"
+        " other methods). Default: off (text columns are categorical codes)",
+    )
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--out-dir", default="tabsil_eval")
     parser.add_argument("--mlflow", action="store_true", help="log to MLflow locally as well")
@@ -385,6 +405,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--subsample-train-rows must be >= 1.")
     if args.fev_windows is not None and args.fev_windows < 1:
         parser.error("--fev-windows must be >= 1.")
+    if args.text_features == TABARENA_EMBEDDING and args.suite not in ARENA_SUITES:
+        parser.error("--text-features tabarena-embedding is for the TabArena / BeyondArena suites.")
     return args
 
 
@@ -441,6 +463,7 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
                 else {}
             ),
             **inference_options(args, suite),
+            **text_feature_options(args),
         }
         if suite == "classification":
             estimator = EnsembleClassifier(model, **kw)
@@ -473,7 +496,22 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
         suite, n_estimators, member_kinds, make.max_features_per_member,
         make.feature_subsampling, {**inference, **options},
     )  # fmt: skip
+    if getattr(args, "text_features", None) is not None:  # absent by default (pinned fingerprint)
+        make.inference["text_features"] = args.text_features
     return make
+
+
+def text_feature_options(args: argparse.Namespace) -> dict:
+    """The estimator argument of `--text-features` (none when it is not given):
+    `tabarena-embedding` becomes the encoder that reads TabArena's cached embedding."""
+    value = getattr(args, "text_features", None)
+    if value is None:
+        return {}
+    if value == TABARENA_EMBEDDING:
+        from tabsil_train.benchmarks.tabular._arena_system import tabarena_text_embedding
+
+        return {"text_features": tabarena_text_embedding}
+    return {"text_features": value}
 
 
 def applied_inference(
@@ -575,6 +613,7 @@ class RecordedEstimator:
             "features": int(np.shape(X)[1]),
             "fit_seconds": time.perf_counter() - start,
             **getattr(self.estimator, "fit_record_", {}),
+            **text_record(self.estimator, X),
         }
         if not self.latency:
             self._write()
@@ -600,6 +639,20 @@ class RecordedEstimator:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a") as f:
             f.write(json.dumps(self.record_, default=float) + "\n")
+
+
+def text_record(estimator, X) -> dict:
+    """With `--text-features`, the text columns the estimator found (names, or positions without
+    names) and the number of feature columns they became."""
+    columns = getattr(estimator, "text_columns_", None)
+    if columns is None:
+        return {}
+    names = list(X.columns) if hasattr(X, "columns") else list(range(np.shape(X)[1]))
+    text = getattr(estimator, "text_", None)
+    return {
+        "text_columns": [str(names[i]) for i in columns],
+        "text_feature_columns": 0 if text is None else int(text.n_features),
+    }
 
 
 def arena_suite(name: str):
