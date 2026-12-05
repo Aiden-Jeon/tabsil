@@ -69,6 +69,9 @@ TABLES = {
     "grid_c100_n200k": ("regression", 0, 200_000, 100_000, 100, 0, 0),
     "grid_c768_n25k": ("regression", 0, 25_000, 100_000, 768, 0, 0),
     "grid_c768_n100k": ("regression", 0, 100_000, 100_000, 768, 0, 0),
+    # mid-width and capped shapes (state on the device or not, `--state-device-gb`)
+    "delivery": ("regression", 0, 200_000, 250_000, 223, 2, 1_000),
+    "maps_router_50k": ("regression", 0, 50_000, 250_000, 986, 2, 5_000),
 }
 
 
@@ -81,6 +84,18 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--paths", default="context,joint")
     p.add_argument("--kinds", default=",".join(MEMBER_KINDS), help="CPU preprocessing kinds")
     p.add_argument("--no-preprocessing", action="store_true", help="skip step 1")
+    p.add_argument(
+        "--copy-bench",
+        action="store_true",
+        help="first: host-device copy bandwidth of one cell-state chunk, pinned buffers from the"
+        " caching allocator and from `cudaHostRegister`, one direction and both at once",
+    )
+    p.add_argument(
+        "--state-device-gb",
+        default=None,
+        help="comma-separated values of the model's `interleaved_state_device_bytes` in GB; each"
+        " table runs once per value (default: the model's, 16 GiB)",
+    )
     p.add_argument("--out-dir", default="/tmp/tabsil_profile_large")
     return p.parse_args(argv)
 
@@ -151,7 +166,9 @@ class Recorder:
 
     def gpu_s(self) -> dict[str, float]:
         sync(self.device)
-        out = {f"gpu:{k}": sum(a.elapsed_time(b) for a, b in v) / 1000 for k, v in self.events.items()}
+        out = {
+            f"gpu:{k}": sum(a.elapsed_time(b) for a, b in v) / 1000 for k, v in self.events.items()
+        }
         out.update({k: v for k, v in self.wall_s.items() if k.startswith("gpu:")})
         return out
 
@@ -213,9 +230,15 @@ def instrumented(rec: Recorder):
         rec.wall_s["host state pinned"] = float(out[1])
         return out
 
-    patches = {"_encode_cells": _encode_cells, "_interleaved_pair": _interleaved_pair,
-               "_rows_interleaved_chunked": _rows_chunked, "_rows": _rows,
-               "train_context": train_context, "forward_test": forward_test, "forward": forward}  # fmt: skip
+    patches = {
+        "_encode_cells": _encode_cells,
+        "_interleaved_pair": _interleaved_pair,
+        "_rows_interleaved_chunked": _rows_chunked,
+        "_rows": _rows,
+        "train_context": train_context,
+        "forward_test": forward_test,
+        "forward": forward,
+    }
     for name, fn in patches.items():
         setattr(cls, name, fn)
     crt._OnlineSummary.add, crt._OnlineSummary.finish = _summary_add, _summary_finish
@@ -353,6 +376,47 @@ def profile_gpu(model, borders, spec, X, y, cat, path: str, device) -> dict:
     return row
 
 
+def copy_bench(device: torch.device, chunk_gb: float = 1.6, repeats: int = 5) -> dict:
+    """GB/s of host-to-device and device-to-host copies of a `chunk_gb` chunk (the size of one
+    row chunk of the cell state at 768 columns), with a pinned buffer from the caching allocator
+    (`pin_memory=True`) and with a regular buffer registered in place (`cudaHostRegister`, what
+    `_host_state` does), one direction at a time and both at once (two streams)."""
+    n = int(chunk_gb * 1e9 / 4)
+    dev = [torch.empty(n, device=device) for _ in range(2)]
+    out = {}
+    for label in ("pin_memory", "registered"):
+        if label == "pin_memory":
+            host = [torch.empty(n, pin_memory=True) for _ in range(2)]
+            release = []
+        else:
+            host = [torch.empty(n) for _ in range(2)]
+            release = []
+            for h in host:
+                h.fill_(1.0)  # touch the pages, as the offload's writes do
+                err = int(torch.cuda.cudart().cudaHostRegister(h.data_ptr(), h.nbytes, 0))
+                out[f"{label}_register_error"] = err
+                release.append(h)
+        s1, s2 = torch.cuda.Stream(device), torch.cuda.Stream(device)
+        for direction in ("h2d", "d2h", "both"):
+            sync(device)
+            t = time.perf_counter()
+            for _ in range(repeats):
+                if direction in ("h2d", "both"):
+                    with torch.cuda.stream(s1):
+                        dev[0].copy_(host[0], non_blocking=True)
+                if direction in ("d2h", "both"):
+                    with torch.cuda.stream(s2):
+                        host[1].copy_(dev[1], non_blocking=True)
+            sync(device)
+            seconds = time.perf_counter() - t
+            gb = chunk_gb * repeats * (2 if direction == "both" else 1)
+            out[f"{label}_{direction}_GBps"] = gb / seconds
+        for h in release:
+            torch.cuda.cudart().cudaHostUnregister(h.data_ptr())
+        del host
+    return out
+
+
 def load(args, device):
     if args.random_weights:
         torch.manual_seed(0)
@@ -373,14 +437,19 @@ def markdown(rows: list[dict]) -> str:
         if "path" not in r:
             continue
 
-        def g(k):
+        def g(k, r=r):
             v = r.get(k)
             return "-" if v is None else f"{v:.1f}"
 
         stages = (r.get("stages 0-2 (chunked)") or 0) + (r.get("stages 0-2 (one piece)") or 0)
-        pinned = "" if "host state pinned" not in r else f" ({'yes' if r['host state pinned'] else 'no'})"
+        pinned = (
+            ""
+            if "host state pinned" not in r
+            else f" ({'yes' if r['host state pinned'] else 'no'})"
+        )
         lines.append(
-            f"| {r['table']} | {r['path']} | {g('fit')} | {g('predict')} | {stages:.1f} |"
+            f"| {r['table']} ({r.get('state_device_gb', 0):.0f} GB) | {r['path']} | {g('fit')} |"
+            f" {g('predict')} | {stages:.1f} |"
             f" {g('gpu:cell encoder')} | {g('gpu:column summaries')} |"
             f" {g('gpu:pair, training rows')} | {g('gpu:pair, test rows')} |"
             f" {g('host state GB')}{pinned} | {g('gpu_util_mean')} | {g('gpu_peak_gb')} |"
@@ -399,13 +468,22 @@ def main(argv=None) -> None:
     device = torch.device(args.device)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    if args.copy_bench and device.type == "cuda":
+        rows.append({"table": "copy_bench", **copy_bench(device)})
+        print(json.dumps(rows[-1]), flush=True)
+    if not args.tables:  # the copy benchmark only
+        (out_dir / "profile_large.json").write_text(json.dumps(rows, indent=1, default=float))
+        return
     model, borders = load(args, device)
     model.to(device)
+    default_budget = model.interleaved_state_device_bytes
+    given = args.state_device_gb
+    budgets = [None] if given is None else [float(v) for v in given.split(",")]
     # warm-up outside the timings
     warm = ("regression", 0, 256, 64, 4, 0, 0)
     for path in args.paths.split(","):
         profile_gpu(model, borders, warm, *make_table(warm), path, device)
-    rows = []
     for name in args.tables.split(","):
         spec = TABLES[name]
         X, y, cat = make_table(spec)
@@ -414,12 +492,18 @@ def main(argv=None) -> None:
             pre = preprocessing_times(X, cat, spec[2], args.kinds.split(","))
             rows.append({"table": name, "preprocessing": pre})
             print(json.dumps(rows[-1]), flush=True)
-        for path in args.paths.split(","):
-            row = profile_gpu(model, borders, spec, X, y, cat, path, device)
-            row.update(table=name, task=spec[0], train=spec[2], test=spec[3],
-                       features=spec[4] + spec[5])  # fmt: skip
-            rows.append(row)
-            print(json.dumps(row, default=float), flush=True)
+        for budget in budgets:
+            model.interleaved_state_device_bytes = (
+                default_budget if budget is None else int(budget * 1e9)
+            )
+            for path in args.paths.split(","):
+                row = profile_gpu(model, borders, spec, X, y, cat, path, device)
+                row.update(table=name, task=spec[0], train=spec[2], test=spec[3],
+                           features=spec[4] + spec[5],
+                           state_device_gb=model.interleaved_state_device_bytes / 1e9)  # fmt: skip
+                rows.append(row)
+                print(json.dumps(row, default=float), flush=True)
+        model.interleaved_state_device_bytes = default_budget
         del X, y
         (out_dir / "profile_large.json").write_text(json.dumps(rows, indent=1, default=float))
         (out_dir / "profile_large.md").write_text(markdown(rows))

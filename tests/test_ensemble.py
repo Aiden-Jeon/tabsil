@@ -797,3 +797,87 @@ def test_an_unknown_member_kind_is_rejected_without_numeric_columns():
     X = np.random.default_rng(0).integers(0, 5, size=(30, 2)).astype(float)  # all categorical
     with pytest.raises(ValueError, match="member kind"):
         MemberPreprocessor(Member(None, False, seed=0, kind="rank"), [0, 1], 100).fit(X)
+
+
+def test_context_rows_spread_members_over_the_rows():
+    from tabsil.inference.ensemble import context_rows
+
+    rng = np.random.default_rng(0)
+    assert context_rows(None, 50, 4, None, "per_member", rng) == [None] * 4  # no cap
+    assert context_rows(None, 50, 4, 50, "per_member", rng) == [None] * 4  # within the cap
+    shared = context_rows(None, 100, 4, 30, "shared", rng)
+    assert all(np.array_equal(shared[0], rows) for rows in shared) and len(shared[0]) == 30
+    per = context_rows(None, 100, 4, 30, "per_member", rng)
+    assert all(len(np.unique(rows)) == 30 for rows in per)  # distinct rows within a member
+    used = np.bincount(np.concatenate(per), minlength=100)
+    assert used.min() == 1 and used.max() == 2  # 120 draws over 100 rows: once or twice each
+    disjoint = context_rows(None, 100, 3, 30, "per_member", rng)
+    assert len(np.unique(np.concatenate(disjoint))) == 90  # 90 draws: no row twice
+    # classification: a rare class keeps a row in every context, the size stays the same
+    labels = np.zeros(200, dtype=int)
+    labels[7] = 1
+    for rows in context_rows(labels, 200, 5, 20, "per_member", rng):
+        assert len(rows) == 20 and 7 in rows and len(np.unique(rows)) == 20
+    with pytest.raises(ValueError):
+        context_rows(None, 100, 4, 30, "nearest", rng)
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_max_context_rows_off_or_above_the_rows_changes_nothing(task):
+    from tabsil.inference.ensemble import EnsembleRegressor
+
+    model = _tiny_model()
+    g = np.random.default_rng(3)
+    X, X_test = g.normal(size=(60, 4)), g.normal(size=(15, 4))
+    if task == "classification":
+        y = g.choice(3, 60)
+        make = lambda **kw: EnsembleClassifier(model, n_estimators=4, **kw)  # noqa: E731
+        predict = "predict_proba"
+    else:
+        y = g.normal(size=60)
+        borders = torch.linspace(-4, 4, 33)
+        make = lambda **kw: EnsembleRegressor(model, borders, n_estimators=4, **kw)  # noqa: E731
+        predict = "predict"
+    base = getattr(make().fit(X, y), predict)(X_test)
+    for kw in (
+        {"max_context_rows": 60},
+        {"max_context_rows": 99, "context_sampling": "per_member"},
+    ):
+        assert np.array_equal(getattr(make(**kw).fit(X, y), predict)(X_test), base)
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+@pytest.mark.parametrize("sampling", ["shared", "per_member"])
+def test_max_context_rows_caps_each_members_context(task, sampling):
+    from tabsil.inference.ensemble import EnsembleRegressor
+
+    model = _tiny_model()
+    g = np.random.default_rng(4)
+    X, X_test = g.normal(size=(80, 4)), g.normal(size=(10, 4))
+    kw = {"n_estimators": 4, "max_context_rows": 25, "context_sampling": sampling}
+    if task == "classification":
+        y = g.choice(3, 80)
+        est = EnsembleClassifier(model, **kw).fit(X, y)
+        out = est.predict_proba(X_test)
+        assert np.allclose(out.sum(1), 1, atol=1e-5)
+        # each member's targets are its context's labels, shuffled per member
+        for i, rows in enumerate(est.context_rows_):
+            perm = est.preprocessors_[i].member.class_permutation
+            assert np.array_equal(est.y_trains_[i], perm[y[rows]])
+    else:
+        y = g.normal(size=80)
+        est = EnsembleRegressor(model, torch.linspace(-4, 4, 33), **kw).fit(X, y)
+        out = est.predict(X_test)
+    assert np.isfinite(out).all()
+    assert all(len(rows) == 25 for rows in est.context_rows_)
+    assert all(len(t) == 25 for t in est.y_trains_)
+    distinct = len(np.unique(np.concatenate(est.context_rows_)))
+    assert distinct == (25 if sampling == "shared" else 80)
+    # the joint path (no train context) gives the same predictions
+    joint = EnsembleClassifier if task == "classification" else EnsembleRegressor
+    args = () if task == "classification" else (torch.linspace(-4, 4, 33),)
+    other = joint(model, *args, train_context=False, **kw).fit(X, y)
+    predict = other.predict_proba if task == "classification" else other.predict
+    np.testing.assert_allclose(predict(X_test), out, atol=1e-5)
+    with pytest.raises(ValueError):
+        EnsembleClassifier(model, n_estimators=2, max_context_rows=0)

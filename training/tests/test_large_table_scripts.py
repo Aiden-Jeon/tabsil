@@ -19,7 +19,7 @@ def _profile():
 
 
 def _made_up_run(tmp_path):
-    """A run folder (tasks.csv, results_per_split.csv) and an artifacts folder with one reference."""
+    """A run folder (tasks.csv, results_per_split.csv) and artifacts with one reference."""
     run = tmp_path / "run"
     run.mkdir()
     rows = []
@@ -36,14 +36,33 @@ def _made_up_run(tmp_path):
     ours = {("a", 0): 0.11, ("a", 1): 0.11, ("b", 0): 0.2, ("b", 1): 0.2, ("c", 0): 0.1,
             ("c", 1): 0.1}  # fmt: skip
     pd.DataFrame(
-        [{"dataset": d, "fold": f, "method": "tabsil", "metric_error": e, "time_train_s": 1.0,
-          "time_infer_s": 2.0, "imputed": False} for (d, f), e in ours.items()]  # fmt: skip
+        [
+            {
+                "dataset": d,
+                "fold": f,
+                "method": "tabsil",
+                "metric_error": e,
+                "time_train_s": 1.0,
+                "time_infer_s": 2.0,
+                "imputed": False,
+            }
+            for (d, f), e in ours.items()
+        ]  # fmt: skip
     ).to_csv(run / "results_per_split.csv", index=False)
     art = tmp_path / "artifacts" / "beyondarena-x" / "methods" / "TA-TabPFN-3.5" / "results"
     art.mkdir(parents=True)
     pd.DataFrame(
-        [{"dataset": d, "fold": f, "method": "TA-TABPFN-3.5 (default)", "metric_error": 0.1,
-          "time_train_s": 1.0, "time_infer_s": 1.0} for (d, f) in ours]  # fmt: skip
+        [
+            {
+                "dataset": d,
+                "fold": f,
+                "method": "TA-TABPFN-3.5 (default)",
+                "metric_error": 0.1,
+                "time_train_s": 1.0,
+                "time_infer_s": 1.0,
+            }
+            for (d, f) in ours
+        ]  # fmt: skip
     ).to_parquet(art / "hpo_results.parquet")
     return run, tmp_path / "artifacts"
 

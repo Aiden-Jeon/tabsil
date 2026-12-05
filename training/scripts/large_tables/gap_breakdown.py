@@ -218,8 +218,10 @@ def main(argv=None) -> None:
         f" {', '.join(big.index[~has]) or 'none'}."
     )
     lines.append("")
-    lines.append("G = geometric mean over datasets of TabSil's error / the reference's (>1: TabSil"
-                 " worse), 95% bootstrap interval over datasets, datasets where TabSil is ahead.")  # fmt: skip
+    lines.append(
+        "G = geometric mean over datasets of TabSil's error / the reference's (>1: TabSil"
+        " worse), 95% bootstrap interval over datasets, datasets where TabSil is ahead."
+    )
     for label in groups["group"].unique():
         part = groups[(groups["group"] == label) & groups["reference"].isin(MAIN)]
         lines += ["", f"## {label}", "", "| value | datasets | " + " | ".join(MAIN) + " |"]
@@ -242,14 +244,16 @@ def main(argv=None) -> None:
     head = "| dataset | " + " | ".join(cols) + " | vs TabPFN-3.5 | vs Kumo | rank | best (ratio) |"
     lines += [head, "|" + "---|" * (len(cols) + 5)]
     for d, r in show.iterrows():
-        def ratio(name):
+
+        def ratio(name, r=r):
             v = r.get(f"log_{name}")
             return "-" if v is None or pd.isna(v) else f"{np.exp(v):.3f}"
 
         rank = "-" if pd.isna(r["tabsil_rank"]) else f"{r['tabsil_rank']:.1f}/{r['pool_size']:.0f}"
         best = "-" if pd.isna(r["best_ratio"]) else f"{r['best']} ({r['best_ratio']:.3f})"
         lines.append(
-            f"| {d.split('-')[0]} | " + " | ".join(str(r[c]) for c in cols)
+            f"| {d.split('-')[0]} | "
+            + " | ".join(str(r[c]) for c in cols)
             + f" | {ratio('TabPFN-3.5')} | {ratio('Kumo-Tabular')} | {rank} | {best} |"
         )
     (out / "gap_breakdown.md").write_text("\n".join(lines) + "\n")
