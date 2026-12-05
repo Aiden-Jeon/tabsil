@@ -96,10 +96,12 @@ fit rows, of the row's log density with that subset as the context, one random c
 unsupervised table hold its anomalies; in a small subset a group of similar anomalies is rarely
 dense enough to look normal, so it scores as anomalous, where the whole context gives it a high
 density. The sizes were chosen on the 12 ADBench tables that are also its evaluation
-(`tabsil_train.benchmarks.unsupervised.adbench`): with the v1.1 weights the mean AUROC was 0.756
-with 64 rows (16: 0.742, 32: 0.754, 256: 0.737), against 0.663 for the default score. Cost: 32
-column orders' worth of evaluations of 2 members on 64 rows, about the default score's time on
-ADBench.
+(`tabsil_train.benchmarks.unsupervised.adbench`), with the v1.1 weights: mean AUROC 0.756 with 64
+rows (16: 0.742, 32: 0.754, 256: 0.737) against 0.663 for the default score. With the 1.5 weights
+(`training/scripts/adbench_context_score.py`, MLflow runs `tabsil-d2-adbench-ctx64-{a,b,c}`):
+0.758 against 0.665 (IsolationForest 0.722), in 0.76 of the default score's time. On 6 ADBench
+tables outside the 12 (`-holdout`) it is no better on average: 0.757 against 0.759 (better on 5
+tables, worse on letter by 0.19; IsolationForest 0.783).
 
 Known limit: the regression head is 999 quantiles, and `quantiles_to_bucket_probs` gives no mass
 beyond the lowest and the highest quantile except inside the buckets holding them. A value beyond
