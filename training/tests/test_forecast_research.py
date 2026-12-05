@@ -17,7 +17,7 @@ import torch
 import train_helpers as helpers
 
 FR_DIR = Path(__file__).resolve().parents[1] / "scripts" / "forecast_research"
-MODULES = ("common", "arms", "fev_run", "d1_forecast")
+MODULES = ("common", "arms", "fev_run", "d1_forecast", "analyze")
 BORDERS = torch.linspace(-4, 4, 33)
 LEVELS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
 
@@ -235,3 +235,88 @@ def test_d1_series_and_summary(fr):
     # the 9 trend cells have MASE 1..9 (the no-trend cell is 0)
     assert cells.mase_tabsil.item() == pytest.approx(5.0)
     assert (summary[summary.kind != "trend cells"].max_pred_minus_ctx_max_seed_max == 1).all()
+
+
+# --- analyze.py -------------------------------------------------------------------------------
+
+
+def _windows_folder(folder: Path, task_errors: dict[str, list[float]]) -> Path:
+    rows = [
+        {"method": "TabSil", "task": task, "window": i, "cutoff": str(-i), "SQL": e, "MASE": 2 * e}
+        for task, errors in task_errors.items()
+        for i, e in enumerate(errors)
+    ]
+    (folder / "fev").mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(folder / "fev" / "windows.csv", index=False)
+    return folder
+
+
+def test_paired_ratios_and_intervals(fr, tmp_path):
+    an = fr.analyze
+    a = an.windows(_windows_folder(tmp_path / "a", {"t1": [1.0, 2.0, 3.0], "t2": [1.0, 1.0]}))
+    b = an.windows(_windows_folder(tmp_path / "b", {"t1": [0.5, 1.0, 1.5], "t2": [2.0, 2.0]}))
+    out = an.paired(a, b, "SQL")
+    assert out["table"].loc["t1", "ratio"] == pytest.approx(0.5)
+    assert out["table"].loc["t2", "ratio"] == pytest.approx(2.0)
+    assert out["table"].loc["t1", "b_lower"] == 3 and out["table"].loc["t2", "b_lower"] == 0
+    assert out["geomean"] == pytest.approx(1.0) and out["tasks_lower"] == 1
+    # a constant ratio within each task leaves no window noise
+    assert out["ci_windows"][0] == pytest.approx(1.0) and out["ci_windows"][1] == pytest.approx(1.0)
+    lo, hi = out["ci_tasks"]
+    assert lo == pytest.approx(0.5) and hi == pytest.approx(2.0)
+    with pytest.raises(ValueError, match="different windows"):
+        an.paired(a, b.iloc[1:], "SQL")
+
+
+def _arrays_folder(folder: Path, task: str, windows: dict[int, dict]) -> Path:
+    (folder / "arrays").mkdir(parents=True, exist_ok=True)
+    keep = {f"w{i}_{k}": v for i, w in windows.items() for k, v in w.items()}
+    np.savez_compressed(folder / "arrays" / f"{task}.npz", **keep)
+    return folder
+
+
+def test_diagnose_reads_quantiles_bias_and_coverage(fr, tmp_path):
+    y = np.array([[1.0, 2.0, 3.0], [10.0, 10.0, 10.0]])
+    q = np.repeat((y - 1.0)[..., None], 9, axis=-1)  # every quantile one below the truth
+    w = {"ids": np.asarray(["a", "b"]), "y": y, "point": y - 1.0, "q": q, "scale": np.ones(2)}
+    folder = _arrays_folder(tmp_path / "r", "t", {0: w})
+    stats = pd.DataFrame(
+        {"task": "t", "window": 0, "item": ["a", "b"], "ctx_max": [2.0, 20.0]}
+    )
+    out = fr.analyze.diagnose_task(folder, "t", stats)
+    # quantile loss 2 * level * 1 for a truth above every quantile
+    assert out["SQL[0.1]"] == pytest.approx(0.2) and out["SQL[0.9]"] == pytest.approx(1.8)
+    assert out["SQL"] == pytest.approx(1.0) and out["bias"] == pytest.approx(-1.0)
+    assert out["below 0.9"] == 0.0 and out["width80"] == 0.0
+    # series a: the median reaches 2 = its context maximum and the truth goes to 3
+    assert out["median at ctx max"] == 0.5 and out["truth above ctx max"] == 0.5
+
+
+def test_combine_averages_the_quantiles(fr, tmp_path):
+    an = fr.analyze
+    rng = np.random.default_rng(0)
+    task, n_windows = "ecdc_ili", 10
+    x_windows = {}
+    for i in range(n_windows):
+        q = np.sort(rng.normal(size=(2, 13, 9)), axis=-1)
+        x_windows[i] = {"ids": np.asarray(["a", "b"]), "y": rng.normal(size=(2, 13)),
+                        "point": q[..., 4], "q": q, "scale": np.ones(2)}  # fmt: skip
+    # run z is run x moved up by 1, so their average is x moved up by 0.5
+    z_windows = {i: dict(w, q=w["q"] + 1.0, point=w["point"] + 1.0) for i, w in x_windows.items()}
+    for name, windows in (("x", x_windows), ("z", z_windows)):
+        folder = _arrays_folder(tmp_path / name, task, windows)
+        _windows_folder(folder, {task: [fr.fev_run.sql_mase(w)[0] for w in windows.values()]})
+    out = an.combine(["x", "z"], "avg", data=tmp_path)
+    mixed = an.windows(out)
+    for i, w in x_windows.items():
+        moved = dict(w, q=w["q"] + 0.5, point=w["point"] + 0.5)
+        sql, mase = fr.fev_run.sql_mase(moved)
+        assert mixed.loc[(task, i), "SQL"] == pytest.approx(sql)
+        assert mixed.loc[(task, i), "MASE"] == pytest.approx(mase)
+    elo = pd.read_csv(out / "fev" / "elo.csv")
+    assert {"mean", "windows"} == set(elo["pool"]) and "TabSil" in set(elo.method)
+    # runs with other series are not combined
+    z_other = {i: dict(w, y=w["y"] + 1.0) for i, w in z_windows.items()}
+    _arrays_folder(tmp_path / "z2", task, z_other)
+    with pytest.raises(ValueError, match="other series"):
+        an.combine(["x", "z2"], "bad", data=tmp_path)
