@@ -82,6 +82,14 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--random-weights", action="store_true", help="a fresh full-size model")
     p.add_argument("--tables", default=",".join(TABLES))
     p.add_argument("--paths", default="context,joint")
+    p.add_argument(
+        "--variants",
+        default="plain",
+        help="comma-separated speed variants per table and path: plain; compile (the row blocks,"
+        " the column spread and summary and the row ICL layers through torch.compile, dynamic"
+        " shapes); chunk4 (4 times `inference_chunk_cells`). Each non-plain row records the"
+        " largest prediction difference from plain",
+    )
     p.add_argument("--kinds", default=",".join(MEMBER_KINDS), help="CPU preprocessing kinds")
     p.add_argument("--no-preprocessing", action="store_true", help="skip step 1")
     p.add_argument(
@@ -352,7 +360,43 @@ def estimator(model, borders, task: str, cat: list[int], device, path: str):
     return est
 
 
-def profile_gpu(model, borders, spec, X, y, cat, path: str, device) -> dict:
+@contextlib.contextmanager
+def speed_variant(model, variant: str):
+    """The model with a speed variant of `--variants` applied, restored afterwards."""
+    if variant == "plain":
+        yield
+        return
+    if variant == "chunk4":
+        model.inference_chunk_cells, before = (
+            model.inference_chunk_cells * 4,
+            model.inference_chunk_cells,
+        )
+        try:
+            yield
+        finally:
+            model.inference_chunk_cells = before
+        return
+    if variant != "compile":
+        raise ValueError(f"unknown variant {variant}")
+    patched = []
+    for block in [*model.row_blocks, *model.icl_layers]:
+        for name in ("forward", "forward_context", "forward_queries"):
+            patched.append((block, name))
+    for block in model.column_blocks:
+        for name in ("spread", "summary"):
+            patched.append((block, name))
+    for block, name in patched:
+        setattr(block, name, torch.compile(getattr(block, name), dynamic=True))
+    try:
+        yield
+    finally:
+        for block, name in patched:
+            delattr(block, name)
+
+
+def profile_gpu(
+    model, borders, spec, X, y, cat, path: str, device, keep_prediction: bool = False
+) -> dict:
     task, _, n_train = spec[:3]
     X_train, X_test, y_train = X.iloc[:n_train], X.iloc[n_train:], y[:n_train]
     est = estimator(model, borders, task, cat, device, path)
@@ -365,8 +409,10 @@ def profile_gpu(model, borders, spec, X, y, cat, path: str, device) -> dict:
         with rec.wall("fit"):
             est.fit(X_train, y_train)
         with rec.wall("predict"):
-            predict(X_test)
+            prediction = np.asarray(predict(X_test))
     row = {"path": path, **rec.wall_s, **rec.gpu_s(), **sampler.summary()}
+    if keep_prediction:
+        row["_prediction"] = prediction
     row["calls"] = rec.counts
     row["context_kept"] = getattr(est, "contexts_", None) is not None
     if device.type == "cuda":
@@ -448,7 +494,8 @@ def markdown(rows: list[dict]) -> str:
             else f" ({'yes' if r['host state pinned'] else 'no'})"
         )
         lines.append(
-            f"| {r['table']} ({r.get('state_device_gb', 0):.0f} GB) | {r['path']} | {g('fit')} |"
+            f"| {r['table']} ({r.get('state_device_gb', 0):.0f} GB, {r.get('variant', 'plain')})"
+            f" | {r['path']} | {g('fit')} |"
             f" {g('predict')} | {stages:.1f} |"
             f" {g('gpu:cell encoder')} | {g('gpu:column summaries')} |"
             f" {g('gpu:pair, training rows')} | {g('gpu:pair, test rows')} |"
@@ -497,12 +544,29 @@ def main(argv=None) -> None:
                 default_budget if budget is None else int(budget * 1e9)
             )
             for path in args.paths.split(","):
-                row = profile_gpu(model, borders, spec, X, y, cat, path, device)
-                row.update(table=name, task=spec[0], train=spec[2], test=spec[3],
-                           features=spec[4] + spec[5],
-                           state_device_gb=model.interleaved_state_device_bytes / 1e9)  # fmt: skip
-                rows.append(row)
-                print(json.dumps(row, default=float), flush=True)
+                plain = None
+                for variant in args.variants.split(","):
+                    with speed_variant(model, variant):
+                        row = profile_gpu(
+                            model, borders, spec, X, y, cat, path, device, keep_prediction=True
+                        )
+                    pred = row.pop("_prediction")
+                    if variant == "plain":
+                        plain = pred
+                    elif plain is not None:
+                        scale = 1.0 if spec[0] != "regression" else float(np.std(y)) or 1.0
+                        row["max_diff_from_plain"] = float(np.abs(pred - plain).max() / scale)
+                    row.update(
+                        table=name,
+                        task=spec[0],
+                        train=spec[2],
+                        test=spec[3],
+                        features=spec[4] + spec[5],
+                        variant=variant,
+                        state_device_gb=model.interleaved_state_device_bytes / 1e9,
+                    )
+                    rows.append(row)
+                    print(json.dumps(row, default=float), flush=True)
         model.interleaved_state_device_bytes = default_budget
         del X, y
         (out_dir / "profile_large.json").write_text(json.dumps(rows, indent=1, default=float))

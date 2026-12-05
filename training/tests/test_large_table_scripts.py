@@ -110,3 +110,16 @@ def test_profile_preprocessing_times_every_kind():
     times = script.preprocessing_times(X, cat, 50, ["standard", "power", "robust", "quantile"])
     for kind in ("standard", "power", "robust", "quantile"):
         assert times[f"{kind}: fit"] >= 0 and times[f"{kind}: transform test"] >= 0
+
+
+def test_profile_speed_variants_are_undone():
+    script = _profile()
+    model = tiny_model()
+    before = model.inference_chunk_cells
+    with script.speed_variant(model, "chunk4"):
+        assert model.inference_chunk_cells == 4 * before
+    assert model.inference_chunk_cells == before
+    with script.speed_variant(model, "plain"):
+        pass
+    with pytest.raises(ValueError), script.speed_variant(model, "fastest"):
+        pass
