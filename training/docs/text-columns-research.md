@@ -32,3 +32,51 @@ The text feature columns of an arm do not count toward the one-hot width cap, so
 | `drop` | nothing (the columns are removed) | 0.97 to 1.01 (the codes are mostly noise) | Diagnostic: separates removing the codes from adding the content |
 
 Resolution: a rerun of the same seed is deterministic up to GPU rounding, and the seed-to-seed spread of TabSil's G on a suite is 0.1% to 0.5% (v2 retrospective), well below the effects above. With 11 datasets, the CI over datasets is the limit: a G of 0.97 is resolved only if most datasets move the same way.
+
+## 3. Results on the 11 smaller text tables
+
+Jobs (1×H100 each, code `7c02ba6` for the text arms): control 142945100047481 (MLflow `bd1f6cf9…`), `tabarena-embedding` 128281759494578 (`a70d6389…`), `tfidf` 103778534100533 (`1b1d5e19…`), `drop` 985524984885000 (`c7aa9c0c…`). Every arm ran 107 of 107 splits; none failed or was imputed. Report: `text_report.py` on the four `results_per_split.csv`.
+
+**The first four jobs did not test text features.** On code `67227ca` the harness listed every non-numeric column, text included, as categorical, and the estimator never takes a caller's categorical column for text, so no fit found a text column (their fit records list none) and all four ran as the control. They are kept as a determinism check: the control rerun and one of them (171989483368691, MLflow `6e2f8c51…`) equal the 12-04 run on all 107 splits, bit for bit. The fix is `7c02ba6` (`prepare_frame` leaves pandas `"string"` columns out of the categorical indices), with a system test through `EstimatorSystem`. In the text arms, the columns found are TabArena's text columns on every dataset (`num_text_cols` of the task metadata, against the fit records).
+
+| | G against the control (95% CI) | better / worse | against TabPFN-3.5 | against Kumo-Tabular |
+|---|---|---|---|---|
+| control (codes) | 1 | | 1.093 (1.002 to 1.221), 2 of 11 ahead | 1.170 (1.049 to 1.386), 1 ahead |
+| `tabarena-embedding` | **0.900** (0.797 to 0.982) | 10 / 1 | **0.984** (0.948 to 1.030), 8 ahead | 1.053 (1.011 to 1.110), 1 ahead |
+| `tfidf` | **0.886** (0.781 to 0.980) | 9 / 2 | **0.969** (0.921 to 1.023), 7 ahead | 1.037 (0.980 to 1.103), 3 ahead |
+| `drop` | 1.335 (1.061 to 1.947) | 2 / 9 | 1.459 | 1.562 |
+
+`tfidf` against `tabarena-embedding` directly: G 0.985 (0.959 to 1.003), 6 better and 5 worse.
+
+Per dataset (error ratios; the reference columns are against TabPFN-3.5):
+
+| Dataset | train rows | text columns | control / TabPFN-3.5 | tfidf / control | tfidf / TabPFN-3.5 | embedding / control | embedding / TabPFN-3.5 | drop / control |
+|---|---|---|---|---|---|---|---|---|
+| drug_induced_autoimmunity_prediction | 398 | 1 | 0.907 | 0.982 | 0.890 | 0.991 | 0.898 | 0.999 |
+| regensburg_pediatric_appendicitis | 509 | 3 | 1.194 | 0.999 | 1.193 | 0.999 | 1.193 | 0.991 |
+| mutual_funds_india | 529 | 3 | 1.027 | 0.984 | 1.011 | 0.966 | 0.992 | 1.078 |
+| wine_world_cost | 853 | 8 | 1.030 | 0.881 | 0.908 | 0.918 | 0.946 | 1.234 |
+| coffee_rating_prediction | 2,137 | 6 | 1.230 | 0.663 | 0.815 | 0.758 | 0.933 | 1.053 |
+| immoscout_german_house_prices | 6,878 | 4 | 1.015 | 0.972 | 0.987 | 0.969 | 0.984 | 1.581 |
+| emscad | 11,640 | 8 | 1.753 | 0.520 | 0.911 | 0.520 | 0.912 | 6.908 |
+| california_house_prices_2020 | 31,146 | 19 | 0.966 | 0.984 | 0.951 | 0.991 | 0.957 | 1.023 |
+| labour_inspection_compliance | 42,423 | 4 | 1.052 | 0.938 | 0.987 | 0.943 | 0.992 | 1.515 |
+| wids_diabetes_mellitus | 84,906 | 2 | 1.028 | 1.002 | 1.031 | 0.999 | 1.028 | 1.027 |
+| pva_revenue_prediction_kddcup98 | 96,064 | 27 | 1.011 | 1.007 | 1.018 | 1.004 | 1.015 | 1.000 |
+
+Against the decisions written before the runs:
+
+- **The gap is mostly the harness.** With the compared methods' own input, TabSil / TabPFN-3.5 falls from 1.093 to 0.984, inside the range expected if the gap were the harness (0.97 to 1.02), and next to the level of tables without text (0.968). Of the text tables' excess over that level (ln(1.093 / 0.968)), the embedding removes 87%. TabSil is then ahead of TabPFN-3.5 on 8 of the 11 tables. Against Kumo-Tabular it stays behind (1.053), as it is on tables without text (geometric mean 1.20, median 1.008).
+- **`tfidf` passes its bar** (G 0.886 ≤ 0.97, CI below 1, the worst dataset pva at +0.7%), so it ran on the 5 large text tables (section 4). It is as good as the 8B-parameter embedding (0.985 against it, CI 0.959 to 1.003) and needs no model and no new dependency.
+- **`drop` was expected at 0.97 to 1.01 and came out at 1.335.** The codes are not noise: several "text" columns repeat exactly (emscad's location, department, title and salary range; exact duplicate postings), and a code identifies them. Removing them costs a factor of 6.9 on emscad. TF-IDF and the embedding keep that (equal strings give equal vectors) and add the content, so dropping is not an option.
+- regensburg_pediatric_appendicitis stays at 1.19 behind TabPFN-3.5 in every arm: its gap is not in the text columns.
+
+**Time.** Text feature columns make the table wider (california_house_prices_2020: 41 columns become 592), and the network's time grows with it. Summed over the 107 splits (seconds, as the harness times them):
+
+| | fit | predict |
+|---|---|---|
+| control | 344 | 631 |
+| `tfidf` | 1,788 (5.2×) | 1,130 (1.8×) |
+| `tabarena-embedding` (a table lookup) | 1,322 (3.8×) | 1,026 (1.6×) |
+
+Most of the increase is the wider table, not the TF-IDF: the embedding arm, whose features are a lookup, grows almost as much. The TF-IDF itself costs most on long texts (emscad: fit 538 s against 178 s with the embedding over 9 splits). Job wall time: control 59 min, `tfidf` 113 min, `tabarena-embedding` 106 min.
