@@ -337,6 +337,41 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         " after --max-train-rows (default: no subsampling)",
     )
     parser.add_argument(
+        "--max-context-rows",
+        type=context_rows_arg,
+        default=None,
+        help="per fit, each ensemble member's context is at most this many training rows"
+        " (`tabsil.inference.ensemble`, `max_context_rows`; drawn with --seed; default: all"
+        " rows): one number for both tasks, or per task (`regression=50000,classification=200000`;"
+        " a task left out keeps all rows). Unlike --subsample-train-rows the encoder and the"
+        " regression target normalization see every row, and --context-sampling per_member gives"
+        " each member its own rows",
+    )
+    parser.add_argument(
+        "--context-sampling",
+        choices=("shared", "per_member"),
+        default=None,
+        help="with --max-context-rows: one subset for every member (shared, the ensemble's"
+        " default) or one per member, spread so every row is in about the same number of"
+        " members (per_member)",
+    )
+    parser.add_argument(
+        "--datetime-features",
+        action="store_true",
+        help="TabArena / BeyondArena: also give the model calendar features of each datetime"
+        " column (year, month, day, hour, weekday and their sines and cosines,"
+        " `tabsil_train.benchmarks.tabular.datetime_features`); the seconds stay. An experiment:"
+        " by default a datetime column is its seconds only",
+    )
+    parser.add_argument(
+        "--state-device-gb",
+        type=float,
+        default=None,
+        help="the model's `interleaved_state_device_bytes` in GB: chunked inference keeps a"
+        " cell state up to this size on the GPU instead of the CPU (default: the model's, 16 GiB)."
+        " A speed setting: the values agree to float rounding",
+    )
+    parser.add_argument(
         "--max-features",
         type=int,
         help="TabArena / BeyondArena: feature count limit (default: the model's architecture)",
@@ -383,6 +418,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--max-features-per-member must be >= 0 (0: off).")
     if args.subsample_train_rows is not None and args.subsample_train_rows < 1:
         parser.error("--subsample-train-rows must be >= 1.")
+    if args.context_sampling is not None and args.max_context_rows is None:
+        parser.error("--context-sampling needs --max-context-rows.")
     if args.fev_windows is not None and args.fev_windows < 1:
         parser.error("--fev-windows must be >= 1.")
     return args
@@ -414,6 +451,9 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
         raise SystemExit(f"{suite} evaluation needs {flag}.")
     # load on the CPU; only the model moves to the device at inference
     model, borders = load_model(path, suite, Path(args.out_dir) / "checkpoints" / suite)
+    state_gb = getattr(args, "state_device_gb", None)
+    if state_gb is not None and hasattr(model, "interleaved_state_device_bytes"):
+        model.interleaved_state_device_bytes = int(state_gb * 1e9)
     # defaults: the model's inference setting (Hub config.json `inference`, else from the
     # architecture)
     inference = default_inference(model, suite)
@@ -498,6 +538,29 @@ def applied_inference(
     return out
 
 
+TASK_NAMES = ("classification", "regression")
+
+
+def context_rows_arg(value: str) -> dict[str, int | None]:
+    """`--max-context-rows`: the per-task context cap {task: rows or None (all rows)} from one
+    number (both tasks) or `task=rows` pairs (`regression=50000,classification=200000`)."""
+    value = value.strip()
+    if "=" not in value:
+        rows = int(value)
+        out = dict.fromkeys(TASK_NAMES, rows)
+    else:
+        out = dict.fromkeys(TASK_NAMES)
+        for part in value.split(","):
+            task, _, rows = part.partition("=")
+            task = task.strip()
+            if task not in TASK_NAMES:
+                raise argparse.ArgumentTypeError(f"unknown task {task!r} (one of {TASK_NAMES})")
+            out[task] = int(rows)
+    if any(v is not None and v < 1 for v in out.values()):
+        raise argparse.ArgumentTypeError(f"--max-context-rows must be >= 1: {value}")
+    return out
+
+
 def inference_options(args: argparse.Namespace, suite: str | None = None) -> dict:
     """The inference options given on the command line (`--softmax-temperature`,
     `--categories`) as estimator arguments; options not given are left out (the model's settings
@@ -509,7 +572,30 @@ def inference_options(args: argparse.Namespace, suite: str | None = None) -> dic
         out["softmax_temperature"] = temperature
     if getattr(args, "categories", None) is not None:
         out["categories"] = args.categories
+    caps = getattr(args, "max_context_rows", None)
+    if caps is not None:
+        if suite is not None:
+            if caps.get(suite) is not None:
+                out["max_context_rows"] = caps[suite]
+        else:  # the fingerprint and the MLflow params: one number if the tasks agree
+            out["max_context_rows"] = _one_or_by_task(caps)
+    sampling = getattr(args, "context_sampling", None)
+    if sampling is not None and (suite is None or (caps or {}).get(suite) is not None):
+        out["context_sampling"] = sampling
     return out
+
+
+def context_cap(args: argparse.Namespace) -> int | None:
+    """The training rows one fit's members keep at most (`--subsample-train-rows`, and
+    `--max-context-rows` of the task with the larger cap; None: all), for the queue's cost order
+    and host memory estimate (an upper bound across the tasks)."""
+    caps = getattr(args, "max_context_rows", None) or {}
+    per_task = None
+    if caps:
+        values = list(caps.values())
+        per_task = None if any(v is None for v in values) else max(values)
+    given = [c for c in (getattr(args, "subsample_train_rows", None), per_task) if c is not None]
+    return min(given) if given else None
 
 
 def model_feature_cap(args: argparse.Namespace, inference: dict) -> tuple[int | None, str]:
@@ -663,6 +749,7 @@ def arena_fingerprint(args: argparse.Namespace, paths: dict, factories: dict) ->
                 if getattr(args, "subsample_train_rows", None) is not None
                 else {}
             ),
+            **({"datetime_features": True} if getattr(args, "datetime_features", False) else {}),
             **(
                 {"member_kinds": list(resolve_member_kinds(args.member_kinds))}
                 if getattr(args, "member_kinds", None)
@@ -712,6 +799,10 @@ def run_arena(args: argparse.Namespace, out_dir: Path, use_mlflow: bool) -> dict
     suite = arena_suite(args.suite)
     paths = {"classification": args.classifier_path, "regression": args.regressor_path}
     make, factories = arena_estimator_factory(args, paths)
+    if getattr(args, "datetime_features", False):
+        from tabsil_train.benchmarks.tabular import datetime_features
+
+        datetime_features.install()  # in this process (and in each shard worker, which runs this)
     print(f"members: { {t: f.n_estimators for t, f in factories.items()} }")
 
     fingerprint = arena_fingerprint(args, paths, factories)
@@ -1080,12 +1171,14 @@ def host_state_estimator(factories: dict, caps: dict):
     return estimate
 
 
-def host_state_bytes(grid, rows: dict[str, int], estimate) -> dict[str, int]:
+def host_state_bytes(
+    grid, rows: dict[str, int], estimate, subsample_rows: int | None = None
+) -> dict[str, int]:
     """CPU cell state estimate per dataset with splits to run (`estimate`; zeros left out). Rows
     are the largest split's training + test rows (`arena.split_rows`), or training rows x 1.5 if
     unknown (an upper bound up to a 2:1 train:test split). The largest split's training rows (the
-    grid's `max_train_rows`, before any subsampling, so an upper bound) give the part of the state
-    the offload keeps."""
+    grid's `max_train_rows`, an upper bound), at most `subsample_rows` (`--subsample-train-rows`,
+    the rows a fit keeps), give the part of the state the offload keeps."""
     todo = grid[grid["skip_reason"].isna()]
     out = {}
     for dataset, part in todo.groupby("dataset"):
@@ -1095,6 +1188,11 @@ def host_state_bytes(grid, rows: dict[str, int], estimate) -> dict[str, int]:
         categorical = part["has_categorical"].iloc[0] if "has_categorical" in part else None
         categorical = True if categorical is None or pd.isna(categorical) else bool(categorical)
         train_rows = int(part["max_train_rows"].max())
+        if subsample_rows is not None:
+            # the held state is the training rows of the fit: without this, the test rows of a
+            # capped split counted as held (BeyondArena 2026-12-04: maps_router_eta_1m was
+            # estimated at 708 GB for 158 GB, and the other large tables waited for it)
+            train_rows = min(train_rows, subsample_rows)
         need = estimate(
             problem_type, int(n_rows), int(part["n_features"].max()), categorical, train_rows
         )
@@ -1148,11 +1246,13 @@ def run_shards(
         if unknown:
             raise SystemExit(f"datasets not in {suite.name}: {unknown}")
         grid = grid[grid["dataset"].isin(datasets)]
-    subsample = getattr(args, "subsample_train_rows", None)
+    subsample = context_cap(args)
     queue = arena.dataset_queue(grid, subsample)
     host_bytes = {}
     if host_estimate is not None and queue:
-        host_bytes = host_state_bytes(grid, arena.split_rows(context, subsample), host_estimate)
+        host_bytes = host_state_bytes(
+            grid, arena.split_rows(context, subsample), host_estimate, subsample
+        )
     jobs = shard_jobs(queue, out_dir, args.suite, cache_id, host_bytes)
     if not jobs:  # no splits to run: only score (all imputed)
         return []
@@ -1288,6 +1388,12 @@ def log_arena_mlflow(args, summary: dict, out_dir: Path, factories: dict) -> Non
             **{f"n_estimators_{t}": f.n_estimators for t, f in factories.items()},
             "subsample_train_rows": args.subsample_train_rows,
             "member_kinds": getattr(args, "member_kinds", None) or "default",
+            **(
+                {"state_device_gb": args.state_device_gb}
+                if getattr(args, "state_device_gb", None) is not None
+                else {}
+            ),
+            **({"datetime_features": True} if getattr(args, "datetime_features", False) else {}),
             **inference_options(args),
             **applied_inference_params(factories),
         }
