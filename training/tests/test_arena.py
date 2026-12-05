@@ -277,6 +277,43 @@ def test_prepare_frame_turns_dates_into_numbers_and_strings_into_categoricals():
         assert coarse["when"].iloc[0] == pytest.approx(1577836800.0)
     assert out["flag"].tolist() == [1.0, 0.0]
     assert X["when"].dtype.kind == "M"  # original frame unchanged
+    # a pandas "string" column is TabArena's text column: not listed, so text_features finds it
+    marked = X.assign(note=pd.array(["a red car", "the blue one"], dtype="string"))
+    assert system.prepare_frame(marked)[1] == [2]
+
+
+def test_the_system_hands_text_columns_to_the_text_features():
+    system = _system()
+    from tabsil.inference.ensemble import EnsembleClassifier
+
+    rng = np.random.default_rng(0)
+    words = np.array("red blue green fast slow small large old new".split())
+    X = pd.DataFrame(
+        {
+            "x": rng.normal(size=60),
+            "color": rng.choice(["a", "b", "c"], 60),
+            "note": pd.array([" ".join(rng.choice(words, 5)) for _ in range(60)], dtype="string"),
+        }
+    )
+    y = pd.Series((X["x"] > 0).astype(int))
+    fitted = {}
+    for option in (None, "tfidf"):
+
+        def make(problem_type, categorical, option=option):
+            return EnsembleClassifier(
+                helpers.tiny_model(),
+                n_estimators=2,
+                categorical_features_indices=categorical,
+                text_features=option,
+            )
+
+        model = object.__new__(system.EstimatorSystem)
+        model.factory = system.register_factory(make)
+        model._fit_system(X, y, problem_type="binary")
+        fitted[option] = model.estimators_[0]
+    assert fitted["tfidf"].text_columns_ == [2] and fitted["tfidf"].cat_ix_ == [1]
+    # by default the text column is still a column of codes
+    assert fitted[None].cat_ix_ == [1, 2]
 
 
 def test_probability_columns_follow_the_natural_label_order():
