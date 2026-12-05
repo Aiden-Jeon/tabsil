@@ -44,7 +44,17 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 
 def read_run(source: str) -> pd.DataFrame:
-    """A run's per-split rows (dataset, fold, metric_error, times, imputed)."""
+    """A run's per-split rows (dataset, fold, metric_error, times, imputed). Several sources joined
+    with `+` are one run: the splits each ran (a rerun of the splits that failed in the first);
+    a split that ran in more than one is an error."""
+    if "+" in source:
+        parts = [ran(read_run(part)) for part in source.split("+")]
+        both = pd.concat(parts, ignore_index=True)
+        dup = both.duplicated(["dataset", "fold"], keep=False)
+        if dup.any():
+            names = sorted(set(both.loc[dup, "dataset"]))
+            raise ValueError(f"splits that ran in more than one of {source}: {names}")
+        return both
     if source.startswith("runs:/"):
         import mlflow
 
