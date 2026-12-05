@@ -138,7 +138,7 @@ def test_seasonal_error_follows_fev(fr):
 def test_context_stats_of_a_line(fr):
     y = 10.0 + 0.5 * np.arange(200.0)
     y[3] = np.nan  # filled forward like the forecaster does
-    stats = fr.fev_run.context_stats(y, max_context_length=100, seasonality=7, horizon=10, scale=2.0)
+    stats = fr.fev_run.context_stats(y, 100, seasonality=7, horizon=10, scale=2.0)
     assert stats["n_past"] == 200 and stats["n_ctx"] == 100
     assert stats["ctx_max"] == pytest.approx(y[-1]) and stats["ctx_min"] == pytest.approx(y[100])
     # slope 0.5 per step, so the rise over one horizon of 10 steps is 5, which is 2.5 scales
@@ -280,9 +280,7 @@ def test_diagnose_reads_quantiles_bias_and_coverage(fr, tmp_path):
     q = np.repeat((y - 1.0)[..., None], 9, axis=-1)  # every quantile one below the truth
     w = {"ids": np.asarray(["a", "b"]), "y": y, "point": y - 1.0, "q": q, "scale": np.ones(2)}
     folder = _arrays_folder(tmp_path / "r", "t", {0: w})
-    stats = pd.DataFrame(
-        {"task": "t", "window": 0, "item": ["a", "b"], "ctx_max": [2.0, 20.0]}
-    )
+    stats = pd.DataFrame({"task": "t", "window": 0, "item": ["a", "b"], "ctx_max": [2.0, 20.0]})
     out = fr.analyze.diagnose_task(folder, "t", stats)
     # quantile loss 2 * level * 1 for a truth above every quantile
     assert out["SQL[0.1]"] == pytest.approx(0.2) and out["SQL[0.9]"] == pytest.approx(1.8)

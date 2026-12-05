@@ -201,7 +201,7 @@ def diagnose_task(folder: Path, task: str, stats: pd.DataFrame | None = None) ->
     per_window = []
     for index, w in arrays(folder, task).items():
         s, ok = _scaled_losses(w)
-        y, q, point, scale = w["y"], w["q"], w["point"], w["scale"]
+        y, q, scale = w["y"], w["q"], w["scale"]
         h = y.shape[1]
         thirds = np.array_split(np.arange(h), 3)
         med = q[..., LEVELS.index(0.5)]

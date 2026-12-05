@@ -52,10 +52,10 @@ def _lists(column) -> list[np.ndarray]:
 
 
 def seasonal_error(pasts: list[np.ndarray], seasonality: int) -> np.ndarray:
-    """fev 0.10.0's in-sample seasonal error per series (`fev.metrics._abs_seasonal_error_per_item`):
-    the mean of |y_t - y_(t-m)| over the whole past, pairs with a missing value left out, NaN for
-    a series without such a pair. The check in `Capture` confirms that SQL and MASE recomputed with
-    it equal fev's."""
+    """fev 0.10.0's in-sample seasonal error per series (its
+    `fev.metrics._abs_seasonal_error_per_item`): the mean of |y_t - y_(t-m)| over the whole past,
+    pairs with a missing value left out, NaN for a series without such a pair. The check in
+    `Capture` confirms that SQL and MASE recomputed with it equal fev's."""
     out = np.full(len(pasts), np.nan)
     for i, y in enumerate(pasts):
         if len(y) > seasonality:
