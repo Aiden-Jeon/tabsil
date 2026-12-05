@@ -338,13 +338,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--max-context-rows",
-        type=int,
+        type=context_rows_arg,
         default=None,
         help="per fit, each ensemble member's context is at most this many training rows"
         " (`tabsil.inference.ensemble`, `max_context_rows`; drawn with --seed; default: all"
-        " rows). Unlike --subsample-train-rows the encoder and the regression target"
-        " normalization see every row, and --context-sampling per_member gives each member its"
-        " own rows",
+        " rows): one number for both tasks, or per task (`regression=50000,classification=200000`;"
+        " a task left out keeps all rows). Unlike --subsample-train-rows the encoder and the"
+        " regression target normalization see every row, and --context-sampling per_member gives"
+        " each member its own rows",
     )
     parser.add_argument(
         "--context-sampling",
@@ -417,8 +418,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--max-features-per-member must be >= 0 (0: off).")
     if args.subsample_train_rows is not None and args.subsample_train_rows < 1:
         parser.error("--subsample-train-rows must be >= 1.")
-    if args.max_context_rows is not None and args.max_context_rows < 1:
-        parser.error("--max-context-rows must be >= 1.")
     if args.context_sampling is not None and args.max_context_rows is None:
         parser.error("--context-sampling needs --max-context-rows.")
     if args.fev_windows is not None and args.fev_windows < 1:
@@ -539,6 +538,29 @@ def applied_inference(
     return out
 
 
+TASK_NAMES = ("classification", "regression")
+
+
+def context_rows_arg(value: str) -> dict[str, int | None]:
+    """`--max-context-rows`: the per-task context cap {task: rows or None (all rows)} from one
+    number (both tasks) or `task=rows` pairs (`regression=50000,classification=200000`)."""
+    value = value.strip()
+    if "=" not in value:
+        rows = int(value)
+        out = dict.fromkeys(TASK_NAMES, rows)
+    else:
+        out = dict.fromkeys(TASK_NAMES)
+        for part in value.split(","):
+            task, _, rows = part.partition("=")
+            task = task.strip()
+            if task not in TASK_NAMES:
+                raise argparse.ArgumentTypeError(f"unknown task {task!r} (one of {TASK_NAMES})")
+            out[task] = int(rows)
+    if any(v is not None and v < 1 for v in out.values()):
+        raise argparse.ArgumentTypeError(f"--max-context-rows must be >= 1: {value}")
+    return out
+
+
 def inference_options(args: argparse.Namespace, suite: str | None = None) -> dict:
     """The inference options given on the command line (`--softmax-temperature`,
     `--categories`) as estimator arguments; options not given are left out (the model's settings
@@ -550,19 +572,30 @@ def inference_options(args: argparse.Namespace, suite: str | None = None) -> dic
         out["softmax_temperature"] = temperature
     if getattr(args, "categories", None) is not None:
         out["categories"] = args.categories
-    if getattr(args, "max_context_rows", None) is not None:
-        out["max_context_rows"] = args.max_context_rows
-    if getattr(args, "context_sampling", None) is not None:
-        out["context_sampling"] = args.context_sampling
+    caps = getattr(args, "max_context_rows", None)
+    if caps is not None:
+        if suite is not None:
+            if caps.get(suite) is not None:
+                out["max_context_rows"] = caps[suite]
+        else:  # the fingerprint and the MLflow params: one number if the tasks agree
+            out["max_context_rows"] = _one_or_by_task(caps)
+    sampling = getattr(args, "context_sampling", None)
+    if sampling is not None and (suite is None or (caps or {}).get(suite) is not None):
+        out["context_sampling"] = sampling
     return out
 
 
 def context_cap(args: argparse.Namespace) -> int | None:
-    """The training rows one fit's members keep at most (`--subsample-train-rows`,
-    `--max-context-rows`; None: all), for the queue's cost order and host memory estimate."""
-    caps = [getattr(args, name, None) for name in ("subsample_train_rows", "max_context_rows")]
-    caps = [c for c in caps if c is not None]
-    return min(caps) if caps else None
+    """The training rows one fit's members keep at most (`--subsample-train-rows`, and
+    `--max-context-rows` of the task with the larger cap; None: all), for the queue's cost order
+    and host memory estimate (an upper bound across the tasks)."""
+    caps = getattr(args, "max_context_rows", None) or {}
+    per_task = None
+    if caps:
+        values = list(caps.values())
+        per_task = None if any(v is None for v in values) else max(values)
+    given = [c for c in (getattr(args, "subsample_train_rows", None), per_task) if c is not None]
+    return min(given) if given else None
 
 
 def model_feature_cap(args: argparse.Namespace, inference: dict) -> tuple[int | None, str]:
