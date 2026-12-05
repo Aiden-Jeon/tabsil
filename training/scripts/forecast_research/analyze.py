@@ -30,6 +30,18 @@ scored as fev does (`fev_run.sql_mase`) and written as a run folder with `fev/wi
 (`--base`), as a run folder with the suite's Elo pools: for an arm that changes only those tasks
 (`arms.CONTEXT_TASKS` for `ctx<N>`), so that it is read on the whole suite without running the
 others again.
+
+`width`: every kept forecast narrowed or widened around its median by a factor c (the quantile
+offsets times c), each run's task-mean SQL relative to c = 1: a diagnostic of how much of a run's
+loss is its width (the factors are chosen on the scored tasks, so this is a bound, not an arm).
+
+`split`: per task, the mean SQL over series and windows of two runs, split by whether the truth of
+the series and window goes above the context's largest value, and the ratio of the two runs in
+each group.
+
+`whatif`: the suite's task-mean SQL Elo of a run with the task means of some tasks (`--tasks`) set
+to another method's (`--to`, a method of the reference results) or scaled (`--scale`), the pool
+refit without bootstrap: what a gain on those tasks would be worth.
 """
 
 from __future__ import annotations
@@ -315,9 +327,89 @@ def splice(base: str, over: str, out_name: str, data: Path = DATA) -> Path:
     return folder
 
 
+def width(names: list[str], factors: list[float], data: Path = DATA) -> pd.DataFrame:
+    """Task-mean SQL after narrowing every forecast around its median by each factor, relative
+    to the factor 1, per (task, run) (module docstring)."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fev_run import sql_mase
+
+    median = LEVELS.index(0.5)
+    rows = []
+    for name in names:
+        for path in sorted((data / name / "arrays").glob("*.npz")):
+            kept = arrays(data / name, path.stem)
+            for c in [*factors, 1.0]:
+                sql = []
+                for w in kept.values():
+                    m = w["q"][..., median : median + 1]
+                    sql.append(sql_mase(dict(w, q=m + c * (w["q"] - m)))[0])
+                rows.append({"run": name, "task": path.stem, "c": c, "SQL": float(np.mean(sql))})
+    table = pd.DataFrame(rows).drop_duplicates(["run", "task", "c"])
+    wide = table.pivot_table(index=["task", "run"], columns="c", values="SQL")
+    return wide.div(wide[1.0], axis=0)
+
+
+def split_above(name_a: str, name_b: str, data: Path = DATA) -> pd.DataFrame:
+    """`split` (module docstring): per task and group (truth above the context's largest value
+    or not), the series-and-window count, both runs' mean SQL and b / a."""
+    rows = []
+    for name in (name_a, name_b):
+        stats = pd.read_csv(data / name / "series.csv", dtype={"item": str})
+        for path in sorted((data / name / "arrays").glob("*.npz")):
+            task = path.stem
+            for index, w in arrays(data / name, task).items():
+                s, _ = _scaled_losses(w)
+                st = stats[(stats.task == task) & (stats.window == index)].set_index("item")
+                ctx_max = st.loc[[str(i) for i in w["ids"]], "ctx_max"].to_numpy()
+                above = (w["y"] > ctx_max[:, None]).any(1)
+                with np.errstate(invalid="ignore"):
+                    sql = np.nanmean(s, axis=(1, 2))
+                for k in range(len(sql)):
+                    rows.append(
+                        {"run": name, "task": task, "window": index, "item": str(w["ids"][k]),
+                         "above": bool(above[k]), "SQL": sql[k]}
+                    )  # fmt: skip
+    df = pd.DataFrame(rows)
+    wide = df.pivot_table(
+        index=["task", "window", "item", "above"], columns="run", values="SQL"
+    ).reset_index()
+    out = wide.groupby(["task", "above"]).agg(
+        n=(name_a, "size"), a=(name_a, "mean"), b=(name_b, "mean")
+    )
+    out["b/a"] = out.b / out.a
+    return out
+
+
+def whatif(name: str, tasks: list[str], to: str | None, scale: float | None, data: Path = DATA):
+    """`whatif` (module docstring): (SQL Elo, place) of the run with the given tasks moved."""
+    from tabsil_train.benchmarks.forecast import fevbench
+
+    rows = windows(data / name).reset_index()
+    if to is not None:
+        ref = fevbench.reference_windows().groupby(["method", "task"]).SQL.mean()
+        public = fevbench.reference_public().set_index(["method", "task"]).SQL
+        means = rows.groupby("task").SQL.mean()
+        for task in tasks:
+            target = ref[(to, task)] if (to, task) in ref.index else public[(to, task)]
+            rows.loc[rows.task == task, "SQL"] *= target / means[task]
+    if scale is not None:
+        rows.loc[rows.task.isin(tasks), "SQL"] *= scale
+    long = fevbench.pools(rows.assign(method=METHOD), "SQL")["mean"]
+    elo = fevbench.elo(long, rounds=0)
+    return float(elo.loc[METHOD, "elo"]), list(elo.index).index(METHOD) + 1
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", choices=("fetch", "paired", "diagnose", "combine", "splice"))
+    parser.add_argument(
+        "command",
+        choices=("fetch", "paired", "diagnose", "combine", "splice", "width", "split", "whatif"),
+    )
+    parser.add_argument("--factors", default="0.6,0.7,0.8,0.9,1.1,1.25")
+    parser.add_argument("--to", help="whatif: the method whose task means the tasks take")
+    parser.add_argument("--scale", type=float, help="whatif: a factor on the tasks' SQL")
     parser.add_argument("--base")
     parser.add_argument("--over")
     parser.add_argument("--data", type=Path, default=DATA)
@@ -338,6 +430,18 @@ def main(argv=None) -> None:
         print_diagnose(runs, tasks, args.data)
     elif args.command == "splice":
         print(splice(args.base, args.over, args.name, args.data))
+    elif args.command == "width":
+        factors = [float(f) for f in args.factors.split(",")]
+        table = width(runs, factors, args.data)
+        print(table.round(3).to_string())
+        for name in runs:
+            g = np.exp(np.log(table.xs(name, level="run")).mean())
+            print(f"{name}, geometric mean over tasks:", g.round(4).to_dict())
+    elif args.command == "split":
+        print(split_above(args.a, args.b, args.data).round(3).to_string())
+    elif args.command == "whatif":
+        elo, place = whatif(args.name, tasks or [], args.to, args.scale, args.data)
+        print(f"SQL Elo {elo:.0f}, place {place}")
     else:
         print(combine(runs, args.name, args.data))
 

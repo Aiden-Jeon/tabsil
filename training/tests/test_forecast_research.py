@@ -341,3 +341,35 @@ def test_context_arm_and_splice(fr, tmp_path):
     _windows_folder(tmp_path / "short", {"epf_be": [0.5] * 3})
     with pytest.raises(ValueError, match="every window"):
         an.splice("base", "short", "bad", data=tmp_path)
+
+
+def test_width_split_and_whatif(fr, tmp_path):
+    an = fr.analyze
+    rng = np.random.default_rng(3)
+    task = "ecdc_ili"
+    windows, other = {}, {}
+    for i in range(10):
+        q = np.sort(rng.normal(size=(2, 13, 9)), axis=-1)
+        y = rng.normal(size=(2, 13))
+        windows[i] = {"ids": np.asarray(["a", "b"]), "y": y, "point": q[..., 4], "q": q,
+                      "scale": np.ones(2)}  # fmt: skip
+        m = q[..., 4:5]
+        other[i] = dict(windows[i], q=m + 2 * (q - m))  # widened around the same median
+    for name, kept in (("r", windows), ("s", other)):
+        folder = _arrays_folder(tmp_path / name, task, kept)
+        _windows_folder(folder, {task: [fr.fev_run.sql_mase(w)[0] for w in kept.values()]})
+        stats = [{"task": task, "window": i, "item": item, "ctx_max": 0.0 if item == "a" else 9.0}
+                 for i in range(10) for item in ("a", "b")]  # fmt: skip
+        pd.DataFrame(stats).to_csv(folder / "series.csv", index=False)
+    table = an.width(["r", "s"], [0.5], data=tmp_path)
+    assert table.loc[(task, "r"), 1.0] == 1.0
+    # run s is run r widened by 2, so s at c = 0.5 is r at c = 1
+    s_half = table.loc[(task, "s"), 0.5] * np.mean(
+        [fr.fev_run.sql_mase(w)[0] for w in other.values()]
+    )
+    r_one = np.mean([fr.fev_run.sql_mase(w)[0] for w in windows.values()])
+    assert s_half == pytest.approx(r_one)
+    out = an.split_above("r", "s", data=tmp_path)
+    assert out.n.sum() == 20 and set(out.index.get_level_values("above")) <= {True, False}
+    elo, place = an.whatif("r", [task], to=None, scale=1.0, data=tmp_path)
+    assert np.isfinite(elo) and 1 <= place <= 10

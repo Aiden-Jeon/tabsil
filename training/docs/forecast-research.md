@@ -1,8 +1,25 @@
 # Forecast research: `TabSilForecaster` on fev-bench with the 1.5 weights
 
-**Status:** draft, 2026-12-05. Diagnosis done; rows without training in progress; the pilot fine-tuning from the 1.5 weights is running. Nothing in `tabsil` changes and nothing is released.
+**Status:** 2026-12-05, measured; the next step waits for the user (section 4). Nothing in `tabsil` changes, nothing is uploaded to the Hub, and the forecaster's defaults stay as released (1.5 weights). 4.5 H100-h of the unit's 30.
 
 The question: why the forecaster is weaker on fev-bench with the 1.5 weights (SQL Elo 1507) than with v1.2's (1583), what raises it, and what the next step would gain and cost. The reading is the paired SQL ratio against the 1.5 default on the same 129 windows (per task, the geometric mean over the 10 tasks, intervals); SQL Elo is the summary. The line to pass is v1.2's 1583, which costs nothing. The scripts are in [`training/scripts/forecast_research`](../scripts/forecast_research/README.md).
+
+## Summary
+
+| Forecaster | SQL Elo (place of 10) | MASE Elo | SQL ratio to 1.5 (window interval) | SQL ratio to v1.2 (window interval) | Cost |
+| --- | --- | --- | --- | --- | --- |
+| 1.5 weights (released) | 1507 (5th) | 1461 | 1 | 1.030 | |
+| **v1.2 weights** (`aiden-jeon/tabsil@v1.2`) | **1583** (5th) | 1499 | 0.971 (0.959 to 0.985) | 1 | 0 H100-h |
+| Pilot's weights: 1.5 fine-tuned on sorted-split tables | 1584 (5th) | 1556 | **0.943** (0.911 to 0.977) | 0.971 (0.945 to **1.001**) | 2.24 H100-h of training |
+| Quantile average of the pilot's and v1.2's forecasts | **1606 (4th)** | 1514 | 0.948 (0.928 to 0.970) | **0.976** (0.963 to 0.991) | two fits per series |
+| For comparison: TabPFN-TS (v2) 1604, TimesFM-2.5 1707, TabPFN-TS-3 1752, Chronos-2 1841 | | | | | |
+
+- **Why 1.5 is behind v1.2:** its forecast intervals are wider (by 5% to 33% on the tasks it lost), and the extra width costs in the windows where nothing unusual happens. It is not trend capture: neither set of weights continues a trend (D1), and v1.2 is not the better extrapolator.
+- **Where TabSil loses to the field:** four tasks (rohlik_orders_1D, us_consumption_1M, ecdc_ili, redset_1H), on which TabPFN-TS (v2), TabPFN-TS-3, TimesFM-2.5 and Chronos-2 are each 10% to 37% better; TabPFN-TS (v2), with the same features, by 13% to 22%. Two have a trend, on which TabSil's median is 1.1 to 1.6 seasonal errors too low.
+- **No inference change of the 1.5 weights reaches v1.2:** the average of 1.5's and v1.2's forecasts (1561), contexts of 10,240 or 32,768 steps (1507), and a width factor chosen on these tasks (0.8% at best).
+- **The pilot reproduces tier 2 on the 1.5 weights:** SQL 5.7% lower (tier 2: 5.0%), Elo +77 (tier 2: +44), trend capture on D1 as tier 2's. It also narrows 1.5's intervals: to v1.2's width on ecdc_ili, below it on rohlik_orders_1D. Against v1.2 it is level in Elo; the interval of the ratio touches 1. Its weights are forecaster-only: TabArena-Lite 1905 to 1236.
+- **The best measured row is the average of the pilot's and v1.2's forecasts** (1606, ahead of TabPFN-TS (v2)), better than v1.2 on 7 of the 10 tasks. It was set up after the pilot's reading, on the same tasks, and rests on one fine-tuning seed.
+- **Next (section 4):** the forecaster on v1.2's weights is +76 Elo at no GPU cost and needs only the user's decision. The forecaster-only paths (+77 and +99 over 1.5, so +1 and +23 over that row) need a second seed of the pilot first (about 3 H100-h) and decisions on a separate weights file. Nothing measured here comes near TimesFM-2.5 (1707): the four weak tasks at TabPFN-TS (v2)'s level would give about 1663 (a what-if, section 4).
 
 ## Reading
 
@@ -47,9 +64,9 @@ What the kept forecasts show (`analyze.py diagnose`; scale = the series' in-samp
 | | v1.2 | 0.55 / 1.53 / 2.17 | 5.5 | −0.72 | 54% / 95% | |
 
 - **1.5's intervals are wider**, by 5% to 33% on the five tasks where it lost most (ercot_1D 3.93 against 3.69), and the loss sits in the upper quantiles (0.7 to 0.9) on rohlik_orders_1D and ecdc_ili.
-- **The extra width costs where nothing unusual happens.** Split by whether the truth of a series and window goes above the context's largest value, the ratio 1.5 / v1.2 of the mean SQL over those series and windows is 1.15 (rohlik_orders_1D), 1.13 (ecdc_ili) and 1.05 (redset_1H) where the truth stays inside, and 1.02, 1.04 and 1.00 where it goes above. us_consumption_1M loses 6% to 7% in both groups.
+- **The extra width costs where nothing unusual happens.** Split by whether the truth of a series and window goes above the context's largest value (`analyze.py split`), the ratio 1.5 / v1.2 of the mean SQL over those series and windows is 1.15 (rohlik_orders_1D), 1.13 (ecdc_ili) and 1.05 (redset_1H) where the truth stays inside, and 1.02, 1.04 and 1.00 where it goes above. us_consumption_1M loses 6% to 7% in both groups.
 - **Both weights under-forecast a rising series.** On rohlik_orders_1D and us_consumption_1M the truth lies above the median in 77% of the cases (50% for a calibrated median), the median is 1.1 to 1.6 scales too low, and on us_consumption_1M the truth exceeds the context's largest value in two thirds of the series and windows. That is D1's finding on real series (section 1.3).
-- **The width is a part of the drop, not all of it.** Narrowing every forecast around its median by a factor c (a diagnostic chosen on these tasks, not a candidate): the best common factor for 1.5, c = 0.8, lowers its SQL by 0.8%, and leaves it 2.1% behind v1.2; the best factor per task leaves it 1.0% behind. The same factor helps v1.2 by 0.5%. Narrowing helps the tasks with uncertain peaks and trends (rohlik_orders_1D 0.95, ecdc_ili 0.97, redset_1H 0.98 at c = 0.8) and hurts the regular ones (hospital 1.015, solar_1D 1.003, ercot_1D 1.006).
+- **The width is a part of the drop, not all of it.** Narrowing every forecast around its median by a factor c (`analyze.py width`; a diagnostic chosen on these tasks, not a candidate): the best common factor for 1.5, c = 0.8, lowers its SQL by 0.8%, and leaves it 2.1% behind v1.2; the best factor per task leaves it 1.0% behind. The same factor helps v1.2 by 0.5%. Narrowing helps the tasks with uncertain peaks and trends (rohlik_orders_1D 0.95, ecdc_ili 0.97, redset_1H 0.98 at c = 0.8) and hurts the regular ones (hospital 1.015, solar_1D 1.003, ercot_1D 1.006).
 
 ### 1.2 Against the other methods
 
@@ -151,11 +168,71 @@ The training run: 8,050 s on one H100 (2.24 H100-h; tier 2's pilot 2.26), 3.8 s 
 - **The pilot continues a trend from the 1.5 weights as it did from #14's.** With the default recipe the numbers are close to tier 2's (trend capture 0.43 against 0.42, linear-15 MASE 2.95 against 2.97, mean of the trend cells 1.74 against 1.77), and the series without a trend is unchanged.
 - **Without the target transform it overshoots more than tier 2's pilot did**: capture 1.39 against 0.93, and on the piecewise trend a forecast 23.5 above the context's maximum where the truth is 14.1 (tier 2's pilot 12.8, its probe 32.8). The default recipe's cap holds the median at the context's range, as before.
 
+**fev-bench** (job `<job_id>`, MLflow `<run_id>`; 129 windows, none imputed). Per task, the pilot against 1.5 and against v1.2, the average of the pilot's and v1.2's forecasts against v1.2, and tier 2's pilot against #14's weights:
+
+| Task | Pilot / 1.5 (window interval) | Windows lower | Pilot / v1.2 (window interval) | Average / v1.2 | Tier 2: pilot / #14 |
+| --- | --- | --- | --- | --- | --- |
+| rohlik_orders_1D | **0.710** (0.526 to 0.962) | 4 of 5 | 0.786 (0.624 to 1.032) | 0.874 | 0.722 |
+| ecdc_ili | **0.867** (0.814 to 0.914) | 10 of 10 | 0.953 (0.933 to 0.980) | 0.966 | 1.028 |
+| ercot_1D | 0.924 (0.822 to 0.999) | 15 of 20 | 0.953 (0.884 to 1.007) | 0.965 | 0.945 |
+| us_consumption_1M | 0.942 (0.884 to 1.028) | 4 of 10 | 1.005 (0.947 to 1.091) | 0.982 | 0.873 |
+| redset_1H | 0.966 (0.932 to 0.995) | 7 of 10 | 0.992 (0.948 to 1.028) | 0.990 | 0.964 |
+| hospital_admissions_1D | 1.001 (1.000 to 1.002) | 7 of 20 | 1.001 | 1.000 | 1.001 |
+| hospital | 1.002 (0.989 to 1.013) | 2 of 4 | 1.007 | 0.999 | 1.004 |
+| solar_1D | 1.007 (0.985 to 1.031) | 6 of 10 | 1.009 | 1.001 | 1.011 |
+| solar_with_weather_1H | 1.011 (0.970 to 1.070) | 11 of 20 | 1.002 | 0.990 | 0.990 |
+| epf_be | **1.049** (0.989 to 1.118) | 6 of 20 | 1.023 | 1.002 | 1.004 |
+| **Geometric mean, SQL** | **0.943** (windows 0.911 to 0.977; tasks 0.872 to 0.999) | 5 of 10 tasks | **0.971** (windows 0.945 to 1.001; tasks 0.920 to 1.004) | **0.976** (windows 0.963 to 0.991; tasks 0.949 to 0.994) | 0.950 (0.929 to 0.977) |
+| Geometric mean, MASE | 0.965 (0.936 to 0.994) | | 0.973 (0.942 to 1.004) | 0.978 (0.962 to 0.994) | 0.950 |
+| SQL Elo / MASE Elo | 1507 → **1584** / 1461 → 1556 | | 1583 → 1584 | 1583 → **1606** / 1514 | 1538 → 1582 |
+
+- **The gain carries over to the 1.5 weights and is a little larger:** 5.7% of SQL against tier 2's 5.0%, +77 Elo against +44. The same tasks gain (rohlik_orders_1D, ercot_1D, us_consumption_1M, redset_1H), and ecdc_ili, which tier 2's pilot left 3% worse, now gains 13%.
+- **It repairs both problems of section 1.1 in part.** On ecdc_ili the 80% interval narrows from 17.3 to 12.8 scales (v1.2: 13.0), on rohlik_orders_1D from 11.4 to 7.0 and its median bias from −1.11 to −0.83 scales; on us_consumption_1M the share of the truth above the 0.9 quantile falls from 30% to 13%, though its SQL stays at v1.2's. It costs epf_be 5%, where the median moves too high (bias +0.20 against +0.15).
+- **Against v1.2 it is level:** Elo 1584 against 1583, the SQL ratio 0.971 with a window interval up to 1.001, better on 4 of 10 tasks. By the rule written above, v1.2's weights stay the best row and the pilot is recorded.
+
 **Written after the pilot's fev reading and before its computation:** the quantile average of the pilot's and v1.2's forecasts (two fits per series, computed from the kept forecasts). Expected: better than both on SQL where they err in different directions (the pinball loss is convex, so the average's loss is at most the mean of the two); overall a ratio to v1.2 of about 0.96 to 0.98. Decision: a row of the next-step table if it beats v1.2 with the window interval below 1 and the SQL Elo is above 1583; otherwise recorded.
+
+- **Result: a row.** 0.976 against v1.2 (windows 0.963 to 0.991), better on 7 of 10 tasks, SQL Elo 1606, 4th of 10, ahead of TabPFN-TS (v2) (1596 in that pool). The pilot alone has the lower geometric mean (0.971) but gains on fewer tasks, and the Elo counts tasks won. Two caveats: the average was chosen after the pilot was read (not before the project), on the same 10 tasks; and it rests on one fine-tuning seed.
+
+**TabArena-Lite of the pilot's weights** (a record; job `<job_id>`, MLflow `<run_id>`, one H100, 51 datasets, none imputed; paired with 1.5's reading at the tag, MLflow `<run_id>`, by `paired_report.py`):
+
+| Group | Elo, 1.5 → pilot | G against 1.5 (95% CI) | Better / worse |
+| --- | --- | --- | --- |
+| all | 1905 → **1236** | 1.256 (1.170 to 1.353) | 2 / 49 |
+| classification | 1880 → 1102 | 1.347 (1.241 to 1.478) | 2 / 36 |
+| regression | 2294 → 1973 | 1.022 (1.013 to 1.033) | 0 / 13 |
+
+- As expected (tier 2: 1808 to 1252, G 1.220): every classification table of the fine-tuning was an outlier table, and every regression table a sorted split. The pilot's weights can only be forecaster-only weights; regression on ordinary tables is 2% worse too, so they are not a regressor either.
 
 ## 4. Next steps
 
-To be written after the pilot.
+Each row: the gain in SQL Elo on this suite (±150 to ±230 per run, so the paired ratio is the reading) and its basis, the cost, and what it changes. "Measured" rows have a run behind them; the others are estimates.
+
+| # | Step | Gain | Basis | Cost | What it changes, who decides |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **The forecaster on v1.2's weights** (`TabSilForecaster()` loads `aiden-jeon/tabsil@v1.2`; classification and regression stay on 1.5) | **+76** (1507 → 1583) | measured; ratio 0.971 (windows 0.959 to 0.985), better on 8 of 10 tasks | 0 H100-h; a `forecast` entry in `tabsil.recipe.HUB_REPOS` used by the forecaster, a test, the forecasting table of docs/task-results.md (a release) | the forecaster's default weights; reverses the user's choice of 2026-12-05 ("예측도 일단 바꿔"). A user of both tasks downloads two weights files |
+| 2 | Forecaster-only weights: the pilot's, on the Hub | +77 (→ 1584); +1 over row 1 | measured once; against v1.2 0.971 with the window interval up to 1.001 | 0 H100-h; a Hub upload (a branch of `aiden-jeon/tabsil-1-5` or a repo of its own) with a card saying the weights are for forecasting only (TabArena-Lite 1236), the change of row 1 pointing there | a Hub upload and the forecaster's default: the user's. Not before row 4 |
+| 3 | The forecaster averaging the pilot's and v1.2's forecasts | +99 (→ 1606, 4th); +23 over row 1 | measured once; against v1.2 0.976 (windows 0.963 to 0.991), better on 7 of 10 tasks; chosen after the pilot was read | 0 H100-h; two weights files for the forecaster and an option that averages two models' quantiles; forecasts take twice as long (32 → about 64 minutes on this suite) | as row 2. Not before row 4 |
+| 4 | **A second seed of the pilot** (same setup, seed 12), read on fev-bench and D1 | none by itself; says whether rows 2 and 3 are beyond fine-tuning noise | tier 2's noise between two stage-2 trainings: 0.5% of SQL, up to 6% on a task; for a 2,000-step fine-tuning not known | about 3 H100-h (training 2.3, fev 0.6, D1 0.03) | training outside the approved pilot: the user's |
+| 5 | A mixed fine-tuning (ordinary tables plus a share of sorted-split tables) for one weights file for every task, against a control of the same steps on ordinary tables | between 0 and the pilot's on fev-bench (unmeasured); on TabArena near zero by the derivation (formulations, section 10), unmeasured | the derivation; the pilot (the share of 1 gives +77 and breaks TabArena) | at the pilot's scale (one H100, tables up to 2,048 rows) about 10 H100-h: two runs 4.6, their fev 1.2, TabArena on every split for both 3.8. At stage 2's scale (batch 256, up to 10,240 rows, the scale of 1.5's training) about 110 H100-h for two runs of 2,000 steps (27 H100-h per 1K steps on 32 GPUs) plus the reads | the classification and regression weights only if the TabArena guard holds: the user's. A short fine-tuning on small tables may move TabArena by itself; the control is there to show it |
+| 6 | fev-bench, all 100 tasks, for 1.5, v1.2 and the pilot | none; an Elo interval narrower than ±150 to ±230 and the public board's skill score | TabSil took 191 s per task here; TabPFN-TS-3 reports 235 s per task on fev-bench | 5 to 10 H100-h per weights (an estimate from those times; 15 to 30 for three), plus code for the 35 multivariate tasks (`as_univariate`); the other methods' results are public task means only, without per-window values | a measurement |
+| 7 | A prior of synthetic series (the TabPFN-TS-3 form) | unknown | TabPFN-TS-3 is 3.5 points of SQL skill over TabPFN-TS (v2) on 100 tasks, with the checkpoint, the base model, the context and the FFT period count changed together | a series generator (implementation), then fine-tunings as the pilot's (2 to 3 H100-h each) | training: the user's |
+| 8 | TabPFN-TS (v2) through `fev_run.py`'s capture and D1, to see why it is better on the four weak tasks | none by itself; may point to an inference change | the guess of section 1.2 | about 2 H100-h (fm-agent-bench: about 1.5 GPU-h for TabPFN-TS on these 10 tasks) | a measurement |
+
+What bounds these gains (a what-if, `analyze.py whatif`: the four weak tasks' task-mean SQL set to another method's, the other six left at 1.5's, the pool refit without bootstrap):
+
+| The four weak tasks at | SQL Elo |
+| --- | --- |
+| 1.5 (today) | 1507 |
+| 5% / 10% / 15% lower SQL | 1532 / 1553 / 1607 |
+| TabPFN-TS-3's | 1607 |
+| TabPFN-TS (v2)'s | 1663 |
+| TimesFM-2.5's | 1679 |
+| Chronos-2's | 1742 |
+
+The same 5% on all ten tasks would give 1661: the Elo follows how many tasks improve, not how much one does.
+
+My recommendation: row 1 now (measured, free, a default the user owns). Rows 2 and 3 only after row 4, and only if the user wants a separate forecaster weights file; their extra over row 1 is +1 and +23 Elo, within this suite's interval, against the upkeep of a second file. Row 5 is the path to one weights file, at about 10 H100-h for a first answer, with no measured support yet. Rows 6 to 8 are measurements; row 6 is what any claim beyond this 10-task pool needs.
 
 ## 5. Not measured
 
@@ -179,7 +256,11 @@ Counted from the job records (`duration_seconds` of each job times its GPUs).
 | fev, 1.5, `ctx32768`, three tasks | `tabsil-fr-v15-fev-ctx32768` | `<job_id>` | 573 | 1 | 0.159 |
 | fev, 1.5, `ctx10240`, three tasks | `tabsil-fr-v15-fev-ctx10240` | `<job_id>` | 332 | 1 | 0.092 |
 | D1, v1.2, three arms | `tabsil-fr-v12-d1` | `<job_id>` | 112 | 1 | 0.031 |
-| Pilot training | `tabsil-fr-pilot-v15` | `<job_id>` | running | 1 | |
+| Pilot training | `tabsil-fr-pilot-v15` | `<job_id>` | 8,050 | 1 | 2.236 |
+| fev, pilot, default | `tabsil-fr-pilot-v15-fev-default` | `<job_id>` | 2,096 | 1 | 0.582 |
+| D1, pilot, three arms | `tabsil-fr-pilot-v15-d1` | `<job_id>` | 92 | 1 | 0.026 |
+| TabArena-Lite, pilot | `tabsil-fr-pilot-v15-lite` | `<job_id>` | 693 | 1 | 0.193 |
+| **Total** | | | | | **4.476** (training 2.236 of the approved 3) |
 
 ## Runs
 
@@ -194,5 +275,10 @@ MLflow experiment `tabsil` (`/Users/<user>/pfn-cookbook/tabsil`). The fev runs h
 | `tabsil-fr-v15-fev-ctx32768` | `<run_id>` | 1.5 | `ctx32768` on epf_be, ercot_1D, solar_with_weather_1H |
 | `tabsil-fr-v15-fev-ctx10240` | `<run_id>` | 1.5 | `ctx10240` on the same tasks |
 | `tabsil-fr-pilot-v15` (training) | `<run_id>` | from `runs:/<run_id>/checkpoints/step_0040000.pt` | `graph_scm_task_probe`, 2,000 steps |
+| `tabsil-fr-pilot-v15-fev-default` | `<run_id>` | `runs:/<run_id>/model/final.pt` | default |
+| `tabsil-fr-pilot-v15-d1` | `<run_id>` | the same | D1: default, `no-target-power`, `plain8` |
+| `tabsil-fr-pilot-v15-lite` | `<run_id>` | the same | TabArena-Lite, `--member-kinds numeric-cycle --categories counts`, OpenML cache `<run_id>` |
+
+The quantile averages (1.5 with v1.2, the pilot with v1.2), the context arms on the whole suite, the width factors, the split by the context's maximum and the what-ifs are computed from the kept forecasts and files of these runs (`analyze.py combine`, `splice`, `width`, `split`, `whatif`), without a job.
 
 The earlier suite runs the reruns reproduce: 1.5 `<run_id>`, v1.2 `<run_id>`. Tier 2's pilot: training `<run_id>`, fev `<run_id>`. The code of every job is this branch, submitted from frozen copies of its commits (`git archive`).
