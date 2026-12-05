@@ -25,6 +25,11 @@ scales, and how often the median reaches the context maximum while the truth goe
 `combine`: the quantile average of several runs' forecasts (the point forecast averaged too),
 scored as fev does (`fev_run.sql_mase`) and written as a run folder with `fev/windows.csv` and
 `fev/elo.csv` (the suite's Elo pools, `fevbench.pools`), so `paired` reads it like a run.
+
+`splice`: a run of some tasks (`--over`) put in place of the same tasks of a whole-suite run
+(`--base`), as a run folder with the suite's Elo pools: for an arm that changes only those tasks
+(`arms.CONTEXT_TASKS` for `ctx<N>`), so that it is read on the whole suite without running the
+others again.
 """
 
 from __future__ import annotations
@@ -56,21 +61,25 @@ def fetch(run_id: str, name: str, data: Path = DATA) -> Path:
     folder = data / name
     staging = data / f".staging-{name}"
     shutil.rmtree(staging, ignore_errors=True)
-    mlflow.artifacts.download_artifacts(
-        run_id=run_id, artifact_path="eval/fev", dst_path=str(staging)
+    # download_artifacts returns the local folder of the artifact path (its last component)
+    suite = Path(
+        mlflow.artifacts.download_artifacts(
+            run_id=run_id, artifact_path="eval/fev", dst_path=str(staging / "suite")
+        )
     )
     try:
-        mlflow.artifacts.download_artifacts(
-            run_id=run_id, artifact_path="forecast_research", dst_path=str(staging)
+        kept = Path(
+            mlflow.artifacts.download_artifacts(
+                run_id=run_id, artifact_path="forecast_research", dst_path=str(staging / "kept")
+            )
         )
     except MlflowException:
-        pass  # a suite run of eval.py: windows only
+        kept = None  # a suite run of eval.py: windows only
     shutil.rmtree(folder, ignore_errors=True)
     (folder / "fev").mkdir(parents=True)
-    for path in (staging / "eval" / "fev").iterdir():
+    for path in suite.iterdir():
         shutil.move(str(path), folder / "fev" / path.name)
-    kept = staging / "forecast_research"
-    if kept.exists():
+    if kept is not None:
         for path in kept.iterdir():
             shutil.move(str(path), folder / path.name)
     shutil.rmtree(staging)
@@ -241,8 +250,6 @@ def combine(names: list[str], out_name: str, data: Path = DATA) -> Path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from fev_run import sql_mase
 
-    from tabsil_train.benchmarks.forecast import fevbench
-
     folders = [data / n for n in names]
     tasks = sorted(p.stem for p in (folders[0] / "arrays").glob("*.npz"))
     rows = []
@@ -267,6 +274,15 @@ def combine(names: list[str], out_name: str, data: Path = DATA) -> Path:
     ref = windows(folders[0]).reset_index()
     ours = ours.merge(ref[["task", "window", "cutoff"]], on=["task", "window"])
     folder = data / out_name
+    _elo_files(ours, folder)
+    (folder / "combined_from.json").write_text(json.dumps(names))
+    return folder
+
+
+def _elo_files(ours: pd.DataFrame, folder: Path) -> None:
+    """`fev/windows.csv` and `fev/elo.csv` (the suite's pools) of TabSil rows `ours`."""
+    from tabsil_train.benchmarks.forecast import fevbench
+
     (folder / "fev").mkdir(parents=True, exist_ok=True)
     ours.to_csv(folder / "fev" / "windows.csv", index=False)
     elos = []
@@ -274,13 +290,36 @@ def combine(names: list[str], out_name: str, data: Path = DATA) -> Path:
         for pool, long in fevbench.pools(ours, metric).items():
             elos.append(fevbench.elo(long).reset_index().assign(pool=pool, metric=metric))
     pd.concat(elos, ignore_index=True).to_csv(folder / "fev" / "elo.csv", index=False)
-    (folder / "combined_from.json").write_text(json.dumps(names))
+
+
+def splice(base: str, over: str, out_name: str, data: Path = DATA) -> Path:
+    """`over`'s tasks in place of the same tasks of `base` (module docstring), arrays too."""
+    import shutil
+
+    a, b = windows(data / base).reset_index(), windows(data / over).reset_index()
+    tasks = set(b.task)
+    if not tasks <= set(a.task):
+        raise ValueError(f"{over} has tasks that {base} lacks: {sorted(tasks - set(a.task))}")
+    if len(b) != len(a[a.task.isin(tasks)]):
+        raise ValueError(f"{over} does not have every window of its tasks")
+    ours = pd.concat([a[~a.task.isin(tasks)], b], ignore_index=True)
+    folder = data / out_name
+    shutil.rmtree(folder, ignore_errors=True)
+    _elo_files(ours.assign(method=METHOD), folder)
+    (folder / "arrays").mkdir()
+    for source in (data / base, data / over):
+        for path in (source / "arrays").glob("*.npz"):
+            if (path.stem in tasks) == (source == data / over):
+                shutil.copy(path, folder / "arrays" / path.name)
+    (folder / "spliced_from.json").write_text(json.dumps({"base": base, "over": over}))
     return folder
 
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", choices=("fetch", "paired", "diagnose", "combine"))
+    parser.add_argument("command", choices=("fetch", "paired", "diagnose", "combine", "splice"))
+    parser.add_argument("--base")
+    parser.add_argument("--over")
     parser.add_argument("--data", type=Path, default=DATA)
     parser.add_argument("--run-id")
     parser.add_argument("--name")
@@ -297,6 +336,8 @@ def main(argv=None) -> None:
         print_paired(args.a, args.b, args.data)
     elif args.command == "diagnose":
         print_diagnose(runs, tasks, args.data)
+    elif args.command == "splice":
+        print(splice(args.base, args.over, args.name, args.data))
     else:
         print(combine(runs, args.name, args.data))
 

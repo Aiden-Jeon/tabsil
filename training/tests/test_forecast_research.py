@@ -320,3 +320,26 @@ def test_combine_averages_the_quantiles(fr, tmp_path):
     _arrays_folder(tmp_path / "z2", task, z_other)
     with pytest.raises(ValueError, match="other series"):
         an.combine(["x", "z2"], "bad", data=tmp_path)
+
+
+def test_context_arm_and_splice(fr, tmp_path):
+    from tabsil import TabSilForecaster
+
+    fc = fr.arms.make_forecaster(helpers.tiny_model(), BORDERS, "ctx32768", n_estimators=2)
+    assert type(fc) is TabSilForecaster and fc.max_context_length == 32768
+    assert fr.arms.context_rows("ctx12") == 12 and fr.arms.context_rows("ctxx") is None
+    an = fr.analyze
+    base = {t: [1.0] * fr.fev_run.fevbench.TASKS[t]["num_windows"] for t in ("ecdc_ili", "epf_be")}
+    _windows_folder(tmp_path / "base", base)
+    _windows_folder(tmp_path / "over", {"epf_be": [0.5] * 20})
+    for name, task in (("base", "ecdc_ili"), ("base", "epf_be"), ("over", "epf_be")):
+        (tmp_path / name / "arrays").mkdir(exist_ok=True)
+        np.savez(tmp_path / name / "arrays" / f"{task}.npz", marker=np.array([name == "over"]))
+    out = an.splice("base", "over", "spliced", data=tmp_path)
+    rows = an.windows(out)
+    assert rows.loc["epf_be", "SQL"].eq(0.5).all() and rows.loc["ecdc_ili", "SQL"].eq(1.0).all()
+    assert np.load(out / "arrays" / "epf_be.npz")["marker"][0]
+    assert not np.load(out / "arrays" / "ecdc_ili.npz")["marker"][0]
+    _windows_folder(tmp_path / "short", {"epf_be": [0.5] * 3})
+    with pytest.raises(ValueError, match="every window"):
+        an.splice("base", "short", "bad", data=tmp_path)
