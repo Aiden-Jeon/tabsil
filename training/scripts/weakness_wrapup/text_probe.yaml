@@ -1,0 +1,51 @@
+# The guard of the text option (training/docs/weakness-research-1-5.md): which columns the text
+# rule of `text_features` finds on TabArena's tables as the harness hands them to the estimator
+# (text_probe.py). No model runs: a probe stands in for the estimator. If it finds a text column,
+# the full TabArena board (eval.py --suite tabarena with and without --text-features tfidf) is the
+# guard. While OpenML's split download is broken (it returned an HTML page on 2026-12-06, as since
+# 2026-11-30), TABSIL_OPENML_CACHE_RUN names the MLflow run of the TabArena maintainers' OpenML
+# cache of the 51 tasks, as in training/scripts/eval_arena.yaml (empty: OpenML). From the
+# repository root:
+#   databricks air run -f training/scripts/weakness_wrapup/text_probe.yaml -p <workspace> \
+#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook
+experiment_name: tabsil
+mlflow_run_name: tabsil-wrapup-text-probe-tabarena
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/eval_arena.yaml
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/weakness_wrapup/text_probe.py
+env_variables:
+  TABSIL_PROBE_SUITE: tabarena-lite
+  # MLflow run id of the OpenML cache archive (training/scripts/eval_arena.yaml); empty = no cache
+  TABSIL_OPENML_CACHE_RUN: <run_id>
+max_retries: 0
+timeout_minutes: 90
+command: >-
+  { [ -z "$TABSIL_OPENML_CACHE_RUN" ] || {
+  python -c "import mlflow; mlflow.artifacts.download_artifacts(artifact_uri='runs:/$TABSIL_OPENML_CACHE_RUN/openml_cache_tabarena_v0.1_nopkl.zip', dst_path='/tmp/openml-cache-dl')"
+  && python -m zipfile -e /tmp/openml-cache-dl/openml_cache_tabarena_v0.1_nopkl.zip /tmp/openml-cache-dl/
+  && test -d /tmp/openml-cache-dl/.openml-cache/org/openml/www/tasks
+  && export OPENML_CACHE_DIR=/tmp/openml-cache-dl/.openml-cache; }; }
+  && cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  && python training/scripts/weakness_wrapup/text_probe.py --suite $TABSIL_PROBE_SUITE
+  --out-dir /tmp/text-probe

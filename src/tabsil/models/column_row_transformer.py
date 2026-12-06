@@ -1738,8 +1738,9 @@ class ColumnRowTransformer(nn.Module):
           known (it never goes through the CPU)
         - The kept state (B, rows of the chunks with train rows, C, E) is kept on the CPU if it is
           larger than `interleaved_state_device_bytes` or the device has no room for it
-          (`_device_state`), and its reads and writes overlap the compute (`_HostRows`). The CPU state is allocated at its exact size (bypassing the caching host
-          allocator) and released as soon as the forward ends, even on an exception
+          (`_device_state`), and its reads and writes overlap the compute (`_HostRows`). The CPU
+          state is allocated at its exact size (bypassing the caching host allocator) and
+          released as soon as the forward ends, even on an exception
           (`_host_state`)
         - Block 0 does not read the state: it recomputes the cell encoder (same input and chunks, so
           the same values)
