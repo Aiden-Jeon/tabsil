@@ -1,6 +1,6 @@
 # TabSil 1.5: a technical report, and a component-by-component comparison with other tabular foundation models
 
-**Status:** 2026-12-06. An internal report written to find directions for changing the model and retraining it, not a paper for publication. It trains nothing. Its diagnostic reads (section 8.3.7, written before they ran) are inference with existing weights, 2.59 so far (eight jobs; the others are running) H100-h by the job records. The inference-only prescriptions for the same weaknesses are PR #72's and are only summarized here.
+**Status:** 2026-12-06. An internal report written to find directions for changing the model and retraining it, not a paper for publication. It trains nothing. Its diagnostic reads (section 8.3.7, written before they ran) are inference with existing weights, 2.85 so far (ten jobs; the others are running) H100-h by the job records. The inference-only prescriptions for the same weaknesses are PR #72's and are only summarized here.
 
 ## 1. Abstract and contributions
 
@@ -445,7 +445,8 @@ Jobs (one H100 each, commit `29aab8a`, (c) at `386f706`; seconds from the job re
 | probe at 200,000 rows | `<job_id>` | `<run_id>` | 1,034 | 0.29 |
 | probe at 50,000 rows | `<job_id>` | `<run_id>` | 352 | 0.10 |
 | probe at 10,000 rows | `<job_id>` | `<run_id>` | 272 | 0.08 |
-
+| R4: every $a_h$ times 0.8, 10,000 rows | `<job_id>` | `<run_id>` | 462 | 0.13 |
+| R4: every $a_h$ times 1.25, 10,000 rows | `<job_id>` | `<run_id>` | 462 | 0.13 |
 
 Every split ran in every job; none failed or was imputed. The probe at 200,000 rows has the control's setting and reproduces the control's errors on its two datasets bit for bit, on another node type and with this branch's code. Error over the 200,000-row control of the 1.5 weights (`paired_large.py`; the two references are unit A's runs `<run_id>` and `<run_id>`):
 
@@ -484,7 +485,8 @@ Against the decisions written before the runs:
 - **The share of the context a head attends to is set by the temperature.** 200,000 rows and 50,000 rows at the temperature of 200,000 have the same shares in the first 18 layers; 200,000 rows with the cap have the shares of 10,000 rows.
 - **Nothing freezes.** In layers 12 to 17 the median head attends to 2,169, 6,563 and 15,738 keys at 10,000, 50,000 and 200,000 rows on rossmann; heads with fewer than 10 keys are at most 9% of a layer group, and 1% to 3% at 200,000 rows. The toy model of independent scores (section 8.3.3) is wrong for this network. The manifold model fits the middle layers with a dimension of 6 to 8.5: the share goes 0.22, 0.13, 0.08 as $\tau$ goes 9.2, 10.8, 12.2 in units of $\gamma_h$.
 - **So the loss is not a shortage of keys.** At 200,000 rows the middle layers still average over 15,000 rows. What moves is the share, from 0.22 at the longest trained context to 0.08, and the regression readout is that sensitive to it: in (b) a drop from 0.13 to 0.09 costs 18%.
-- **Pending:** (a2), the two R4 arms, the stage-3 weights at 500,000 rows, and the reads of section 8.3.9.
+- **R4: within the trained length the learned temperatures are where regression wants them.** At 10,000 rows, against the 10,000-row reference: the temperatures of the row ICL and the column summaries times 0.8 give G 1.074 (1 of 5 better: the grouped table 0.904; rossmann 1.412, climate 1.064, mercari 1.030, allstate 1.020); times 1.25 they give 1.273 (0 of 5: climate 1.510, rossmann 1.385, allstate 1.266, electric_motor 1.160, mercari 1.091). The rule asked for the softer arm to be better by 1%; it is 7% worse. R4 is refuted, and a temperature of its own for regression is not a candidate. The two arms also bracket the sensitivity: a temperature 25% above the trained one (that of 100,000 rows on a 10,000-row context) costs 27%, and one 20% below costs 7%, so a cap must not sit far below the trained range either.
+- **Pending:** (a2), the stage-3 weights at 500,000 rows, and the reads of section 8.3.9.
 
 
 #### 8.3.9 Two further reads (written before they ran, 2026-12-06 12:25 UTC)
