@@ -80,3 +80,30 @@ Against the decisions written before the runs:
 | `tabarena-embedding` (a table lookup) | 1,322 (3.8×) | 1,026 (1.6×) |
 
 Most of the increase is the wider table, not the TF-IDF: the embedding arm, whose features are a lookup, grows almost as much. The TF-IDF itself costs most on long texts (emscad: fit 538 s against 178 s with the embedding over 9 splits). Job wall time: control 59 min, `tfidf` 113 min, `tabarena-embedding` 106 min.
+
+## 4. The 5 large text tables
+
+`tfidf` on the 5 text tables with more than 100,000 training rows, with the same 200,000-row context cap: job 10587746166896 (MLflow `a3047196…`, code `7c02ba6`), 11 of 11 splits, none failed. The control is the 12-04 run: the control rerun of section 3 equals it bit for bit, so it was not run again.
+
+| Dataset | train rows | text columns | splits | control / TabPFN-3.5 | tfidf / control | tfidf / TabPFN-3.5 | tfidf / Kumo-Tabular |
+|---|---|---|---|---|---|---|---|
+| sf_permit_time | 108,379 | 14 | 5 | 1.042 | 0.991 | 1.033 | 1.037 |
+| kickstarter | 166,292 | 5 | 3 | 1.450 | 0.721 | 1.046 | 1.055 |
+| lending_club_1m | 814,751 | 5 | 1 | 1.029 | 1.005 | 1.034 | 1.016 |
+| consumer_complaints_1m | 1,000,000 | 3 | 1 | 1.086 | 0.971 | 1.055 | 0.984 |
+| mercari_price_suggestion_1m | 1,000,000 | 4 | 1 | 1.386 | 0.909 | 1.260 | 1.203 |
+
+On the 5: G against the control 0.913 (0.812 to 0.993), 4 better and 1 worse (lending_club, +0.5%); against TabPFN-3.5 the ratio goes from 1.186 to 1.082, still behind on all 5. The large tables keep a gap that the text features do not close, as large tables without text do (unit A's subject).
+
+**All 16 text tables:**
+
+| | G against the control (95% CI) | better / worse | against TabPFN-3.5 | against Kumo-Tabular |
+|---|---|---|---|---|
+| control | 1 | | 1.121 (1.039 to 1.223), 2 of 16 ahead | 1.166 (1.064 to 1.321), 1 ahead |
+| `tfidf` | **0.895** (0.810 to 0.966) | 13 / 3 | **1.003** (0.955 to 1.054), 7 ahead | 1.043 (1.000 to 1.095), 4 ahead |
+
+So of the 12% by which TabSil trailed TabPFN-3.5 on the text tables, `tfidf` removes nearly all: the two are level (1.003). Measured from the level of tables without text instead (0.968), it removes 76% of the excess (ln(1.121 / 1.003) / ln(1.121 / 0.968)).
+
+**Time on the large tables.** Summed harness time over the 11 splits: fit 511 s (control) against 2,213 s (`tfidf`, 4.3×), predict 1,050 s against 3,955 s (3.8×). Besides the wider table, the text columns push the train context (`EnsembleClassifier`'s per-member cache of the training rows, `train_context_device_bytes`, at most an eighth of the GPU) over its budget: in 8 of the 11 fits the prediction ran the training rows again. On kickstarter and sf_permit the control kept its context (predict 28 s and 21 s summed over their splits) and `tfidf` did not on all but the first split of each (12 s and 16 s, then 324 to 463 s per split). A one-row prediction then takes 4.6 to 8.8 minutes instead of 0.1 to 0.3 s.
+
+**This job's cost.** 5.93 H100-h, of which about 4.2 went into `--latency`: the flag, which I passed only to get the fit records, times five one-row predictions per fit outside the harness timing, and each of them reran the training rows. Without it the job would have taken about 1.7 H100-h. The job spec no longer passes it (`c199ab7`).
