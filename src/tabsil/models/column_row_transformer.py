@@ -1128,6 +1128,31 @@ class TrainContext:
             opt(self.labels),
         )
 
+    def to(
+        self, device: torch.device | str, attention_dtype: torch.dtype | None = None
+    ) -> TrainContext:
+        """The context on `device`; with `attention_dtype`, the ICL keys and values and the
+        decoder keys in that dtype (the tensors `train_context_bytes` counts at
+        `attention_itemsize`). The other tensors keep their dtype (float32 statistics, summaries
+        and labels, integer counts). Tensors already there are kept, not copied.
+
+        Under bfloat16 autocast (CUDA) the keys and values are computed in bfloat16; a forward
+        without autocast (the CPU) needs them in float32."""
+
+        def move(t):
+            return t.to(device)
+
+        def attention(t):
+            return t.to(device, attention_dtype)
+
+        moved = self._map(move, move)
+        if attention_dtype is None:
+            return moved
+        moved.icl_kv = [(attention(k), attention(v)) for k, v in moved.icl_kv]
+        if moved.decoder_keys is not None:
+            moved.decoder_keys = attention(moved.decoder_keys)
+        return moved
+
     def select(self, start: int, stop: int) -> TrainContext:
         """Tables start..stop-1 (views, no copy)."""
         c = self.n_columns
