@@ -1,6 +1,6 @@
 # TabSil 1.5: a technical report, and a component-by-component comparison with other tabular foundation models
 
-**Status:** 2026-12-06. An internal report written to find directions for changing the model and retraining it, not a paper for publication. It trains nothing. Its diagnostic reads (section 8.3.7, written before they ran) are inference with existing weights, 1.53 so far (four arms; the others are running) H100-h by the job records. The inference-only prescriptions for the same weaknesses are PR #72's and are only summarized here.
+**Status:** 2026-12-06. An internal report written to find directions for changing the model and retraining it, not a paper for publication. It trains nothing. Its diagnostic reads (section 8.3.7, written before they ran) are inference with existing weights, 2.59 so far (eight jobs; the others are running) H100-h by the job records. The inference-only prescriptions for the same weaknesses are PR #72's and are only summarized here.
 
 ## 1. Abstract and contributions
 
@@ -9,13 +9,13 @@ TabSil 1.5 is one prior-fitted network of 222 million parameters for classificat
 What it finds:
 
 1. **The regression loss on long contexts is the attention temperature outside its trained range.** Every attention over rows scales its logits by $a_h \log n$, and training ended at 8,293 rows. Giving a 50,000-row context the temperatures of 200,000 rows, with the rows unchanged, raises the error by 18% on five of five tables; the loss at 200,000 rows itself is 9.5% (section 8.3.8, arm (b)).
-2. **Capping the temperature does not repair it; training at length does.** Held at its trained maximum in the row ICL, the temperature recovers four of five tables beyond their 50,000-row level and makes the fifth 53% worse. The discarded stage-3 weights (2,000 steps on tables of up to 60,000 rows) remove the loss on all five with temperatures unchanged to the third decimal (arms (a1) and (c)).
-3. **The measured gain is small so far.** Against PR #72's prescription (50,000-row contexts for regression) the stage-3 weights at 200,000 rows are 2.3% better on the four tables that are not grouped and level over all five. Grouped splits prefer short contexts whatever the weights.
+2. **Two remedies exist, and neither needs new training.** Holding the temperature at its trained maximum in the row ICL and the column summaries together removes the loss on five of five tables with no training (holding it in one of the two alone breaks a table). The discarded stage-3 weights (2,000 steps on tables of up to 60,000 rows) remove it too, with temperatures unchanged to the third decimal (arms (a3), (a1) and (c)).
+3. **What retraining adds so far is small.** Against PR #72's prescription (50,000-row contexts for regression), the cap at 200,000 rows is level, and the stage-3 weights at 200,000 rows are 2.3% better on the four tables that are not grouped. The difference between the two remedies is what more rows are worth once the loss is gone. Grouped splits prefer soft attention and short contexts whatever the weights. A sweep of the cap and reads at 500,000 rows and on classification are running (section 8.3.9).
 4. **For wide tables the limit is the layout, and it has an exact way out.** Interleaving columns and rows means the cell state of the whole context must exist between block pairs: 158 GB at 200,000 × 771, 790 GB at a million. Recomputing instead of storing costs 3.5 passes in place of one, which by the measured constants is the time of today's host copies on one kind of node and 2.5 times less on the other, with no host memory (section 8.2). It is derived, not built.
 5. **Forecasting has two separable gaps.** The prior never puts test rows beyond the context, which a short fine-tune on sorted splits repairs (measured before) and which TabPFN-3.5 handles in its general prior; and the formulation, a regression on features of time, cannot use the residual's memory, which no prior changes (section 8.9).
 6. **Smaller facts from the weights:** the first in-context layer's temperatures have decayed to an average-everything regime (mean $a_h$ 0.19, 0.11, 0.056 over three generations of weights); the BF16 growth Kumo-Tabular guards against is absent; the code of a regression target saturates beyond a few standard deviations (sections 3.6, 3.7).
 
-What it proposes, in order (section 9): for large tables, use the existing stage-3 weights and read them further (no training); train the temperature's range without long tables, through an identity that makes a context of $n$ rows at the temperature of $kn$ exactly the context repeated $k$ times (about 60 H100-h per run); build the recompute path; and only then price a long-context stage. For forecasting, two wrapper reads, then sorted-split tables mixed into a short fine-tune against a same-steps control, which can share its control with the temperature run.
+What it proposes, in order (section 9): for large tables, a cap on the key count the temperatures read, an inference change decided by a sweep of the cap and two guards; further reads of the existing stage-3 weights; the recompute path; and a long-context stage only as long as a read of the trial's halfway checkpoint says it must be. For forecasting, two wrapper reads and the full fev-bench, then sorted-split tables mixed into a short fine-tune against a same-steps control.
 
 ## 2. Problem setting and notation
 
@@ -431,7 +431,7 @@ So on D5 the 200,000-row context is 9.5% worse than the 50,000-row one (1 / 0.91
 
 #### 8.3.8 Results of the diagnostic reads
 
-In the worker's chat the user approved the eleven jobs first listed there on 2026-12-06 ("11개 모두 승인"); the supervising session submitted every job. Changes to the list of section 8.3.7 after the first results, each made before the job it concerns: R3 was not run, because (c) answers it (below); the stage-3 weights were also read at 50,000 rows (the supervising session's proposal) and at 500,000 rows; (a1) ran before (a3).
+In the worker's chat the user approved the eleven jobs first listed there on 2026-12-06 ("11개 모두 승인"); the supervising session submitted every job, the added ones under the approval it reports from its own chat. Changes to the list of section 8.3.7 after the first results, each made before the job it concerns: R3 and R2 were not run, because (c) and (a3) answer them (below); the stage-3 weights were also read at 50,000 and at 500,000 rows; (a1) ran before (a3); section 8.3.9 lists what was added after the first draft.
 
 Jobs (one H100 each, commit `29aab8a`, (c) at `386f706`; seconds from the job records):
 
@@ -439,32 +439,52 @@ Jobs (one H100 each, commit `29aab8a`, (c) at `386f706`; seconds from the job re
 |---|---|---|---|---|
 | (c) stage-3 weights, 200,000 rows | `<job_id>` | `<run_id>` | 2,076 | 0.58 |
 | (a1) row ICL capped, 200,000 rows | `<job_id>` | `<run_id>` | 2,117 | 0.59 |
+| (a3) row ICL and column summaries capped, 200,000 rows | `<job_id>` | `<run_id>` | 2,116 | 0.59 |
 | (b) 50,000 rows at the temperature of 200,000 | `<job_id>` | `<run_id>` | 663 | 0.18 |
 | stage-3 weights, 50,000 rows | `<job_id>` | `<run_id>` | 633 | 0.18 |
+| probe at 200,000 rows | `<job_id>` | `<run_id>` | 1,034 | 0.29 |
+| probe at 50,000 rows | `<job_id>` | `<run_id>` | 352 | 0.10 |
+| probe at 10,000 rows | `<job_id>` | `<run_id>` | 272 | 0.08 |
 
 
-Every split ran in every job; none failed or was imputed. Error over the 200,000-row control of the 1.5 weights (`paired_large.py`; the two references are unit A's runs `<run_id>` and `<run_id>`):
+Every split ran in every job; none failed or was imputed. The probe at 200,000 rows has the control's setting and reproduces the control's errors on its two datasets bit for bit, on another node type and with this branch's code. Error over the 200,000-row control of the 1.5 weights (`paired_large.py`; the two references are unit A's runs `<run_id>` and `<run_id>`):
 
-| Dataset | 1.5 at 50,000 rows | 1.5 at 10,000 | (c) stage 3 at 200,000 | Stage 3 at 50,000 | (a1) row ICL capped at 200,000 | (b) 50,000 rows, temperature of 200,000 |
-|---|---|---|---|---|---|---|
-| rossmann_store_sales (temporal) | 0.784 | 0.855 | 0.769 | 0.788 | **1.526** | 0.979 |
-| electric_motor_temperature (grouped) | 0.895 | 0.767 | 0.988 | 0.922 | 0.857 | 0.972 |
-| climate_model_weather_1m (temporal) | 0.960 | 1.000 | 0.920 | 0.964 | 0.945 | 1.238 |
-| mercari_price_suggestion_1m (random) | 0.960 | 0.994 | 0.939 | 0.960 | 0.959 | 1.068 |
-| allstate_claims_severity (random) | 0.982 | 0.998 | 0.976 | 0.981 | 0.985 | 1.167 |
-| **G, five datasets** | 0.913 | 0.918 | **0.9145** | 0.920 | 1.031 | 1.080 |
-| G without rossmann | 0.949 | 0.934 | 0.955 | 0.956 | **0.935** | 1.107 |
-| G without electric_motor | 0.918 | 0.959 | 0.897 | 0.919 | 1.080 | 1.109 |
+| Dataset | 1.5 at 50,000 rows | 1.5 at 10,000 | (c) stage 3 at 200,000 | Stage 3 at 50,000 | (a1) row ICL capped | (a3) both capped | (b) 50,000 rows, temperature of 200,000 |
+|---|---|---|---|---|---|---|---|
+| rossmann_store_sales (temporal) | 0.784 | 0.855 | 0.769 | 0.788 | **1.526** | 0.805 | 0.979 |
+| electric_motor_temperature (grouped) | 0.895 | 0.767 | 0.988 | 0.922 | 0.857 | 0.813 | 0.972 |
+| climate_model_weather_1m (temporal) | 0.960 | 1.000 | 0.920 | 0.964 | 0.945 | 0.972 | 1.238 |
+| mercari_price_suggestion_1m (random) | 0.960 | 0.994 | 0.939 | 0.960 | 0.959 | 0.952 | 1.068 |
+| allstate_claims_severity (random) | 0.982 | 0.998 | 0.976 | 0.981 | 0.985 | 0.994 | 1.167 |
+| **G, five datasets** | 0.913 | 0.918 | **0.9145** | 0.920 | 1.031 | **0.9036** | 1.080 |
+| G without rossmann | 0.949 | 0.934 | 0.955 | 0.956 | 0.935 | 0.930 | 1.107 |
+| G without electric_motor | 0.918 | 0.959 | 0.897 | 0.919 | 1.080 | 0.928 | 1.109 |
 
 Against the decisions written before the runs:
 
-- **(c): the loss is gone with the stage-3 weights.** G 0.9145 (bootstrap interval over the five datasets 0.836 to 0.973), 5 of 5 better; recovery $\rho = \ln 0.9145 / \ln 0.9133 = 0.985$. By the rule ($\rho \ge 0.3$, G below 0.99), a long-context stage gets its estimate in section 9. This also corrects the wrap-up's reading that stage 3 had "no measured support" on the large tables (`weakness-research-1-5.md` §3.3): that read was at 50,000 rows, where there is no loss to remove, and the stage-3 weights are level with 1.5 there here too (1.007, interval 1.000 to 1.019).
 - **(b): the temperature alone reproduces the loss, and more.** With the same 50,000 rows and the temperatures of 200,000, the error is 1.182 times that of the 50,000-row reference (interval 1.116 to 1.248), worse on 5 of 5 tables: climate 1.289, rossmann 1.249, allstate 1.188, mercari 1.112, electric_motor 1.086. The rule asked for more than 1%; the loss at 200,000 rows is 9.5%, so the temperature's share is $\ln 1.182 / \ln 1.095 = 1.8$ times the net loss. The rest is the rows: at the same temperature, 200,000 rows are 7.4% better than 50,000 (1 / 1.080). **R1 is confirmed for regression.**
-- **(a1): a cap is not the remedy.** Capping $\log n$ at its trained maximum in the row ICL recovers four tables beyond their 50,000-row level (G without rossmann 0.935 against 0.949) and makes `rossmann_store_sales` 53% worse. Over the five datasets $\rho$ is negative. So the sharpness that hurts four tables is needed by the fifth. That table has a store identifier with 1,115 values (`large-table-research.md` §1): a query's own store is about 180 rows of 200,000, a fixed handful that a softer attention loses to the other 199,800 (section 8.3.2). The reading "the model must find the rows of the same store" is an inference from the table's columns; the probe below is its check.
-- **Stage 3 with the same temperatures.** The stage-3 weights' $a_h$ differ from 1.5's by at most 0.0014 (section 3.6), so at 200,000 rows both networks attend with the same temperatures. One loses 9.5% and the other nothing. What 2,000 steps on long tables changed is how queries, keys and the layers after them work at that sharpness. Capping removes the sharpness and with it what one table needs; training at length keeps it and makes it harmless.
-- **Do more rows help once the loss is gone?** With the stage-3 weights, 200,000 rows against 50,000 rows: 0.994 over the five datasets; 0.976 on the four that are not grouped (climate 0.955, rossmann 0.975, mercari 0.978, allstate 0.995); 1.071 on the grouped one. So four times the rows are worth about 2.4% on tables whose test rows resemble the context, and grouped splits prefer short contexts whatever the weights.
-- **R3 (the code path) is closed without a run.** The stage-3 weights went through the same large-table path as the control (the same setting and 16 GiB state budget) and show no loss; a path that changed values would change them for both.
-- Pending: (a3), (a2), the R4 and R2 arms, the probe and the stage-3 weights at 500,000 rows.
+- **(a3): holding both temperatures at their trained maximum removes the loss, with no training.** G 0.9036 (interval 0.836 to 0.977), 5 of 5 better; recovery $\rho = \ln 0.9036 / \ln 0.9133 = 1.12$, above the rule's 0.3. The 1.5 weights at 200,000 rows with the cap are 1.1% better than at 50,000 rows without it.
+- **(a1): a cap in one of the two attentions is a mismatch.** With the row ICL alone capped, four tables recover and `rossmann_store_sales` is 53% worse. With both capped it is 0.805. So its collapse in (a1) is the combination, column summaries at the temperature of 200,000 keys feeding a row ICL at that of 8,293, which no training table and no other arm contains. An earlier reading of this arm, that the table needs sharp attention to find a query's store, is refuted by (a3). (a2), the cap in the summaries alone, is the mirror arm.
+- **(c): the stage-3 weights remove the loss too, with unchanged temperatures.** G 0.9145 (interval 0.836 to 0.973), 5 of 5 better; $\rho = 0.985$. Their $a_h$ differ from 1.5's by at most 0.0014 (section 3.6), so at 200,000 rows both networks attend with the same temperatures; one loses 9.5% and the other nothing. What 2,000 steps on long tables changed is how the network works at that sharpness. This corrects the wrap-up's reading that stage 3 had "no measured support" on the large tables (`weakness-research-1-5.md` §3.3): that read was at 50,000 rows, where there is no loss to remove, and the stage-3 weights are level with 1.5 there here too (1.007, interval 1.000 to 1.019).
+- **Two remedies, and they differ in what the rows are worth.** Against a 50,000-row context of the 1.5 weights, on the four tables that are not grouped: the cap at 200,000 rows is 1.1% worse (0.928 against 0.918), the stage-3 weights at 200,000 rows are 2.3% better (0.897). With the stage-3 weights themselves, 200,000 rows against 50,000 are 0.976 on those four (climate 0.955, rossmann 0.975, mercari 0.978, allstate 0.995). So the cap at the trained maximum removes the harm and gains nothing from four times the rows; training at length gains about 2%. Where the cap should sit is the sweep of section 8.3.9.
+- **The grouped table wants soft attention, whatever the rows.** `electric_motor_temperature_prediction` is best with 10,000 rows (0.767), then with both temperatures capped (0.813), the row ICL capped (0.857), 50,000 rows (0.895), and worst with the stage-3 weights at 200,000 rows (0.988). The softer the attention, the better. That is R5 on the one grouped table, on top of R1.
+- **R3 (the code path) and R2 (precision) are closed without their runs.** The stage-3 weights and the capped 1.5 weights went through the same large-table path in bf16 as the control and show no loss.
+
+**The probe** (`attention_summary.py`; the first 64 test rows of every prediction, all members; median over heads of $n_{\text{eff}}/n$ by layers, `rossmann_store_sales` / `climate_model_weather_forecasting_1m`):
+
+| Row ICL layers | 10,000 rows | 50,000 | 200,000 | 200,000, both capped (a3) | 50,000 at the temperature of 200,000 (b) |
+|---|---|---|---|---|---|
+| 0 | 0.94 / 0.95 | 0.92 / 0.93 | 0.91 / 0.91 | 0.94 / 0.94 | 0.91 / 0.91 |
+| 1 to 5 | 0.62 / 0.65 | 0.53 / 0.55 | 0.48 / 0.47 | 0.61 / 0.67 | 0.47 / 0.45 |
+| 6 to 11 | 0.29 / 0.30 | 0.22 / 0.22 | 0.16 / 0.15 | 0.34 / 0.34 | 0.17 / 0.15 |
+| 12 to 17 | 0.22 / 0.24 | 0.13 / 0.14 | 0.079 / 0.099 | 0.22 / 0.26 | 0.092 / 0.099 |
+| 18 to 23 | 0.22 / 0.24 | 0.17 / 0.16 | 0.12 / 0.13 | 0.23 / 0.25 | 0.19 / 0.17 |
+
+- **The first layer averages**, as its temperatures said it would (section 8.3.2).
+- **The share of the context a head attends to is set by the temperature.** 200,000 rows and 50,000 rows at the temperature of 200,000 have the same shares in the first 18 layers; 200,000 rows with the cap have the shares of 10,000 rows.
+- **Nothing freezes.** In layers 12 to 17 the median head attends to 2,169, 6,563 and 15,738 keys at 10,000, 50,000 and 200,000 rows on rossmann; heads with fewer than 10 keys are at most 9% of a layer group, and 1% to 3% at 200,000 rows. The toy model of independent scores (section 8.3.3) is wrong for this network. The manifold model fits the middle layers with a dimension of 6 to 8.5: the share goes 0.22, 0.13, 0.08 as $\tau$ goes 9.2, 10.8, 12.2 in units of $\gamma_h$.
+- **So the loss is not a shortage of keys.** At 200,000 rows the middle layers still average over 15,000 rows. What moves is the share, from 0.22 at the longest trained context to 0.08, and the regression readout is that sensitive to it: in (b) a drop from 0.13 to 0.09 costs 18%.
+- **Pending:** (a2), the two R4 arms, the stage-3 weights at 500,000 rows, and the reads of section 8.3.9.
 
 
 #### 8.3.9 Two further reads (written before they ran, 2026-12-06 12:25 UTC)
@@ -608,7 +628,7 @@ Where the tabular line stands on fev-bench (100 tasks, SQL skill): TabPFN-TS on 
 |---|---|---|---|---|
 | Cell encoder | none in kind (TabPFN-3.5's, twice as wide) | rank features saturate beyond the context's range | D1 agrees, not isolated | effect of ECDF features alone |
 | Column/row layout | interleaved: the whole context state is needed between block pairs | wide large tables are bound by memory and copies | 73% of the time is copies; 1M × 771 does not fit | the recompute path and subset summaries are not built |
-| Temperature and length | $a_h \log n$, no constant, no bound; trained to 8,293 rows | regression loses beyond the trained range; classification degrades gracefully | (b): the temperature alone costs 18%; stage 3 removes the loss with the same $a_h$ | the size of the gain from more rows; classification |
+| Temperature and length | $a_h \log n$, no constant, no bound; trained to 8,293 rows | regression loses beyond the trained range; classification degrades gracefully | (b): the temperature alone costs 18%; a cap of both temperatures, or the stage-3 weights, remove the loss | where the cap should sit; what more rows are worth; classification |
 | Output head | quantiles read as buckets, clipped inverse, saturating target code | predictions stay in the context's target range | D1's cap measured; TabArena regression is strong | heavy-tailed targets |
 | Prior | no time, no groups, targets within 4 sd | weak where test rows are not exchangeable | forecasting yes; temporal splits are mostly size; grouped splits are their own effect | mixed training |
 | Curriculum | no stage 3 | the loss point moves with the trained length | agrees ((c)) | steps and rows needed |
@@ -618,84 +638,119 @@ Where the tabular line stands on fev-bench (100 tasks, SQL skill): TabPFN-TS on 
 
 ## 9. Directions
 
-The user's two weaknesses are the unit: **W1**, tables of 100,000 to a million rows (error and time), and **W2**, forecasting. Each row gives the mechanism, the evidence by kind (derived here, measured by us, read in a paper), what would have to be built, the cost and where the cost comes from, and the cheapest experiment that decides it with the decision for each outcome. Rows that train nothing come first in each track. Effects are stated in the unit the evidence has; where there is none, the row says "not known". No run of this section is approved; the costs are for the decision.
+The user's two weaknesses are the unit: **W1**, tables of 100,000 to a million rows (error and time), and **W2**, forecasting. Each row gives the mechanism, the evidence by kind (derived here, measured by us, read in a paper), what would have to be built, the cost and where the cost comes from, and the cheapest experiment that decides it with the decision for each outcome. Rows that train nothing come first in each track. No run of this section is approved; the costs are for the decision.
 
-**The size of what is measured so far.** The stage-3 weights remove the long-context loss, and that is not the same as a gain over what inference already does. Against the existing prescription (the 1.5 weights with 50,000-row contexts for regression), the stage-3 weights at 200,000 rows are level on the five tables (1.001) and 2.3% better on the four that are not grouped (0.977). So the measured gain of retraining for W1 is about 2% of error on large regression tables, on top of PR #72. Whether more length gives more is what the 500,000-row read decides (section 8.3.8).
+### What can be expected, in the user's units
+
+**W1, error.** The yardstick is TabSil's error over TabPFN-3.5's on BeyondArena's 22 datasets with at least 100,000 training rows (G over datasets): 1.077 on 2026-12-04, 1.040 with PR #72's per-member contexts, 1.020 with its TF-IDF option as well (`weakness-research-1-5.md` §3.1). The candidates of track A act on the regression part, 9 of the 22:
+
+- Removing the long-context loss is measured two ways (the cap, the stage-3 weights). Neither moves the yardstick by itself: PR #72 already avoids the loss by reading 50,000 rows.
+- What is gained beyond PR #72 is what more rows are worth once the loss is gone. Measured so far: nothing with the cap at the trained maximum, 2.3% of error with the stage-3 weights on the four tables that are not grouped. On the yardstick, 2.3% on 9 of 22 datasets is about 1% of G, from 1.020 to about 1.01. That is an estimate from four tables.
+- It grows if classification gains as well (13 of the 22; section 8.3.9), if a cap at a better key count carries the rows' worth (the sweep; arm (b) prices the rows at 7.4%), or if more length gives more (the 500,000-row read).
+- In BeyondArena's large-subset Elo: not known. The subset moved from 820 to 948 when the error fell by 5.3% (`weakness-research-1-5.md` §3.2), with an interval of about ±90.
+- For scale: no published tabular foundation model is strong here. TabPFN-3.5: "Tuned and ensembled MLPs retain the highest performance on grouped, temporal, and large datasets" (2609.17895 §2.2). Kumo-Tabular: "On tables with more than 100K training rows, it ranks ninth" (2611.23001 §9). The BeyondArena paper finds more than 100,000 training rows one of the two properties that significantly worsen the best foundation model's rank (2606.30410 App. D.4).
+
+**W1, time.** Two things bind, and they are different (section 6).
+
+- Wide tables: the cell state. A3 removes that limit.
+- Every table: the row ICL, in which each training row attends to all others in 24 layers: 0.24 ns per pair, so $2.4 \cdot 10^{-10} n (n + m)$ s per member. At a million rows and 250,000 test rows that is 300 s per member, 40 minutes for the 8 members, whatever else is done.
+- "A million rows of context in minutes" is therefore possible today only with one member on a table of up to about 100 columns (about 5 minutes of row ICL and 1 to 2 before it). It is not possible with 8 members, nor on wide tables before A3.
+- The levers within the architecture: fewer members (on TabArena-Lite with the v1 weights, 4 members cost 11 Elo and 1 member 81, with the prediction time falling from 0.81 to 0.49 and 0.19 s per 1,000 rows; MLflow runs `tabsil-main-arena-time-n{4,2,1}`, 2026-11-25); per-member contexts, which make the cost linear in the rows used (PR #72: 6.7 times less time at 50,000 rows).
+- Beyond the architecture: a row ICL that is not quadratic. TabPFN-3.5 states its own limit, "All scale quadratically in the number of training rows for datasets larger than 128k rows" (2609.17895 §2.6). InducedTFMs report 15.5 times the speed of TabICLv2 at 320,000 rows with induced attention, for classification, and "Regression and longer training stages are untested here" (2611.32504 §5, §6). TabPFN-4's pages were not read.
+
+**W2.** The measured rows (B0, B3) reach the level of TabPFN-TS on TabPFN v2 on the 10-task suite. On the full board that line stood at 39.6 (TabPFN-TS) and 43.1 (TabPFN-TS-3) SQL skill against 47.3 for Chronos-2 in 2026-05 (2605.13986 Table 1). A second survey of 2026-12-06 recomputed the current result files and reports the leaders near 53.5 and TabPFN-TS-3 about 44th of 67; those files were not re-read for this report. So B0 to B3 aim at a place in the lower half of today's board; anything above is another kind of change (B4).
 
 ### Track A: large tables
 
-| Rank | Candidate | Kind | Expected effect on W1 | Cost |
+| Rank | Candidate | Kind | Effect on W1 | Cost |
 |---|---|---|---|---|
-| A0 | Per-member contexts, regression 50,000 rows and classification 200,000 (PR #72) | inference, done | measured: G 0.966 on the 22 large datasets against 2026-12-04; 6.7 times less time with 50,000 rows for both tasks | none |
-| A1 | Use the stage-3 end weights for long contexts | existing weights | measured: 2.3% lower error than A0's regression setting on 4 tables that are not grouped, level on TabArena; not known beyond 200,000 rows until the 500,000-row read | 0 to train; about 2 H100-h of reads |
-| A2 | Train the temperature's range without long tables: draw the key count the temperature reads as $kn$, $k$ up to 120, in a short stage at stage-2 sizes | fine-tune of all weights | not known; if the loss is the temperature's alone, the same as A1 at 200,000 rows and a trained range up to a million rows | about 60 H100-h per run (27.1 H100-h per 1,000 stage-2 steps on 32 GPUs, measured), two runs with the control |
-| A3 | Compute the context of wide tables without the host state (recompute; or summaries from a subset) | inference code | time: 500 s to 204 s per member at 200,000 × 771 on an 8x node, and a million rows of a wide table become possible; error: none by itself | 0 to train; about 2 H100-h of profiling |
-| A4 | A long-context stage built for it: 10,000 or more steps at up to 60,000 rows, as TabICLv2 and Kumo-Tabular, or rows beyond 60,000 with few features | additional stage | not known beyond A1's 2%; decided by the 500,000-row read | 137 H100-h per 1,000 steps on 32 GPUs at up to 60,000 rows (measured); 1,370 for 10,000 steps |
-| A5 | A temperature per task, or a form with a constant term | fine-tune of the scales, or retraining | decided by the R4 arms (section 8.3.8) | small if the scales alone |
-| A6 | Grouped splits in the prior | prior, retraining | grouped tables only (3 of the 22 large datasets); not known | a stage-2-size run |
-| A7 | A staged encoder or a sub-quadratic row ICL | from scratch | not known | at least the 3,860 H100-h of the 1.5 recipe |
+| A0 | Per-member contexts, regression 50,000 rows and classification 200,000 (PR #72) | inference, done | measured: G 0.966 on the 22 large datasets; 6.7 times less time at 50,000 rows for both tasks | none |
+| A1 | Cap the key count that the temperatures read, in the row ICL and the column summaries together | inference: the model's code, no training | measured at the trained maximum: the loss is gone (G 0.9036 on five tables at 200,000 rows), 1.1% better than a 50,000-row context over the five, 1.1% worse on the four that are not grouped. With a better cap: the sweep | none to train; reads below |
+| A2 | The stage-3 end weights as they are | existing weights | measured: 2.3% better than A0's regression setting on the four tables that are not grouped; level on TabArena | none to train |
+| A3 | The context of wide tables without the host state (recompute; or summaries from a subset) | inference code | time and memory: 500 s to 204 s per member at 200,000 × 771 on an 8x node; a million rows of a wide table become possible | none to train; about 2 H100-h of profiling |
+| A4 | A long-context stage, as short as suffices | additional stage | at least A2's; how short is the step-1,000 read (section 8.3.9) | 137 H100-h per 1,000 steps on 32 GPUs at up to 60,000 rows (measured) |
+| A5 | A temperature per table, fitted on held-out context rows | per-table calibration at inference | not known; (a3) and the sweep say the temperature is the lever | per table, a few forward passes over held-out rows |
+| A6 | A temperature form that saturates, in the next training from scratch | architecture | not known; it would make A1 unnecessary | none by itself |
+| A7 | Grouped splits in the prior | prior, retraining | the grouped tables (3 of the 22); not known | a stage-2-size run |
+| A8 | A staged encoder or a row ICL that is not quadratic | from scratch | time; error not known | at least the 3,860 H100-h of the 1.5 recipe |
 
-**A1. The stage-3 weights as they are.**
-- *Mechanism.* 2,000 steps on tables of up to 60,000 rows left every $a_h$ where it was (section 3.6) and changed how the rest of the network responds to sharp attention over many keys.
-- *Evidence.* Measured: at 200,000 rows G 0.9145 against the 1.5 weights at 200,000 (5 of 5 tables), level with 1.5 at 50,000 rows (1.007) and on TabArena (0.9995, `v2-top5-results.md`). With these weights four times the rows lower the error by 2.4% on the four tables that are not grouped and raise it by 7% on the grouped one (section 8.3.8).
-- *To build.* Nothing: `runs:/<run_id>/model/final.pt`. Shipping them is a release decision (a Hub upload and which estimator loads them).
-- *Deciding reads.* (i) The 500,000-row read (submitted; section 8.3.8). (ii) Per-member contexts of 200,000 rows for regression with these weights on the 9 large regression datasets, against A0 at the same protocol (about 1.5 H100-h, from unit A's job times). If (ii) is at most 0.98 with its interval below 1: the weights are worth a release as the regressor for large tables. If level: A0 stays, and the weights matter only as evidence for A2 and A4.
+**A1. A cap on the temperature's key count.**
+- *Mechanism.* Beyond the trained range, $a_h \log n$ makes every head attend to a smaller share of the context than the network was trained with (section 8.3.8, the probe). Reading $\min(n, n_{\max})$ instead of $n$ holds the share where training left it. Both attentions over rows must be capped together ((a1)).
+- *Evidence.* Measured: (a3), (a1), (b), the probe. Read: other models bound this scale by construction (Causilo's bounded QASSMax, LimiX-2's truncated $(1 + w_h \log n)\beta_h$; section 8.3.4), and in language models "calibrating one temperature per model and length" repairs an "8–15%" miscalibration at 3.7 times the trained length (2611.31113, abstract; another architecture and task).
+- *To build.* An inference option of the model, the cap, and the value shipped with the weights. A change of `tabsil`, so the user's decision. Within the trained range nothing changes.
+- *Deciding reads.* (i) The sweep (section 8.3.9): the cap at 20,000 and 50,000 keys. (ii) The cap on the large classification tables, which no arm has yet: the six datasets of section 8.3.9 at the cap the sweep prefers, about 0.9 H100-h. (iii) A guard on TabArena for the tables above the cap (at least the 15 datasets above 10,000 training rows if the cap is 8,293; a handful if it is 50,000): `--suite tabarena` with the flag, about 1.9 H100-h.
+- *Decision.* By the sweep's rule. If the cap at 50,000 keys is at most 0.895 against the control with every ungrouped table at or below its 50,000-row value, the cap replaces the short context for regression. If it only matches the 50,000-row context, it is an equal alternative whose one advantage is the grouped tables.
 
-**A2. Training the temperature's range without long tables.**
-- *Mechanism.* By the identity of section 8.3.6, a forward pass in which the temperatures read $kn$ keys is the forward pass on the context repeated $k$ times. Drawing $k$ per table (log-uniform from 1 to about 120, so that $8{,}293 \cdot 120 \approx 10^6$) trains the network on the sharpness of contexts up to a million rows at the price of stage-2 tables. It does not train on the information of long contexts; arm (b) says the sharpness is what hurts.
-- *Evidence.* Derived: the identity (tested). Measured: (b), the temperature of 200,000 rows on a 50,000-row context costs 18% (5 of 5 tables), more than the loss at 200,000 rows itself; (a1), a cap is not the remedy, because one table needs the sharpness; (c), exposure to longer contexts repairs it without moving $a_h$. Read: in language models an 8K-trained model is "8–15% miscalibrated at 30k" in its attention temperature and "calibrating one temperature per model and length" repairs it (2611.31113, abstract). That is another architecture and another task.
-- *To build.* An argument of the model's forward that multiplies the key count the temperatures read, and a training option that draws it. The first is a change of `tabsil` (the diagnostic flag does the same from outside, for inference only), so it needs the user's word.
-- *Cost.* A stage-2-size fine-tune from the 1.5 weights: 27.1 H100-h per 1,000 steps on 32 GPUs (measured in 3.2). How many steps are needed is not known: the stage-3 trial's step-1,000 checkpoint exists (`runs:/<run_id>/checkpoints/step_0001000.pt`), and reading it at 200,000 rows on the five tables (0.6 H100-h) says whether 1,000 steps were enough there.
-- *Deciding experiment.* The fine-tune against a control of the same steps without the draw, both read on the five tables at 50,000, 200,000 and 500,000 rows and on TabArena's every split (about 5 H100-h of reads per run). Recovery at 200,000 rows of at least 0.7 with TabArena within the noise of two runs (0.1% to 0.5%): the long-context loss is bought at stage-2 prices, and A4 is needed only for what more rows add. Recovery below 0.3: stage 3 taught something the sharpness does not contain, and A4 is the route.
+**A2. The stage-3 weights as they are.**
+- *Mechanism.* 2,000 steps on tables of up to 60,000 rows left every $a_h$ where it was and changed how the rest of the network works at the sharpness of long contexts.
+- *Evidence.* Measured: (c) and the read at 50,000 rows; level on TabArena (G 0.9995, `v2-top5-results.md`).
+- *To build.* Nothing: `runs:/<run_id>/model/final.pt`. Shipping them is a release decision.
+- *Deciding reads.* The 500,000-row read and the classification read (sections 8.3.8, 8.3.9); then per-member contexts of 200,000 rows for regression on the 9 large regression datasets against A0 at the same protocol (about 1.5 H100-h, from unit A's job times). At most 0.98 with its interval below 1: worth a release as the weights for large tables. Level: A0 or A1 stay, and these weights are evidence for A4 only.
+- *A1 and A2 together* are not measured: the stage-3 weights with a cap at their own trained maximum (48,600 keys) read contexts beyond 200,000 rows at a temperature they know. That is the 500,000-row read with one flag, and the natural next arm if that read shows a loss.
 
 **A3. Wide tables without the host state.**
 - *Mechanism and evidence.* Section 8.2: derived from the measured per-cell time and copy rates; TabPFN-3 does the staged counterpart (2605.13986 §2.4.1). Not built.
 - *To build.* A third path next to `_rows_interleaved_offload` that recomputes, with the equality tests the offload path has; optionally summaries from a row subset as an approximation, read against the exact path on the wide tables at 50,000 rows first.
-- *Effect.* It removes a limit; it lowers no error. With it, a million rows of a 771-column table cost about 17 minutes per member before the row ICL and 5 in it. The row ICL then binds for every table: 40 minutes for 8 members at a million rows. Fewer members, or per-member contexts, are the levers there; a sub-quadratic row ICL is A7.
+- *Effect.* It removes a limit; it lowers no error. With it, a million rows of a 771-column table cost about 17 minutes per member before the row ICL.
 
-**A4. A long-context stage.**
-- *Evidence.* Measured: the trial ((c)). Read: TabICLv2's rank on datasets above 10,000 samples goes from 5.50 to 4.71 with its stage 3 (2602.11139 App. B); Kumo-Tabular's stage 3 "adds at most 23" Elo on boards that have few tables beyond its 60,000 rows (2611.23001 §7).
-- *Cost.* Measured for the trial's setup: 137 H100-h per 1,000 steps. Rows beyond 60,000 are extrapolated: the row ICL of a 200,000-row table costs about 11 times that of a 60,000-row one.
-- *Decision.* Only after the 500,000-row read and A2. If the stage-3 weights are better at 500,000 rows than at 200,000 by 2% or more on both tables, length in training pays and a continuation of the trial is priced for the user. If they are level or worse, the trial already holds what 60,000-row tables give.
+**A4. A long-context stage, as short as suffices.**
+- *What is known.* A stage 3 works: 2,000 steps removed the loss at 200,000 rows. What is not known is how few steps do, and what more length adds.
+- *Evidence.* Measured: (c). Read: TabICLv2's rank on datasets above 10,000 samples goes from 5.50 to 4.71 with its stage 3 (2602.11139 App. B); Kumo-Tabular's stage 3 "adds at most 23" Elo on boards with few tables beyond its 60,000 rows (2611.23001 §7).
+- *Cost.* Measured for the trial's setup: 137 H100-h per 1,000 steps. A stage of 500 steps is 69 H100-h. Rows beyond 60,000 are extrapolated: the row ICL of a 200,000-row table costs about 11 times that of a 60,000-row one.
+- *Decision.* The step-1,000 read first (section 8.3.9). If half the schedule already removed the loss, a stage of 500 to 1,000 steps with its own schedule is the candidate, against a same-steps control on stage-2 tables. If the 500,000-row read shows the stage-3 weights still gaining, rows beyond 60,000 are priced with a timing job. If A1's sweep carries the rows' worth without training, A4 is needed only for what a cap cannot give.
+- *A variant that is not proposed any more: training on the temperature's range without long tables.* By the identity of section 8.3.6, drawing a factor $k$ per table and letting the temperatures read $kn$ keys trains on the sharpness of long contexts at the price of short ones. But the target does not depend on $k$, so the best network under that training is the one whose output ignores it: it learns that sharpness beyond $\log n$ carries nothing. That is the cap's behaviour, which A1 gives without training, and it is the wrong lesson for real long tables, where more rows mean nearer neighbours. If it is ever run, it is as a share of a stage with real long tables, and its test is whether the tables that gain from rows (climate, mercari, rossmann with the stage-3 weights) still gain.
 
-**A5 to A7** are listed for completeness. A5 waits for the R4 arms. A6 has one fact behind it, that grouped tables prefer short contexts whatever the weights (section 8.5), and TabPFN-3.5's report that its grouped prior moved that slice (2609.17895 §3.3); nothing at TabSil's scale. A7 would give up the interleaved encoder that Kumo-Tabular's ablation ranks first, or replace the row ICL by a design whose regression accuracy no paper read here reports (InducedTFMs: "Regression and longer training stages are untested here", 2611.32504 §6).
+**A5. A temperature per table.** The user removed test-time adaptation from the code in PR #6 for adding time without a measured gain on the model of that day, and asked not to see it proposed again without new evidence on the current model. The evidence here is new and specific: one scalar, the key count the temperatures read, moves the error of a large regression table by 10% to 50% (the arms above), and its best value differs between tables (the grouped table wants the softest setting measured). A per-table fit of that scalar on held-out context rows costs a few forward passes, not a training, and uses every row. Read elsewhere: DiagScale "trains only 0.003–0.03% of model parameters and achieves gains comparable to full fine-tuning across three independently pretrained backbones" (2610.12005 §1); TFM-Retouche trains an input adapter through a frozen model with a guard that "falls back to the unmodified TFM when adaptation does not improve" (2605.06047 §3); Mitra-v2 fine-tunes per dataset in its released configuration (2609.04540 §3.5). The cheapest test needs no new run: from the sweep's arms, the per-table best cap against the best common cap. If the per-table best is better by more than 1% of G, a calibration step is worth building; the decision on inference time is the user's.
+
+**A6 to A8.** A6 follows from A1: a form that is bounded in $n$ by construction would not need a cap chosen after the fact; it matters only at the next training from scratch. A7 has one fact behind it, that the grouped table prefers soft attention and short contexts whatever the weights (section 8.3.8), and TabPFN-3.5's report that its grouped prior moved that slice (2609.17895 §3.3); nothing at TabSil's scale. A8 would give up the interleaved encoder that Kumo-Tabular's ablation ranks first, or replace the row ICL by a design whose regression accuracy no paper read here reports.
 
 ### Track B: forecasting
 
-| Rank | Candidate | Kind | Expected effect on W2 | Cost |
+| Rank | Candidate | Kind | Effect on W2 | Cost |
 |---|---|---|---|---|
 | B0 | The forecaster on the v1.2 weights (PR #70) | inference, done | measured: SQL Elo 1507 to 1583 on the 10 tasks | none |
 | B1 | Wrapper features not yet measured: 12 seasonal periods; the target one season earlier as a feature | inference | not known | about 0.6 H100-h per arm (one fev run took 0.56) |
-| B2 | Sorted-split tables as a share of a stage-2-size fine-tune, against a same-steps control | fine-tune of all weights | between 0 and the pilot's 6% of SQL; on TabArena near zero by the derivation, unmeasured | about 10 H100-h at the pilot's scale, about 110 at stage 2's (unit B's estimates) |
-| B3 | Forecaster-only weights (the pilot's) | existing weights | measured: SQL 5.7% and 6.4% lower than 1.5 (two seeds); 3% lower than B0 | none to train; a second weights file |
-| B4 | A prior of series (the TabPFN-TS-3 form), or attention over the series | prior or architecture | not known; the TabPFN-TS line stands at 43.1 SQL skill against 47.3 for Chronos-2 in the one table read | a generator, then fine-tunes of 2 to 3 H100-h |
+| B2 | The full fev-bench (100 tasks) for the 1.5 weights, the v1.2 weights and the pilot's | measurement | none; without it no forecasting row can be ranked | 5 to 10 H100-h per weights (unit B's estimate) |
+| B3 | Sorted-split tables as a share of a stage-2-size fine-tune, against a same-steps control | fine-tune of all weights | between 0 and the pilot's 6% of SQL; on TabArena near zero by the derivation, unmeasured | about 10 H100-h at the pilot's scale, about 110 at stage 2's (unit B's estimates) |
+| B4 | Forecaster-only weights (the pilot's) | existing weights | measured: SQL 5.7% and 6.4% lower than 1.5 (two seeds); 3% lower than B0 | none to train; a second weights file |
+| B5 | Beyond the TabPFN-TS line: four mechanisms | prior, adapter or architecture | not known | below |
 
 **B1.** The formulation cannot use the residual's memory (section 8.9). The one lag that needs no recursion over the horizon is the seasonal one: the target one period earlier is known for every horizon step up to a period. It is a wrapper change and is not in TabPFN-TS. The 12 periods are TabPFN-TS's current default. Each is one fev run against the default at the same weights; a candidate only if the suite's ratio is at most 0.98 with the window interval below 1.
 
-**B2.** The frame is TabPFN-3.5's: temporal structure belongs in the general model's prior, and a general checkpoint then matches a forecasting fine-tune (2609.17895 App. C.6). TabSil's cheap test of it is the mixed fine-tune that was never run: `sorted_split_prob` below 1 (PR #68) with the same steps for a control. Adopt for the next general weights if the fev ratio against the control is at most 0.97 with its window interval below 1 and TabArena is within the noise; if fev gains and TabArena loses, B3 remains the answer; if fev does not gain, the share was too small or the formulation binds, and B4 is the question.
+**B2.** The 10-task suite cannot rank neighbours: its Elo interval is ±150 to ±230 (`forecast-research.md`), and a study of forecasting leaderboards finds that even the full boards' "ten displayed places" hold "fewer than two resolvable steps" (2611.31619 §1). Before any forecasting training is decided, the weights in question are read on the 100 tasks.
 
-**B3** is measured and waits for the user's decision on a second weights file (`forecast-research.md` §4).
+**B3.** The frame is TabPFN-3.5's: temporal structure belongs in the general model's prior, and a general checkpoint then matches a forecasting fine-tune (2609.17895 App. C.6). TabSil's cheap test of it is the mixed fine-tune that was never run: `sorted_split_prob` below 1 (PR #68) with the same steps for a control. Adopt for the next general weights if the fev ratio against the control is at most 0.97 with its window interval below 1 and TabArena is within the noise of two runs; if fev gains and TabArena loses, B4 remains the answer; if fev does not gain, B5.
+
+**B4** is measured and waits for the user's decision on a second weights file (`forecast-research.md` §4).
+
+**B5, by mechanism.** None is measured for TabSil.
+- *Time in the general prior* (B3's frame): what TabPFN-3 and 3.5 did (2605.13986 §2.5; 2609.17895 App. C.6). To build: a series generator or the dynamic-SCM form; B3 is its cheapest test.
+- *Attention that knows order and the horizon.* ApolloPFN argues that TabPFN-TS "lacks appropriate temporal inductive biases" and adds "Full Attention for Horizon-Aware Forecasting" (2603.15802 §1, §3; its numbers were not read). For TabSil this means test rows that see each other and positions over the rows, both changes of the row ICL and so a retraining.
+- *An adapter on a frozen trunk.* Tafsut has adapter stages on a pretrained backbone (2611.38847 §4; numbers not read). On TabSil the classification and regression weights would stay bit for bit, so TabArena cannot move. To build: a small module on the regression head's inputs, trained on series; the cheapest test is the pilot's setup with the trunk frozen (2 to 3 H100-h).
+- *A sequence-native in-context forecaster.* Baguan-TS describes "sequence-native ICL on raw multivariate inputs" as the third way between tabularized features and sequence models (2603.17439, abstract). That is another model, not a change of this one.
 
 ### Across both tracks
 
-- **A2 and B2 can share a run.** Both are short fine-tunes of all weights at stage-2 sizes with a same-steps control. One control serves both.
-- **Not proposed:** per-table adaptation of the attention scales (the user removed the greedy and DiagScale options in PR #6); separate models per task (no evidence at equal compute); a regression head change (regression is the stronger task on TabArena, and the head's bounds bind in forecasting, where B2 addresses the cause).
+- **The order proposed.** For W1: decide A1 by the sweep and its two guards; read the stage-3 weights further (A2); build A3; then size A4 by the step-1,000 read. For W2: B1 and B2, then B3.
+- **A4 and B3 can share a control**: both are short stages of all weights at stage-2 or stage-3 sizes against the same steps without the change.
+- **Not proposed:** separate models per task (no evidence at equal compute); a change of the regression head (regression is the stronger task on TabArena, and the head's bounds bind in forecasting, where B3 addresses the cause).
 - **Smaller findings that need no decision now:** the target code saturates beyond a few standard deviations (section 3.7) and the prior clips targets at 4; a heavy-tailed prior exists unrun in PR #61. The first row ICL layer's temperatures have fallen to an average-everything regime (section 8.3.2).
 
 ## 10. Limits of this analysis, and sources
 
 **Limits.**
 
-- The diagnostic reads are five regression datasets, 7 splits, one seed, one pair of weights. A reseed moves their G by about 1% and one of them (`rossmann_store_sales`) by 5%. Effects of 10% and more are safe; the 2% of section 9 is measured on four tables and is at the edge of that resolution.
+- The diagnostic reads are five regression datasets, 7 splits, one seed. A reseed moves their G by about 1% and one of them (`rossmann_store_sales`) by 5%. Effects of 10% and more are safe; differences of 1% to 2% between two remedies are at the edge of that resolution.
 - The stage-3 weights are one run of one recipe. That 2,000 steps sufficed says nothing about fewer.
-- No arm changes the temperature for classification. The account of section 8.3.5 for classification is derived, not measured.
-- The toy models of section 8.3.3 assume how cosines are spread. They bracket the behaviour; they do not predict a number.
-- The recompute path, the subset summaries and the temperature draw of A2 are derived, not built. Their costs use measured constants of other paths.
+- No finished arm changes the temperature for classification. The account of section 8.3.5 for classification is derived, not measured.
+- The cap is measured at one value on five tables. TabArena with the cap is not measured.
+- The toy models of section 8.3.3 assume how cosines are spread; the probe decided between them after the fact.
+- The recompute path and the subset summaries are derived, not built. Their costs use measured constants of other paths.
 - Costs marked as extrapolated are not from a timing job on the setup that would run.
 - The comparison rests on the sections of the papers named in the text. A paper's silence in those sections is reported as "not given in the sections read", not as absence.
 
-**Read for this report** (arXiv HTML unless stated, 2026-12-06): TabPFN-3 technical report 2605.13986 (§2, §2.4.1, §2.5, §3.3, Table 1, Figure 5); TabPFN-3.5 technical report 2609.17895 (§2.6, §3, App. C.6); TabICLv2 2602.11139 (§3, §4, §5, §8, App. B); Kumo-Tabular 2611.23001 (§2, §4, §5, §7, §8, §9, App. A.6, Table 2); Mitra-v2 2609.04540 (§2.4, §3.5, §3.6, one appendix paragraph); LimiX-2 2609.17488 (§2, Figure 2); Causilo 2609.22866 (§2.3); TabFM 2609.37959 (§1, Figure 3); TabAbax 2611.00562 (§1); InducedTFMs 2611.32504 (results and limitations); the BeyondArena paper 2606.30410 (§5, App. D.4); TabPFN-TS 2501.02945 (§3, §6.1); Chronos-2 2510.15821 (§3); the attention-temperature paper 2611.31113 (abstract, §1); the `tabpfn-time-series` CHANGELOG (GitHub, PriorLabs).
+**Read for this report** (arXiv HTML unless stated, 2026-12-06): TabPFN-3 technical report 2605.13986 (§2, §2.4.1, §2.5, §3.3, Table 1, Figure 5); TabPFN-3.5 technical report 2609.17895 (§1, §2.2, §2.6, §3, App. C.6); TabICLv2 2602.11139 (§3, §4, §5, §8, App. B); Kumo-Tabular 2611.23001 (§2, §4, §5, §7, §8, §9, App. A.6, Table 2); Mitra-v2 2609.04540 (§2.4, §3.5, §3.6, one appendix paragraph); LimiX-2 2609.17488 (§2, Figure 2); Causilo 2609.22866 (§2.3); TabFM 2609.37959 (§1, Figure 3); TabAbax 2611.00562 (§1); InducedTFMs 2611.32504 (results and limitations); the BeyondArena paper 2606.30410 (§5, App. D.4); TabPFN-TS 2501.02945 (§3, §6.1); Chronos-2 2510.15821 (§3); the attention-temperature paper 2611.31113 (abstract, §1); DiagScale 2610.12005 (§1); TFM-Retouche 2605.06047 (§1, §3); ApolloPFN 2603.15802 (§1 and section titles); Tafsut 2611.38847 (section titles); Baguan-TS 2603.17439 (abstract); Vernier 2611.31619 (§1); the `tabpfn-time-series` CHANGELOG (GitHub, PriorLabs).
 
-**Not read** (named in the surveys of 2026-12-06, which were guides and not sources): TabPFN-4's pages; the Causilo 1.5 card; Chronos-3, TimesFM-2.5 and TimesFM-3; the fev-bench result files and the current leaderboard; TabPFN-3's appendices beyond the passages above (its training rows per stage were not found); TabICLv2's appendix H; the selection and compression papers (CRUMB 2606.11473, TabDivER 2611.37302, QCOC 2610.11784); DiagScale and test-time compute 2610.12005; TFM-Retouche 2605.06047; TempoPFN 2510.25502; the forgetting study 2610.08118 and Vernier 2611.31619 (opened, the cited numbers not found); FTFM 2610.25558; FirePFN; Seldon; ApolloPFN; Tafsut; Kumo-Tabular's code. A second round of surveys (`5-`, `6-`, `7-` in the same folder) arrived while this was written; its pointers were followed only where the text above cites a source.
+**Not read** (named in the surveys of 2026-12-06, which were guides and not sources): TabPFN-4's pages; the Causilo 1.5 card; Chronos-3, TimesFM-2.5 and TimesFM-3; the fev-bench result files and the current leaderboard; TabPFN-3's appendices beyond the passages above (its training rows per stage were not found); TabICLv2's appendix H; the selection and compression papers (CRUMB 2606.11473, TabDivER 2611.37302, QCOC 2610.11784); the numbers of DiagScale, TFM-Retouche (its appendix F), ApolloPFN, Tafsut and Baguan-TS; TempoPFN 2510.25502; the forgetting study 2610.08118 (opened, the cited numbers not found); FTFM 2610.25558; FirePFN; Seldon; Kumo-Tabular's code. A second round of surveys (`5-`, `6-`, `7-` in the same folder) arrived while this was written; its pointers were followed where the text above cites a source, and not otherwise.
 
-**Checks.** `training/scripts/report_checks/`: `c01_attention_length.py` (section 8.3), `c02_context_sampling.py` (8.7), `c03_state_cost.py` (6, 8.2), `c04_quantile_tails.py` (8.4), each seconds on a CPU and ending in assertions; `weights_facts.py` with `weights_facts_job.json` (sections 3.6 to 3.8, a CPU job that opens weight files and runs no model); `diagnostics.py` and `eval_report.yaml` (the reads of section 8.3.7). Tests: `training/tests/test_report_diagnostics.py`, `training/tests/test_report_weights_facts.py`.
+**Checks.** `training/scripts/report_checks/`: `c01_attention_length.py` (section 8.3), `c02_context_sampling.py` (8.7), `c03_state_cost.py` (6, 8.2), `c04_quantile_tails.py` (8.4), each seconds on a CPU and ending in assertions; `weights_facts.py` with `weights_facts_job.json` (sections 3.6 to 3.8, a CPU job that opens weight files and runs no model); `diagnostics.py`, `eval_report.yaml` and `attention_summary.py` (the reads of sections 8.3.7 to 8.3.9). Tests: `training/tests/test_report_diagnostics.py`, `training/tests/test_report_weights_facts.py`.
