@@ -234,6 +234,16 @@ The same 5% on all ten tasks would give 1661: the Elo follows how many tasks imp
 
 My recommendation: row 1 now (measured, free, a default the user owns). Rows 2 and 3 only after row 4, and only if the user wants a separate forecaster weights file; their extra over row 1 is +1 and +23 Elo, within this suite's interval, against the upkeep of a second file. Row 5 is the path to one weights file, at about 10 H100-h for a first answer, with no measured support yet. Rows 6 to 8 are measurements; row 6 is what any claim beyond this 10-task pool needs.
 
+### 4.1 Row 4: the second seed of the pilot
+
+Approved by the user on 2026-12-06 ("ㄱ" to the two decisions put to them: row 1 and row 4). Row 1 is a change of `tabsil` and goes to its own pull request against main. Row 4: the pilot's setup with seed 12 (`TABSIL_SEED=12`; another stream of prior tables, the same start), read on fev-bench (default recipe) and D1 (the three arms).
+
+Written before its run:
+
+- **Readings:** seed 12 / 1.5; seed 12 / seed 11, the spread of the fine-tuning on these windows; the quantile average of seed 12's and v1.2's forecasts against v1.2.
+- **Expected:** seed 12 / 1.5 near seed 11's 0.943. Tier 2's two stage-2 trainings differed by 0.5% in the task-mean SQL; a 2,000-step fine-tuning at batch 32 may differ more, so a spread of 1% to 2% would not be a surprise.
+- **Decision:** row 2 holds if seed 12 / 1.5 has a window interval below 1 and its SQL Elo is at least 1583; row 3 holds if the average of seed 12's and v1.2's forecasts beats v1.2 with the window interval below 1 and an Elo above 1583. A row that fails stays unconfirmed, and row 1 is then the only recommendation for it.
+
 ## 5. Not measured
 
 - **Why TabPFN-TS (v2) is better on the four weak tasks.** Only its per-window SQL and MASE are on file (fm-agent-bench), not its quantiles, and it was not run on D1. The guess in section 1.2 (it holds a level where TabSil falls back) is untested.
