@@ -92,3 +92,72 @@ The text subset's 1102 (20th of 41) in `docs/benchmark-results.md` and the card 
 ### 4.3 Speed: fast per 1,000 rows, slow only above 100,000 rows
 
 The card says one split of a million-row table takes more than an hour to predict, which is true of the 2026-12-04 setting. Over all of BeyondArena the same run is among the fastest methods per 1,000 rows (TabArena's median time per 1K rows in the run's `comparison.csv`): prediction 0.374 s, 11th fastest of 41 (TabPFN-3.5 1.308 s, Kumo-Tabular 0.774 s), fit 0.41 s, the fastest of 41 (fit stores the train context; TabPFN-3.5 5.72 s, Kumo-Tabular 7.99 s). The 39 splits of the 22 large datasets took 81% of the run's split time (8.3 of 10.2 GPU-h), and 62% of that job's GPU time was idle GPUs behind the eval queue's host-memory estimate, fixed in #69 (`large-table-research.md` section 2). With one 50,000-row context per member for both tasks, the 39 splits take 4,471 s of fit and predict instead of 29,836 s.
+
+## 5. Decisions for the user
+
+Each row: what it gains (measured or estimated, in the unit the evidence has), what it costs, and what it touches. None is done on this branch; the branch changes one default, the forecaster's weights (#70, approved 2026-12-06).
+
+| # | Decision | Gain | Basis | Cost | Touches |
+|---|---|---|---|---|---|
+| 1 | Per-member contexts as the default (`max_context_rows` 50,000 for regression, 200,000 for classification, `context_sampling="per_member"`) | BeyondArena's 22 large datasets G 0.966 against 2026-12-04 (regression 0.927), TabSil / TabPFN-3.5 1.077 → 1.040; Elo in section 3; TabArena unchanged | measured (unit A; composed in section 3) | no GPU; fit and predict faster on 1M-row regression tables, the same on classification up to 200,000 rows | `tabsil.recipe.INFERENCE`, every fit above the caps; the package version; the BeyondArena tables of the card and `docs/benchmark-results.md` |
+| 2 | TF-IDF text features as the default (`text_features="tfidf"`) | 16 text datasets G 0.895, TabSil / TabPFN-3.5 1.121 → 1.003; harness Elo +17 overall, +146 on the text subset; **none on the official board** (its pipeline gives TabSil embeddings, not strings); TabArena unchanged (section 3, probe) | measured (unit C; probe here) | no GPU; on text tables fit 4-5 times and predict 2-4 times as long | as row 1; a user's table with free-text `object` columns changes |
+| 3 | Rows 1 and 2 together | section 3 | measured here | as rows 1 and 2 | as rows 1 and 2 |
+| 4 | The small-context outlier score as the default (`context_rows=64`) | ADBench suite +0.093 AUROC (Elo 890 → 1055), but chosen on those tables; 6 held-out tables −0.002 (`letter` −0.19) | measured (unit D) | no GPU now; a larger held-out check is about 1 H100-h per 6 tables | `TabSilUnsupervised.outlier_score`, the ADBench row of `docs/task-results.md`. Not recommended on this evidence |
+| 5 | Forecaster-only weights on the Hub (the sorted-split pilot), alone or averaged with v1.2 | over #70 (v1.2, 1583): +1 / +22 Elo alone, +23 / +33 averaged (two seeds), SQL about 3% lower; within the suite's Elo interval | measured (unit B, two seeds) | 0 H100-h; a Hub upload with its card; averaging doubles forecast time | the Hub, `HUB_REPOS["forecast"]` |
+| 6 | Release 0.2.3: #66 (device move), #70 (forecaster on v1.2) and whatever rows 1-5 the user picks; the result tables and the card | the fixes; the texts of section 4 corrected | | the release steps; the card's BeyondArena and forecasting text, `README.md`, `docs/pypi.md`, `docs/task-results.md`, `docs/benchmark-results.md` | the package version, PyPI, the Hub card |
+| 7 | Training-sized next steps | see below | | | the weights |
+
+Row 7, what is known about each (none is proposed for a run here):
+
+- **A training stage on long regression tables** (unit A's row 3): aims at regression getting worse beyond about 50,000 context rows. Section 3's stage-3 read is its evidence. Cost extrapolated without a timing job: stage 3 cost 137 H100-h per 1,000 steps on 32 GPUs at up to 60,000 rows, and at 200,000 rows a table's row attention costs about 11 times as much.
+- **A mixed forecast fine-tuning** (unit B's row 5): one weights file for every task; gain between 0 and the pilot's on fev-bench, near zero on TabArena by derivation, both unmeasured; about 10 H100-h at the pilot's scale, about 110 at stage 2's.
+- **Regression and small tables against the top of TabArena** (found by the supervising session on 2026-12-05, not dispatched): on TabArena-Lite TabSil is ahead of the top-5 mean on 1 of 13 regression datasets; matching Kumo-Tabular-M on regression would be about +23 live Lite Elo (a what-if); tables under 2,000 rows are 3.2% behind the top-5 mean. The one inference-only attempt (`trim8`) failed its gate on 2026-12-02; the known levers are retraining-sized.
+
+## 6. The integration branch
+
+`Aiden-Jeon/weakness-wrapup`, from `origin/main` (9df76c7, equal to `dev-v2` on 2026-12-06), with the six branches merged in this order with `git merge --no-ff`, so their commits are kept and each pull request is marked merged when this branch reaches main by a merge commit:
+
+| PR | Branch | Base | Content |
+|---|---|---|---|
+| #66 | `Aiden-Jeon/small-fixes` | main | train contexts follow the estimator's device |
+| #67 | `Aiden-Jeon/outlier-small-contexts` | main | `outlier_score(context_rows=64)` option |
+| #70 | `Aiden-Jeon/forecaster-v1.2` | main | the forecaster downloads the v1.2 weights (the one default change) |
+| #69 | `Aiden-Jeon/large-table-research` | main | per-member contexts, eval flags, the large-table report |
+| #71 | `Aiden-Jeon/text-columns` | main | TF-IDF text features, the harness's text columns, the text report |
+| #68 | `Aiden-Jeon/forecast-research` | dev-v2 | the forecast report, `SortedSplit` / `OutlierTable` prior options (off by default) |
+
+Conflicts and how they were resolved:
+
+- `tests/test_ensemble.py` (merging #69): #66's two device tests and #69's three context tests were added at the same place; both kept.
+- `src/tabsil/inference/ensemble.py` (merging #71): the module docstring, the constructor arguments and `_fit_members` had #69's `max_context_rows` / `context_sampling` and #71's `text_features`; all kept. With both on, the text features are fitted on every training row (before the members' contexts are taken), like the categorical encoder and the regression target normalization, and each member's preprocessing sees its context only; the text feature columns still do not count toward the one-hot width. Pinned by `test_text_features_with_per_member_contexts_are_fitted_on_every_training_row` (the vocabulary and SVD equal a fit on all training rows; the joint path gives the same predictions).
+
+Checked without a textual conflict: `eval.py` (#69's `--max-context-rows`, `--context-sampling`, `--state-device-gb`, `--datetime-features` and #71's `--text-features` reach the estimator through separate functions and both enter the cache fingerprint); `prepare_frame` (#71 no longer lists `"string"` columns as categorical; #69's calendar features wrap it from outside and append columns after all original ones, so the text columns keep their positions); #66's `_device_contexts` and #69's per-member contexts (the contexts are built by the same `_fit_contexts`; the device tests pass). One line of #69 that ruff found too long was rewrapped.
+
+Tests on the branch (local, macOS, Python 3.14):
+
+- `uv run --frozen python -m pytest tests`: 246 passed, 13 skipped (CUDA-only tests and the Hub-weights test).
+- `uv run --frozen --package tabsil-train python -m pytest training/tests`: 594 passed, 17 skipped (CUDA, `tabarena` and `fev` extras not installed locally); the `tabarena`-dependent text and arena tests ran in every evaluation job's environment before its evaluation (pandas 2.3).
+- `ruff check` and `ruff format --check` on `src tests training`: clean except what main already has (E402 in `training/tests/test_tag_inference.py`; the two Hub card READMEs' code blocks).
+- With every option off, the merged branch against the 2026-12-04 run on 6 small datasets: section 3.
+
+Not done: the first three merge commits carry git's default message (rewriting them was refused by the session's permission check; their content equals the branches).
+
+## 7. Spend
+
+Counted from the job records (seconds × GPUs).
+
+| Unit | H100-h | Cap | Report |
+|---|---|---|---|
+| A large tables | 10.49 | 80 | `large-table-research.md`, GPU time |
+| B forecasting | 7.29 | 30 | `forecast-research.md`, Cost |
+| C text columns | 14.54 (of which about 8.1 one-row timing of `--latency`) | 25 | `text-columns-research.md` section 7 |
+| D small fixes | 2.36 (#67 2.25, #66 0.11) | 5 | #66, #67 |
+| This wrap-up | (section 3) | 15 | below |
+| **Total** | (section 3) | | |
+
+## 8. Not measured
+
+- The two options together beyond BeyondArena: TabArena is unchanged by construction (section 3's probe and the caps), so not run.
+- The stage-3 weights' classification at 200,000 rows per member (beyond its 60,000-row training tables): read at 50,000 only (section 2.3).
+- The stage-3 weights' regression at long contexts (200,000 rows), where the 1.5 weights lose 6% against 50,000: not read.
+- From the units' lists, still open: other context lengths per member (100,000) and per split type; context selection by similarity (a new inference path); the most recent rows as the context of temporal splits; target statistics for high-cardinality categories; `torch.compile` and a faster `power` transform fit; the TabArena embedding on the 5 large text tables (about 2 H100-h); other member seeds of the text option; fewer SVD components; ctx64 on more held-out tables; fev-bench's 100 tasks; why TabPFN-TS (v2) is better on four forecast tasks.
