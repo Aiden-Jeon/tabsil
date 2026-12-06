@@ -36,6 +36,14 @@ before the move.
 - (with `max_features_per_member`) on tables with more features than that, each member picks that
   many original columns: `feature_subsampling="random"` draws independently per member
   (`tabsil.inference.preprocessing.feature_subset`), `"balanced"` spreads the columns evenly
+- (with `max_context_rows`, off by default) on tables with more training rows than that, each
+  member's context (the training rows it fits its preprocessing on and reads at prediction) is
+  that many rows: `context_sampling="shared"` draws one random subset for every member,
+  `"per_member"` gives each member its own, from one shuffled row order taken in consecutive
+  slices with wrap-around, so every training row is in about the same number of members (the rule
+  of NVIDIA's Kumo-Tabular adapter; `context_rows`). Classification keeps at least one row of
+  every class in every context. The categorical encoder and the regression target
+  normalization still see every training row
 - classification: softmax of the logits divided by a temperature (`softmax_temperature`, default
   0.9), averaged over members
 - regression: y is z-normalized, and half of the members also apply a power transform to y (off,
@@ -101,6 +109,61 @@ AUTOCAST_DTYPE = torch.bfloat16
 # least the regression quantiles (999) and the class cap (160)
 PREDICT_OUTPUT_WIDTH = 1000
 DEFAULT_MEMBER_KINDS = ("standard",)
+# How the members' contexts are drawn when the training rows exceed `max_context_rows`
+CONTEXT_SAMPLINGS = ("shared", "per_member")
+
+
+def context_rows(
+    labels: np.ndarray | None,
+    n_rows: int,
+    n_members: int,
+    max_rows: int | None,
+    sampling: str,
+    rng: np.random.Generator,
+) -> list[np.ndarray | None]:
+    """Each member's context: sorted training-row positions, or None for all rows (at most
+    `max_rows` rows, or no cap).
+
+    `"shared"`: one random subset for every member. `"per_member"`: one random row order, member i
+    taking positions i·max_rows to (i + 1)·max_rows − 1 of it, wrapping around (distinct rows within
+    a member; every row is in ⌊k⌋ or ⌈k⌉ members, k = members x max_rows / rows). With `labels`
+    (classification), a class missing from a context replaces a row of that context's most frequent
+    class, so every class keeps at least one row and the context size stays the same."""
+    if sampling not in CONTEXT_SAMPLINGS:
+        raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {sampling}")
+    if max_rows is not None and max_rows < 1:
+        raise ValueError(f"max_context_rows must be at least 1: {max_rows}")
+    if max_rows is None or n_rows <= max_rows:
+        return [None] * n_members
+    order = rng.permutation(n_rows)
+    if sampling == "shared":
+        draws = [order[:max_rows]] * n_members
+    else:
+        draws = [order[(i * max_rows + np.arange(max_rows)) % n_rows] for i in range(n_members)]
+    out = []
+    for rows in draws:
+        rows = np.sort(rows)
+        if labels is not None:
+            rows = _with_every_class(rows, labels, rng)
+        out.append(rows)
+    return out
+
+
+def _with_every_class(rows: np.ndarray, labels: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """`rows` with every class of `labels` present: each missing class gets one random row of its
+    own in place of a row of the context's most frequent class (`context_rows`)."""
+    classes = np.unique(labels)
+    present = np.unique(labels[rows])
+    missing = np.setdiff1d(classes, present)
+    if not len(missing):
+        return rows
+    rows = rows.copy()
+    for c in missing:
+        values, counts = np.unique(labels[rows], return_counts=True)
+        top = values[np.argmax(counts)]
+        slot = rng.choice(np.flatnonzero(labels[rows] == top))
+        rows[slot] = rng.choice(np.flatnonzero(labels == c))
+    return np.sort(rows)
 
 
 def resolve_member_kinds(
@@ -175,7 +238,17 @@ class _Base:
         random_state: int = 0,
         train_context: bool = True,
         categories: str = "codes",
+        max_context_rows: int | None = None,
+        context_sampling: str = "shared",
     ) -> None:
+        if context_sampling not in CONTEXT_SAMPLINGS:
+            raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {context_sampling}")
+        if max_context_rows is not None and max_context_rows < 1:
+            raise ValueError(f"max_context_rows must be at least 1: {max_context_rows}")
+        # cap on the training rows of one member's context (None: all) and how the contexts are
+        # drawn (module docstring, `context_rows`)
+        self.max_context_rows = max_context_rows
+        self.context_sampling = context_sampling
         if feature_subsampling not in FEATURE_SUBSAMPLINGS:
             raise ValueError(
                 f"feature_subsampling is one of {FEATURE_SUBSAMPLINGS}: {feature_subsampling}"
@@ -204,9 +277,22 @@ class _Base:
         # test rows together at every prediction
         self.train_context = train_context
 
+    def _draw_contexts(self, n_rows: int, n_members: int, labels: np.ndarray | None) -> None:
+        """Each member's context rows (`context_rows_`, `context_rows`), from their own random
+        stream (the members' seeds are drawn as without a cap)."""
+        rng = np.random.default_rng([self.random_state, 0xC0])
+        self.context_rows_ = context_rows(
+            labels, n_rows, n_members, self.max_context_rows, self.context_sampling, rng
+        )
+
+    def _member_rows(self, i: int, values: np.ndarray) -> np.ndarray:
+        """Member i's context rows of `values` (training rows first; all rows without a cap)."""
+        rows = getattr(self, "context_rows_", None)
+        return values if rows is None or rows[i] is None else values[rows[i]]
+
     def _fit_members(self, X: Any, members: list[Member]) -> None:
         # training rows as a numeric array: `cat_ix_` are the categorical columns (strings and
-        # categories turned into codes)
+        # categories turned into codes); the encoder sees every training row
         X_num, self.cat_ix_, self.encoder_ = to_numeric(X, self.categorical_features_indices)
         # columns per member (only when features exceed the cap; set from the member seed, so a
         # member always gets the same columns)
@@ -222,8 +308,8 @@ class _Base:
             ]
         self.preprocessors_ = []
         self.X_trains_ = []
-        for m, cols in zip(members, self.feature_subsets_, strict=True):
-            x, cat_ix = select_features(X_num, self.cat_ix_, cols)
+        for i, (m, cols) in enumerate(zip(members, self.feature_subsets_, strict=True)):
+            x, cat_ix = select_features(self._member_rows(i, X_num), self.cat_ix_, cols)
             prep = MemberPreprocessor(m, cat_ix, self.max_one_hot_width).fit(x)
             self.preprocessors_.append(prep)
             # the transformed training rows do not change, so compute them once per member
@@ -461,9 +547,13 @@ class EnsembleClassifier(_Base):
 
     def fit_members(self, X: Any, y: np.ndarray, members: list[Member]) -> EnsembleClassifier:
         """Fit with the given members. `y` holds `classes_` indices (after `_fit_labels`)."""
+        y = np.asarray(y)
+        self._draw_contexts(len(y), len(members), y)
         self._fit_members(X, members)
-        # each member gets the training targets as shuffled indices: original class c -> perm[c]
-        self.y_trains_ = [m.class_permutation[y] for m in members]
+        # each member gets its context's targets as shuffled indices: original class c -> perm[c]
+        self.y_trains_ = [
+            m.class_permutation[self._member_rows(i, y)] for i, m in enumerate(members)
+        ]
         self._fit_contexts(self.y_trains_)
         return self
 
@@ -579,11 +669,13 @@ class EnsembleRegressor(_Base):
         """Fit with the given members. `y` is in original units."""
         y = np.asarray(y, dtype=np.float64)
         self.y_mean_, self.y_std_ = float(y.mean()), float(y.std()) + 1e-12
-        z = (y - self.y_mean_) / self.y_std_
+        z_all = (y - self.y_mean_) / self.y_std_
+        self._draw_contexts(len(y), len(members), None)
         self._fit_members(X, members)
         b = self.borders.double().numpy()
         self.y_trains_, self.bucket_values_, self.border_maps_ = [], [], []
-        for m in members:
+        for i, m in enumerate(members):
+            z = self._member_rows(i, z_all)  # the member's context (all rows without a cap)
             u, values, border_map = z, _bucket_values(self.borders, z), None
             if m.target_power:
                 transform = PowerTransformer(method="yeo-johnson", standardize=True)
