@@ -1,0 +1,46 @@
+# Forecast research (training/docs/forecast-research.md) on Databricks AI Runtime, 1x H100: one
+# script of this folder per job. FR_SCRIPT names it (fev_run: fev-bench with one forecast arm,
+# keeping every window's forecasts, about 35 minutes; d1_forecast: the synthetic trend check, a few
+# minutes per arm). FR_MODEL is the weights (the 1.5 tag by default; runs:/<id>/model/final.pt
+# for a training run's end), FR_ARM the arm of arms.py, D1_ARMS the arms of D1. From the
+# repository root:
+#   databricks air run -f training/scripts/forecast_research/job.yaml -o json \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
+#     --override mlflow_run_name=tabsil-fr-v15-fev-default \
+#     --override env_variables.FR_MODEL=hf://aiden-jeon/tabsil-1-5@v1.5
+# A quick check: --override env_variables.FR_TASKS=ecdc_ili --override env_variables.FR_WINDOWS=2
+experiment_name: tabsil
+mlflow_run_name: tabsil-forecast-research
+environment:
+  version: databricks_ai_v6
+  # as eval_fev.yaml: fev 0.10.0 needs datasets<5, which needs huggingface-hub<2
+  dependencies:
+    - fev==0.10.0
+    - huggingface-hub>=0.34
+    - scipy
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    # the two packages (imported through PYTHONPATH; the fev reference results are CSV files next
+    # to fevbench.py) and this folder, relative to the repository root
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/forecast_research
+env_variables:
+  FR_SCRIPT: fev_run
+  FR_OUT: /tmp/forecast_research
+  FR_MODEL: hf://aiden-jeon/tabsil-1-5@v1.5
+  FR_ARM: default
+  FR_TASKS: ""
+  FR_WINDOWS: ""
+  D1_ARMS: default
+max_retries: 0
+timeout_minutes: 150
+command: >-
+  PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src:$CODE_SOURCE_PATH/training/scripts/forecast_research
+  python $CODE_SOURCE_PATH/training/scripts/forecast_research/$FR_SCRIPT.py
