@@ -30,7 +30,8 @@ def _tasks() -> pd.DataFrame:
         for s in range(2):
             rows.append(
                 {"dataset": name, "fold": s, "max_train_rows": n, "problem_type": problem,
-                 "num_text_cols": text or None, "task_type": "random"}
+                 "num_text_cols": text or None, "task_type": "random",
+                 "has_datetime": name == "cls_big", "num_high_cardinality_cats": None}
             )  # fmt: skip
     return pd.DataFrame(rows)
 
@@ -92,3 +93,12 @@ def test_compose_takes_the_sources_rows_and_stops_on_a_missing_split():
     sources["combined"] = _run(["reg_big_text", "cls_big_text"], error=0.7, folds=(0,))
     with pytest.raises(ValueError, match="splits"):
         m.compose("combined", control, sources, table)
+
+
+def test_column_kind_groups_leave_out_text_tables():
+    m = _report()
+    table = m.datasets_table(_tasks())
+    groups = m.size_groups(table, set(table.index))
+    assert groups["neither, under 100K"] == ["cls_small", "reg_mid"]
+    assert "cls_big" not in groups["neither, 100K+"]  # it has a datetime column
+    assert all(not table.loc[d, "text"] for ds in groups.values() for d in ds)
