@@ -14,7 +14,7 @@ No. On BeyondArena the compared methods and TabSil do not see the same columns.
 - **The compared methods.** `BeyondArenaExperimentBundle` runs every model with the `tabarena_default` preprocessing (`tabarena` 0.1.1.dev20261031114042, `benchmark/experiment/bundle.py`). Its model-agnostic step, `TabArenaModelAgnosticPreprocessing`, replaces each text column with a **semantic embedding**: `Qwen/Qwen3-Embedding-8B`, Matryoshka-truncated to **32 dimensions per text column** (prompt "query", L2-normalized, fp16; `text_cache.SEMANTIC_EMBEDDING`), looked up from a cache shipped with each dataset (`text_cache_mode="require"`). The raw text is not passed on, neither as a category nor as n-grams (`enable_text_ngram_features`, `enable_text_special_features` and the TF-IDF `StatisticalTextFeatureGenerator` are off; the PCA of the model-specific step is off, `use_pca = False`). A column is text if it has pandas' `"string"` dtype, or if AutoGluon's type inference calls it text (`check_if_nlp_feature`).
 - **TabPFN-3.5 and Kumo-Tabular** take these columns as they are: neither wrapper in `tabarena/models/` has any text handling of its own. The task metadata agrees: `num_cols_after_preprocessing` is the feature count minus the text columns plus 32 per text column (mutual_funds_india 12 − 3 + 96 = 105, wine_world_cost 14 − 8 + 256 = 262, drug_induced_autoimmunity_prediction 177 − 1 + 32 = 208).
 - **TabSil in this repository's harness** is an `ExternalSystemModel` (`preprocess_data = False`): it gets the raw frame. `prepare_frame` passes every non-numeric column, text included, as categorical, and the estimator turns it into ordinal codes. A free-text column, where nearly every value is new, becomes a near-unique code; nothing from the text's content reaches the model.
-- **TabSil's official wrapper** (autogluon/tabarena PR #770, `models/tabsil/model.py`) is an AutoGluon model. On BeyondArena it would get the 32-dimension embeddings like every other model, since the preprocessing is the bundle's, not the model's. It has not been run on BeyondArena (PR #770 ran TabArena-Lite, whose bundle uses AutoGluon's default preprocessing and has no text tables).
+- **TabSil's official wrapper** (autogluon/tabarena PR #770, `models/tabsil/model.py`) is an AutoGluon model. On BeyondArena it would get the 32-dimension embeddings like every other model, since the preprocessing is the bundle's, not the model's. It has not been run on BeyondArena (PR #770 ran TabArena-Lite, whose bundle uses AutoGluon's default preprocessing).
 
 So the 12% is measured with TabSil on codes against methods on an 8B-parameter text embedding. Part of it is the harness, not the model. The first arm below gives TabSil the same embedding.
 
@@ -32,6 +32,8 @@ The text feature columns of an arm do not count toward the one-hot width cap, so
 | `drop` | nothing (the columns are removed) | 0.97 to 1.01 (the codes are mostly noise) | Diagnostic: separates removing the codes from adding the content |
 
 Resolution: a rerun of the same seed is deterministic up to GPU rounding, and the seed-to-seed spread of TabSil's G on a suite is 0.1% to 0.5% (v2 retrospective), well below the effects above. With 11 datasets, the CI over datasets is the limit: a G of 0.97 is resolved only if most datasets move the same way.
+
+(Correction after the runs: the 0.1% to 0.5% of the v2 retrospective is the rerun noise of training runs, not the spread over the members' seed at inference, which was not measured here. The rerun of the same seed was bit-identical.)
 
 ## 3. Results on the 11 smaller text tables
 
@@ -79,7 +81,7 @@ Against the decisions written before the runs:
 | `tfidf` | 1,788 (5.2×) | 1,130 (1.8×) |
 | `tabarena-embedding` (a table lookup) | 1,322 (3.8×) | 1,026 (1.6×) |
 
-Most of the increase is the wider table, not the TF-IDF: the embedding arm, whose features are a lookup, grows almost as much. The TF-IDF itself costs most on long texts (emscad: fit 538 s against 178 s with the embedding over 9 splits). Job wall time: control 59 min, `tfidf` 113 min, `tabarena-embedding` 106 min.
+Most of the increase is the wider table, not the TF-IDF: the embedding arm, whose features are a lookup, grows almost as much. The TF-IDF itself costs most on long texts (emscad: fit 538 s against 178 s with the embedding over 9 splits). Job wall time: control 59 min, `tfidf` 113 min, `tabarena-embedding` 106 min. Of these, 40, 62 and 60 minutes were the one-row timing of `--latency` (section 4), mostly on pva, whose train context does not fit its budget in any arm (a one-row prediction there took 7 to 12 minutes).
 
 ## 4. The 5 large text tables
 
@@ -132,8 +134,8 @@ The text tables are 118 of the 2,000 splits, so the whole board moves by 17 Elo,
 ## 7. Not measured, and other notes
 
 - `tabarena-embedding` on the 5 large text tables (about 2 H100-h without `--latency`): the harness share of the gap is measured on the 11 smaller tables only.
-- Other seeds of the members: every arm used the default seed. Rerun noise of the same seed is zero here (bit-identical), and the seed-to-seed spread of a suite's G is 0.1% to 0.5% (v2 retrospective), well below the measured effects.
+- Other seeds of the members: every arm used the default seed. Rerun noise of the same seed is zero here (bit-identical); the spread over seeds is not measured.
 - Fewer SVD components per column (cheaper on wide or large text tables): not tried.
 - The official pipeline with TabSil's AutoGluon wrapper on BeyondArena (the maintainers' run): not run.
 - Unit A reported (2026-12-06) that the package's `to_numeric` treats a `datetime64` column as categorical, so a test date not seen in the training rows becomes missing; the harness is not affected (`prepare_frame` turns dates into seconds first). Datetime columns are outside this unit; noted only.
-- **Spend** (job records, GPUs × run time): 14.54 H100-h of the 25 approved. Small tables: control 0.99, `tabarena-embedding` 1.77, `tfidf` 1.89, `drop` 0.90, and the three text-arm jobs that ran as the control because of the harness bug, 3.03 (171989483368691 0.998, 968841643859578 0.983, 1117841288911614 1.053; the first is the determinism check of section 3). Large tables: `tfidf` 5.93 (about 4.2 of it the one-row timing of `--latency`). Elo: 0.03.
+- **Spend** (job records, GPUs × run time): 14.54 H100-h of the 25 approved. Small tables: control 0.99, `tabarena-embedding` 1.77, `tfidf` 1.89, `drop` 0.90, and the three text-arm jobs that ran as the control because of the harness bug, 3.03 (171989483368691 0.998, 968841643859578 0.983, 1117841288911614 1.053; the first is the determinism check of section 3). Large tables: `tfidf` 5.93. Elo: 0.03. **About 8.1 H100-h of the 14.54 went into the one-row timing of `--latency`** (summed from the fit records: 4.16 on the large tables, 0.6 to 1.0 per small-table arm; about 1.3 more on the two bug jobs whose records were not downloaded): the flag was there only to get the fit records, which no longer need it (`c199ab7`). Without it this unit would have cost about 5 to 6 H100-h.
