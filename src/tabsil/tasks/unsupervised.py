@@ -89,6 +89,20 @@ whole context, so up to `n_permutations` x columns predictions of `n_estimators`
 (about 0.75 s per evaluation with 8 members for 6,400 rows on an H100). `n_estimators` (fewer
 members) is the main lever; the inference package is used as is.
 
+Small contexts (`outlier_score(X, context_rows=...)`, an option; the default score is the one
+above): the score is the negative mean, over `n_contexts` (32) random subsets of `context_rows`
+fit rows, of the row's log density with that subset as the context, one random column order and
+`context_estimators` (2) members per subset (`context_log_densities`). The fit rows of an
+unsupervised table hold its anomalies; in a small subset a group of similar anomalies is rarely
+dense enough to look normal, so it scores as anomalous, where the whole context gives it a high
+density. The sizes were chosen on the 12 ADBench tables that are also its evaluation
+(`tabsil_train.benchmarks.unsupervised.adbench`), with the v1.1 weights: mean AUROC 0.756 with 64
+rows (16: 0.742, 32: 0.754, 256: 0.737) against 0.663 for the default score. With the 1.5 weights
+(`training/scripts/adbench_context_score.py`, MLflow runs `tabsil-d2-adbench-ctx64-{a,b,c}`):
+0.758 against 0.665 (IsolationForest 0.722), in 0.76 of the default score's time. On 6 ADBench
+tables outside the 12 (`-holdout`) it is no better on average: 0.757 against 0.759 (better on 5
+tables, worse on letter by 0.19; IsolationForest 0.783).
+
 Known limit: the regression head is 999 quantiles, and `quantiles_to_bucket_probs` gives no mass
 beyond the lowest and the highest quantile except inside the buckets holding them. A value beyond
 them gets `PROBABILITY_FLOOR`, so all such values of a column score alike (no tail resolution).
@@ -116,6 +130,11 @@ PROBABILITY_FLOOR = 1e-12
 MAX_CATEGORIES = 40
 MIN_ROWS_PER_CATEGORY = 10
 N_PERMUTATIONS = 10
+# The small-context outlier score (`TabSilUnsupervised.outlier_score`, module docstring): rows per
+# subset (the value chosen on ADBench), subsets, members per subset
+CONTEXT_ROWS = 64
+N_CONTEXTS = 32
+CONTEXT_ESTIMATORS = 2
 # point values of a numeric missing cell (`TabSilUnsupervised.impute`)
 IMPUTE_STRATEGIES = ("mean", "median")
 
@@ -419,10 +438,60 @@ class TabSilUnsupervised:
         m = per_order.max(0)
         return m + np.log(np.exp(per_order - m).mean(0))
 
-    def outlier_score(self, X: Any) -> np.ndarray:
-        """Outlier score of each row of `X` (n,): the negative log density, higher = more
-        anomalous."""
-        return -self.log_density(X)
+    def context_log_densities(
+        self,
+        X: Any,
+        context_rows: int,
+        n_contexts: int = N_CONTEXTS,
+        context_estimators: int = CONTEXT_ESTIMATORS,
+    ) -> np.ndarray:
+        """Log densities (n_contexts, n) of the rows of `X`, each under its own context:
+        `context_rows` fit rows drawn without replacement (all of them for every context when
+        there are not more), one random column order and `context_estimators` members, with the
+        seeds `random_state + 1000 * (b + 1)` for context b. The categorical columns and the other
+        settings are those of this model; a categorical value missing from a context gets
+        `PROBABILITY_FLOOR` there. A column without an observed value in a context raises a
+        ValueError (`conditional`)."""
+        X = self._check_fitted(X)
+        if context_rows < 1 or n_contexts < 1 or context_estimators < 1:
+            raise ValueError(
+                "context_rows, n_contexts and context_estimators must be >= 1: "
+                f"{context_rows}, {n_contexts}, {context_estimators}"
+            )
+        rng = np.random.default_rng([self.random_state, context_rows])
+        subset = context_rows < len(self.X_)
+        out = np.empty((n_contexts, len(X)))
+        for b in range(n_contexts):
+            rows = slice(None)
+            if subset:
+                rows = np.sort(rng.choice(len(self.X_), context_rows, replace=False))
+            context = TabSilUnsupervised(
+                self.model,
+                self.borders,
+                n_permutations=1,
+                categorical_features=self.categorical_,
+                n_estimators=context_estimators,
+                random_state=self.random_state + 1000 * (b + 1),
+                **self.estimator_kwargs,
+            )
+            out[b] = context.fit(self.X_[rows]).log_density(X)
+        return out
+
+    def outlier_score(
+        self,
+        X: Any,
+        *,
+        context_rows: int | None = None,
+        n_contexts: int = N_CONTEXTS,
+        context_estimators: int = CONTEXT_ESTIMATORS,
+    ) -> np.ndarray:
+        """Outlier score of each row of `X` (n,), higher = more anomalous: the negative log
+        density (the default), or with `context_rows` (e.g. `CONTEXT_ROWS`) the negative mean of
+        the log densities under `n_contexts` small random contexts (`context_log_densities`,
+        module docstring "Small contexts")."""
+        if context_rows is None:
+            return -self.log_density(X)
+        return -self.context_log_densities(X, context_rows, n_contexts, context_estimators).mean(0)
 
     # --- imputation ------------------------------------------------------------------------
 
