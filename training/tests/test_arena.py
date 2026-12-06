@@ -277,6 +277,43 @@ def test_prepare_frame_turns_dates_into_numbers_and_strings_into_categoricals():
         assert coarse["when"].iloc[0] == pytest.approx(1577836800.0)
     assert out["flag"].tolist() == [1.0, 0.0]
     assert X["when"].dtype.kind == "M"  # original frame unchanged
+    # a pandas "string" column is TabArena's text column: not listed, so text_features finds it
+    marked = X.assign(note=pd.array(["a red car", "the blue one"], dtype="string"))
+    assert system.prepare_frame(marked)[1] == [2]
+
+
+def test_the_system_hands_text_columns_to_the_text_features():
+    system = _system()
+    from tabsil.inference.ensemble import EnsembleClassifier
+
+    rng = np.random.default_rng(0)
+    words = np.array("red blue green fast slow small large old new".split())
+    X = pd.DataFrame(
+        {
+            "x": rng.normal(size=60),
+            "color": rng.choice(["a", "b", "c"], 60),
+            "note": pd.array([" ".join(rng.choice(words, 5)) for _ in range(60)], dtype="string"),
+        }
+    )
+    y = pd.Series((X["x"] > 0).astype(int))
+    fitted = {}
+    for option in (None, "tfidf"):
+
+        def make(problem_type, categorical, option=option):
+            return EnsembleClassifier(
+                helpers.tiny_model(),
+                n_estimators=2,
+                categorical_features_indices=categorical,
+                text_features=option,
+            )
+
+        model = object.__new__(system.EstimatorSystem)
+        model.factory = system.register_factory(make)
+        model._fit_system(X, y, problem_type="binary")
+        fitted[option] = model.estimators_[0]
+    assert fitted["tfidf"].text_columns_ == [2] and fitted["tfidf"].cat_ix_ == [1]
+    # by default the text column is still a column of codes
+    assert fitted[None].cat_ix_ == [1, 2]
 
 
 def test_probability_columns_follow_the_natural_label_order():
@@ -807,3 +844,69 @@ def test_register_factory_gives_the_same_key_to_the_same_function():
     key = system.register_factory(make)
     assert system.register_factory(make) == key
     assert system.register_factory(lambda p, c: None) != key
+
+
+def test_text_features_option_reaches_the_estimators_and_the_cache_key(monkeypatch, tmp_path):
+    # `--text-features` gives the estimators the option and changes the arena cache key (the
+    # default key is pinned in test_default_arena_fingerprint_and_run_id_are_pinned)
+    script = _eval_script()
+    model = helpers.tiny_model()
+    monkeypatch.setattr(script, "load_model", lambda *a, **k: (model, None))
+    monkeypatch.setattr(script, "weights_digest", lambda model, borders=None: "0" * 40)
+    hub = "hf://aiden-jeon/tabsil"
+    paths = {"classification": hub, "regression": hub}
+    argv = ["--suite", "beyondarena", "--classifier-path", hub, "--regressor-path", hub]
+    keys = {}
+    for option in (None, "tfidf", "drop"):
+        extra = [] if option is None else ["--text-features", option]
+        args = script.parse_args([*argv, *extra, "--out-dir", str(tmp_path)])
+        make, factories = script.arena_estimator_factory(args, paths)
+        estimator = make("binary", [])
+        assert estimator.text_features == option
+        inference = factories["classification"].inference
+        assert inference.get("text_features") == option and ("text_features" in inference) == (
+            option is not None
+        )
+        keys[option] = script.arena_fingerprint(args, paths, factories)
+    assert len(set(keys.values())) == 3
+    # the TabArena embedding is for the arena suites only
+    with pytest.raises(SystemExit):
+        script.parse_args(["--suite", "all", "--text-features", "tabarena-embedding"])
+
+
+def test_fit_records_name_the_text_columns(tmp_path):
+    script = _eval_script()
+    rng = np.random.default_rng(0)
+    words = np.array("red blue green fast slow small large old new".split())
+    X = pd.DataFrame(
+        {
+            "x": rng.normal(size=40),
+            "note": pd.array([" ".join(rng.choice(words, 5)) for _ in range(40)], dtype="string"),
+        }
+    )
+    y = (X["x"] > 0).astype(int).to_numpy()
+    from tabsil.inference.ensemble import EnsembleClassifier
+
+    path = tmp_path / "fits.jsonl"
+    for option, expected in ((None, {}), ("tfidf", {"text_columns": ["note"]})):
+        estimator = EnsembleClassifier(helpers.tiny_model(), n_estimators=2, text_features=option)
+        record = script.RecordedEstimator(estimator, {"task": "classification"}, path, False)
+        record.fit(X, y)
+        assert {k: record.record_[k] for k in expected} == expected
+        assert ("text_columns" in record.record_) == (option is not None)
+    assert record.record_["text_feature_columns"] > 0
+
+
+def test_tabarena_text_embedding_reads_the_cached_vectors(monkeypatch):
+    system = _system()
+    from tabarena.benchmark.preprocessing.text_feature_generators import (
+        SemanticTextFeatureGenerator,
+    )
+
+    lookup = {"a red car": np.arange(4.0), "two words here": np.ones(4)}
+    monkeypatch.setattr(SemanticTextFeatureGenerator, "_embedding_look_up", lookup)
+    # TabArena's sanitizing (case, spaces) before the lookup
+    out = system.tabarena_text_embedding(np.array(["A  red car ", "two words here"], dtype=object))
+    assert np.array_equal(out, [np.arange(4.0), np.ones(4)])
+    with pytest.raises(KeyError, match="no cached TabArena embedding"):
+        system.tabarena_text_embedding(np.array(["unseen"], dtype=object))
