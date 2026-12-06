@@ -1,6 +1,6 @@
 # Forecast research: `TabSilForecaster` on fev-bench with the 1.5 weights
 
-**Status:** 2026-12-05, measured; the next step waits for the user (section 4). Nothing in `tabsil` changes, nothing is uploaded to the Hub, and the forecaster's defaults stay as released (1.5 weights). 4.5 H100-h of the unit's 30.
+**Status:** 2026-12-06, measured. Row 1 of section 4 (the forecaster on v1.2's weights) is draft PR #70 against main, and the second pilot seed (row 4) is read; the rest of section 4 waits for the user. This branch changes nothing in `tabsil`, uploads nothing to the Hub, and leaves the released defaults alone. 7.3 H100-h of the unit's 30.
 
 The question: why the forecaster is weaker on fev-bench with the 1.5 weights (SQL Elo 1507) than with v1.2's (1583), what raises it, and what the next step would gain and cost. The reading is the paired SQL ratio against the 1.5 default on the same 129 windows (per task, the geometric mean over the 10 tasks, intervals); SQL Elo is the summary. The line to pass is v1.2's 1583, which costs nothing. The scripts are in [`training/scripts/forecast_research`](../scripts/forecast_research/README.md).
 
@@ -10,16 +10,19 @@ The question: why the forecaster is weaker on fev-bench with the 1.5 weights (SQ
 | --- | --- | --- | --- | --- | --- |
 | 1.5 weights (released) | 1507 (5th) | 1461 | 1 | 1.030 | |
 | **v1.2 weights** (`aiden-jeon/tabsil@v1.2`) | **1583** (5th) | 1499 | 0.971 (0.959 to 0.985) | 1 | 0 H100-h |
-| Pilot's weights: 1.5 fine-tuned on sorted-split tables | 1584 (5th) | 1556 | **0.943** (0.911 to 0.977) | 0.971 (0.945 to **1.001**) | 2.24 H100-h of training |
-| Quantile average of the pilot's and v1.2's forecasts | **1606 (4th)** | 1514 | 0.948 (0.928 to 0.970) | **0.976** (0.963 to 0.991) | two fits per series |
+| Pilot's weights: 1.5 fine-tuned on sorted-split tables, seed 11 | 1584 (5th) | 1556 | **0.943** (0.911 to 0.977) | 0.971 (0.945 to **1.001**) | 2.24 H100-h of training |
+| The same, seed 12 | 1605 (5th) | 1544 | **0.936** (0.907 to 0.971) | 0.964 (0.939 to 0.995) | 2.21 H100-h of training |
+| Quantile average of the pilot's (seed 11) and v1.2's forecasts | 1606 (4th) | 1514 | 0.948 (0.928 to 0.970) | **0.976** (0.963 to 0.991) | two fits per series |
+| The same with seed 12 | **1616 (4th)** | 1535 | 0.945 (0.925 to 0.966) | **0.973** (0.960 to 0.988) | two fits per series |
 | For comparison, in 1.5's pool (each refit moves them by up to 12): TabPFN-TS (v2) 1604, TimesFM-2.5 1707, TabPFN-TS-3 1752, Chronos-2 1841 | | | | | |
 
 - **Why 1.5 is behind v1.2:** its forecast intervals are wider (by 5% to 33% on the tasks it lost), and the extra width costs in the windows where nothing unusual happens. It is not trend capture: neither set of weights continues a trend (D1), and v1.2 is not the better extrapolator.
 - **Where TabSil loses to the field:** four tasks (rohlik_orders_1D, us_consumption_1M, ecdc_ili, redset_1H), on which TabPFN-TS (v2), TabPFN-TS-3, TimesFM-2.5 and Chronos-2 are each 10% to 37% better; TabPFN-TS (v2), with the same features, by 13% to 22%. Two have a trend, on which TabSil's median is 1.1 to 1.6 seasonal errors too low.
 - **No inference change of the 1.5 weights reaches v1.2:** the average of 1.5's and v1.2's forecasts (1561), contexts of 10,240 or 32,768 steps (1507), and a width factor chosen on these tasks (0.8% at best).
 - **The pilot reproduces tier 2 on the 1.5 weights:** SQL 5.7% lower (tier 2: 5.0%), Elo +77 (tier 2: +44), trend capture on D1 as tier 2's. It also narrows 1.5's intervals: to v1.2's width on ecdc_ili, below it on rohlik_orders_1D. Against v1.2 it is level in Elo, and the window interval of the ratio contains 1 (its upper end is 1.001). Its weights are forecaster-only: TabArena-Lite 1905 to 1236.
-- **The best measured row is the average of the pilot's and v1.2's forecasts** (1606, ahead of TabPFN-TS (v2)), better than v1.2 on 7 of the 10 tasks. It was set up after the pilot's reading, on the same tasks, and rests on one fine-tuning seed.
-- **Next (section 4):** the forecaster on v1.2's weights is +76 Elo at no GPU cost and needs only the user's decision. The forecaster-only paths (+77 and +99 over 1.5, so +1 and +23 over that row) need a second seed of the pilot first (about 3 H100-h) and decisions on a separate weights file. Nothing measured here comes near TimesFM-2.5 (1707): the four weak tasks at TabPFN-TS (v2)'s level would give about 1663 (a what-if, section 4).
+- **The best measured row is the average of the pilot's and v1.2's forecasts** (1606 and 1616 with the two seeds, ahead of TabPFN-TS (v2)), better than v1.2 on 7 and 8 of the 10 tasks. It was set up after the first pilot's reading, on the same tasks.
+- **A second seed confirms the pilot** (section 4.1): the two seeds differ by 0.7% of SQL, against gains of 5.7% and 6.4% over 1.5, and both rows of section 4 that rest on the pilot hold on seed 12.
+- **Done on the user's word of 2026-12-06:** the forecaster on v1.2's weights (+76 Elo, no GPU) is draft PR #70 against main; the second seed ran (2.8 H100-h). Still the user's: whether to keep forecaster-only weights (the pilot's, +77 and +98 over 1.5 for the two seeds; averaged with v1.2, +99 and +109), which needs a Hub upload and a default that points to it. Nothing measured here comes near TimesFM-2.5 (1707): the four weak tasks at TabPFN-TS (v2)'s level would give about 1663 (a what-if, section 4).
 
 ## Reading
 
@@ -211,9 +214,9 @@ Each row: the gain in SQL Elo on this suite (±150 to ±230 per run, so the pair
 | # | Step | Gain | Basis | Cost | What it changes, who decides |
 | --- | --- | --- | --- | --- | --- |
 | 1 | **The forecaster on v1.2's weights** (`TabSilForecaster()` loads `aiden-jeon/tabsil@v1.2`; classification and regression stay on 1.5) | **+76** (1507 → 1583) | measured; ratio 0.971 (windows 0.959 to 0.985), better on 8 of 10 tasks | 0 H100-h; a `forecast` entry in `tabsil.recipe.HUB_REPOS` used by the forecaster, a test, the forecasting table of docs/task-results.md (a release) | the forecaster's default weights; reverses the user's choice of 2026-12-05 ("예측도 일단 바꿔"). A user of both tasks downloads two weights files |
-| 2 | Forecaster-only weights: the pilot's, on the Hub | +77 (→ 1584); +1 over row 1 | measured once; against v1.2 0.971 with the window interval up to 1.001 | 0 H100-h; a Hub upload (a branch of `aiden-jeon/tabsil-1-5` or a repo of its own) with a card saying the weights are for forecasting only (TabArena-Lite 1236), the change of row 1 pointing there | a Hub upload and the forecaster's default: the user's. Not before row 4 |
-| 3 | The forecaster averaging the pilot's and v1.2's forecasts | +99 (→ 1606, 4th); +23 over row 1 | measured once; against v1.2 0.976 (windows 0.963 to 0.991), better on 7 of 10 tasks; chosen after the pilot was read | 0 H100-h; two weights files for the forecaster and an option that averages two models' quantiles; forecasts take twice as long (32 → about 64 minutes on this suite) | as row 2. Not before row 4 |
-| 4 | **A second seed of the pilot** (same setup, seed 12), read on fev-bench and D1 | none by itself; says whether rows 2 and 3 are beyond fine-tuning noise | tier 2's noise between two stage-2 trainings: 0.5% of SQL, up to 6% on a task; for a 2,000-step fine-tuning not known | about 3 H100-h (training 2.3, fev 0.6, D1 0.03) | training outside the approved pilot: the user's |
+| 2 | Forecaster-only weights: the pilot's, on the Hub | +77 and +98 for the two seeds (→ 1584, 1605); +1 and +22 over row 1 | measured on two seeds (section 4.1); against v1.2 0.971 (window interval up to 1.001) and 0.964 (0.939 to 0.995) | 0 H100-h; a Hub upload (a branch of `aiden-jeon/tabsil-1-5` or a repo of its own) with a card saying the weights are for forecasting only (TabArena-Lite 1236), the change of row 1 pointing there | a Hub upload and the forecaster's default: the user's |
+| 3 | The forecaster averaging the pilot's and v1.2's forecasts | +99 and +109 for the two seeds (→ 1606, 1616, 4th); +23 and +33 over row 1 | measured on two seeds; against v1.2 0.976 (windows 0.963 to 0.991) and 0.973 (0.960 to 0.988), better on 7 and 8 of 10 tasks; set up after the first pilot was read | 0 H100-h; two weights files for the forecaster and an option that averages two models' quantiles; forecasts take twice as long (32 → about 64 minutes on this suite) | as row 2 |
+| 4 | A second seed of the pilot (same setup, seed 12), read on fev-bench and D1 | **done** (section 4.1): rows 2 and 3 hold; the seeds differ by 0.7% of SQL | measured | 2.81 H100-h | approved by the user on 2026-12-06 |
 | 5 | A mixed fine-tuning (ordinary tables plus a share of sorted-split tables) for one weights file for every task, against a control of the same steps on ordinary tables | between 0 and the pilot's on fev-bench (unmeasured); on TabArena near zero by the derivation (formulations, section 10), unmeasured | the derivation; the pilot (the share of 1 gives +77 and breaks TabArena) | at the pilot's scale (one H100, tables up to 2,048 rows) about 10 H100-h: two runs 4.6, their fev 1.2, TabArena on every split for both 3.8. At stage 2's scale (batch 256, up to 10,240 rows, the scale of 1.5's training) about 110 H100-h for two runs of 2,000 steps (27 H100-h per 1K steps on 32 GPUs) plus the reads | the classification and regression weights only if the TabArena guard holds: the user's. A short fine-tuning on small tables may move TabArena by itself; the control is there to show it |
 | 6 | fev-bench, all 100 tasks, for 1.5, v1.2 and the pilot | none; an Elo interval narrower than ±150 to ±230 and the public board's skill score | TabSil took 191 s per task here; TabPFN-TS-3 reports 235 s per task on fev-bench | 5 to 10 H100-h per weights (an estimate from those times; 15 to 30 for three), plus code for the 35 multivariate tasks (`as_univariate`); the other methods' results are public task means only, without per-window values | a measurement |
 | 7 | A prior of synthetic series (the TabPFN-TS-3 form) | unknown | TabPFN-TS-3 is 3.5 points of SQL skill over TabPFN-TS (v2) on 100 tasks, with the checkpoint, the base model, the context and the FFT period count changed together | a series generator (implementation), then fine-tunings as the pilot's (2 to 3 H100-h each) | training: the user's |
@@ -232,7 +235,7 @@ What bounds these gains (a what-if, `analyze.py whatif`: the four weak tasks' ta
 
 The same 5% on all ten tasks would give 1661: the Elo follows how many tasks improve, not how much one does.
 
-My recommendation: row 1 now (measured, free, a default the user owns). Rows 2 and 3 only after row 4, and only if the user wants a separate forecaster weights file; their extra over row 1 is +1 and +23 Elo, within this suite's interval, against the upkeep of a second file. Row 5 is the path to one weights file, at about 10 H100-h for a first answer, with no measured support yet. Rows 6 to 8 are measurements; row 6 is what any claim beyond this 10-task pool needs.
+My recommendation: row 1 (now PR #70) is the change to ship. Rows 2 and 3 hold on two seeds, with about 3% lower SQL than row 1 in the paired ratio and +1 to +33 Elo, which is within this suite's interval; they are worth it only if the user wants a separate forecaster weights file, with its upload, card and upkeep (and for row 3, forecasts that take twice as long). Row 5 is the path to one weights file, at about 10 H100-h for a first answer, with no measured support yet. Rows 6 to 8 are measurements; row 6 is what any claim beyond this 10-task pool needs.
 
 ### 4.1 Row 4: the second seed of the pilot
 
@@ -244,10 +247,34 @@ Written before its run:
 - **Expected:** seed 12 / 1.5 near seed 11's 0.943. Tier 2's two stage-2 trainings differed by 0.5% in the task-mean SQL; a 2,000-step fine-tuning at batch 32 may differ more, so a spread of 1% to 2% would not be a surprise.
 - **Decision:** row 2 holds if seed 12 / 1.5 has a window interval below 1 and its SQL Elo is at least 1583; row 3 holds if the average of seed 12's and v1.2's forecasts beats v1.2 with the window interval below 1 and an Elo above 1583. A row that fails stays unconfirmed, and row 1 is then the only recommendation for it.
 
+**Result** (training job `<job_id>`, MLflow `<run_id>`, 7,970 s on one H100; fev job `<job_id>`, MLflow `<run_id>`, 129 windows, none imputed; D1 job `<job_id>`, MLflow `<run_id>`):
+
+| Task | Seed 12 / 1.5 | Seed 12 / seed 11 (window interval) | Seed 12 / v1.2 | Average of seed 12 and v1.2 / v1.2 |
+| --- | --- | --- | --- | --- |
+| rohlik_orders_1D | 0.689 | 0.971 (0.940 to 1.010) | 0.763 | 0.859 |
+| ecdc_ili | 0.884 | 1.019 (1.002 to 1.048) | 0.971 | 0.973 |
+| us_consumption_1M | 0.914 | 0.970 (0.933 to 1.001) | 0.975 | 0.973 |
+| ercot_1D | 0.938 | 1.015 (0.977 to 1.058) | 0.968 | 0.970 |
+| redset_1H | 0.955 | 0.988 (0.963 to 1.010) | 0.980 | 0.985 |
+| solar_with_weather_1H | 0.988 | 0.977 (0.905 to 1.030) | 0.979 | 0.978 |
+| hospital_admissions_1D | 1.001 | 1.001 (0.999 to 1.002) | 1.002 | 1.001 |
+| solar_1D | 1.006 | 1.000 (0.996 to 1.003) | 1.009 | 1.000 |
+| hospital | 1.011 | 1.009 (1.004 to 1.013) | 1.016 | 1.003 |
+| epf_be | 1.030 | 0.982 (0.928 to 1.036) | 1.004 | 0.995 |
+| **Geometric mean, SQL** | **0.936** (windows 0.907 to 0.971; tasks 0.862 to 0.991) | **0.993** (windows 0.981 to 1.004; tasks 0.983 to 1.004) | **0.964** (windows 0.939 to 0.995) | **0.973** (windows 0.960 to 0.988; tasks 0.943 to 0.992) |
+| Geometric mean, MASE | 0.958 (0.932 to 0.988) | 0.993 (0.979 to 1.005) | 0.966 (0.938 to 0.998) | 0.974 (0.959 to 0.990) |
+| Tasks lower | 6 of 10 | 6 of 10 | 6 of 10 | 8 of 10 |
+| SQL Elo / MASE Elo | **1605** (5th, level with TabPFN-TS (v2)) / 1544 | | | **1616** (4th) / 1535 |
+
+- **Both rows hold on the second seed.** Seed 12 against 1.5 has a window interval below 1 and an Elo of 1605 (row 2); the average of seed 12's and v1.2's forecasts beats v1.2 with a window interval below 1 and an Elo of 1616 (row 3).
+- **The spread of the fine-tuning is small next to its gain:** the two seeds differ by 0.7% in the geometric mean of the SQL (an interval that contains 1) and by 2% to 3% on four tasks (us_consumption_1M, rohlik_orders_1D, solar_with_weather_1H, ecdc_ili), against a gain of 5.7% and 6.4% over 1.5. Tier 2's two stage-2 trainings differed by 0.5%.
+- **Seed 12 is the better of the two on these tasks** (1605 against 1584 alone, 1616 against 1606 averaged with v1.2). Choosing it after this reading is a choice on the scored tasks; what a seed of this recipe gives is the mean of the two, about 0.94 against 1.5 and 0.97 against v1.2.
+- **D1:** with the default recipe seed 12 is seed 11 (trend capture 0.43, linear-15 MASE 2.95, mean of the trend cells 1.71 against 1.74). Without the target transform the two differ much more (mean of the trend cells 1.43 against 1.15 with `no-target-power`, 2.78 against 1.62 with `plain8`; on the piecewise trend a forecast 39.6 and 67.6 above the context's maximum where the truth is 14.1): what the fine-tuning learns beyond the context's range varies between seeds, and the default recipe's cap hides it.
+
 ## 5. Not measured
 
 - **Why TabPFN-TS (v2) is better on the four weak tasks.** Only its per-window SQL and MASE are on file (fm-agent-bench), not its quantiles, and it was not run on D1. The guess in section 1.2 (it holds a level where TabSil falls back) is untested.
-- **The noise of the fine-tuning.** The pilot is one seed. Between two stage-2 trainings tier 2 measured 0.5% in the task-mean SQL and up to 6% on one task (v2-findings); for a 2,000-step fine-tuning the spread is not known.
+- **The noise of the fine-tuning beyond two seeds.** Seeds 11 and 12 differ by 0.7% of SQL (section 4.1); a third seed was not run, and the two differ much more in D1 without the target transform.
 - **fev-bench beyond the 10 tasks**, and the multivariate tasks, past and static covariates. With 10 tasks the Elo interval is about +200/−150, and the pool is fm-agent-bench's, not the public board's.
 - **A fine-tuning that mixes ordinary and sorted-split tables**, and what it does to TabArena. Never run (tier 2 neither).
 - **A prior of synthetic series** (the TabPFN-TS-3 form). Its generator is not public.
@@ -270,7 +297,10 @@ Counted from the job records (`duration_seconds` of each job times its GPUs).
 | fev, pilot, default | `tabsil-fr-pilot-v15-fev-default` | `<job_id>` | 2,096 | 1 | 0.582 |
 | D1, pilot, three arms | `tabsil-fr-pilot-v15-d1` | `<job_id>` | 92 | 1 | 0.026 |
 | TabArena-Lite, pilot | `tabsil-fr-pilot-v15-lite` | `<job_id>` | 693 | 1 | 0.193 |
-| **Total** | | | | | **4.476** (training 2.236 of the approved 3) |
+| Pilot training, seed 12 (row 4) | `tabsil-fr-pilot-v15-s12` | `<job_id>` | 7,970 | 1 | 2.214 |
+| fev, seed 12, default | `tabsil-fr-pilot-v15-s12-fev-default` | `<job_id>` | 2,046 | 1 | 0.568 |
+| D1, seed 12, three arms | `tabsil-fr-pilot-v15-s12-d1` | `<job_id>` | 112 | 1 | 0.031 |
+| **Total** | | | | | **7.289** (the approved pilot's training 2.236 of 3; row 4, approved 2026-12-06, 2.813) |
 
 ## Runs
 
@@ -288,6 +318,9 @@ MLflow experiment `tabsil` (`/Users/<user>/pfn-cookbook/tabsil`). The fev runs h
 | `tabsil-fr-pilot-v15-fev-default` | `<run_id>` | `runs:/<run_id>/model/final.pt` | default |
 | `tabsil-fr-pilot-v15-d1` | `<run_id>` | the same | D1: default, `no-target-power`, `plain8` |
 | `tabsil-fr-pilot-v15-lite` | `<run_id>` | the same | TabArena-Lite, `--member-kinds numeric-cycle --categories counts`, OpenML cache `<run_id>` |
+| `tabsil-fr-pilot-v15-s12` (training) | `<run_id>` | from the same start | `graph_scm_task_probe`, 2,000 steps, seed 12 |
+| `tabsil-fr-pilot-v15-s12-fev-default` | `<run_id>` | `runs:/<run_id>/model/final.pt` | default |
+| `tabsil-fr-pilot-v15-s12-d1` | `<run_id>` | the same | D1: default, `no-target-power`, `plain8` |
 
 The quantile averages (1.5 with v1.2, the pilot with v1.2), the context arms on the whole suite, the width factors, the split by the context's maximum and the what-ifs are computed from the kept forecasts and files of these runs (`analyze.py combine`, `splice`, `width`, `split`, `whatif`), without a job.
 
