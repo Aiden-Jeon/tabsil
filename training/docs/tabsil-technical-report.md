@@ -479,6 +479,11 @@ Added after the supervising session's review of the first draft; the same settin
   - *Expected:* within 1% of the control. With the 1.5 weights classification shows no loss at 200,000 rows, and at 50,000 rows per member the stage-3 weights were 0.997 over 13 datasets (`weakness-research-1-5.md` §3.3).
   - *Resolution:* 1% on G over the six datasets, 3% on one dataset.
   - *Decision:* G at most 0.99 with its interval below 1: training at length helps classification at long contexts too, and section 9's estimate for W1 covers the 22 large datasets instead of the 9 regression ones. Within 1%: the estimate stays the regression part.
+- **A sweep of the cap** (added at 12:32 UTC, after (a3) and before these two ran): the cap of both temperatures at 50,000 keys and at 20,000 keys, 200,000 rows, the five regression datasets, the 1.5 weights.
+  - *Why:* (a3) held both temperatures at their trained maximum (8,293 keys) and removed the loss without training. The 1.5 weights are at their best with the temperature of 50,000 keys, 1.20 times the trained maximum. A cap there gives the rows of 200,000 the temperature of 50,000.
+  - *Expected:* for the cap at 50,000, G against the control between 0.85 and 0.91. Arm (b) priced the rows at a fixed temperature: 200,000 rows are 7.4% better than 50,000 at the temperature of 200,000. If the same holds at the temperature of 50,000, the arm lands near $0.913 \times 0.926 = 0.85$; if the rows add nothing there, at 0.913. The cap at 20,000 should fall between (a3) and the cap at 50,000.
+  - *Resolution:* 1% on G; 3% on one dataset (5% on rossmann).
+  - *Decision:* the cap at 50,000 at most 0.895 (1% below (a3) and 2% below the 50,000-row context) with every table that is not grouped at or below its 50,000-row value: a cap of the temperature's key count is the inference prescription for long regression contexts, ahead of the shorter context of PR #72, and section 9 puts it first with its guard (TabArena's tables above the cap). Between 0.895 and 0.92: the cap removes the loss and adds nothing over a 50,000-row context; section 9 keeps it as an equal alternative. Above 0.92: the loss returns between 8,293 and 50,000 keys, and the cap belongs at the trained maximum.
 
 ### 8.4 Output heads
 
