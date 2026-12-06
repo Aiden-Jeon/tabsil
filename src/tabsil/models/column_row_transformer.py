@@ -1645,7 +1645,13 @@ class ColumnRowTransformer(nn.Module):
             return self._rows_interleaved_offload(
                 x, n_train, embed, step, e, dtype, summaries=summaries
             )
-        h = torch.empty(shape, dtype=first.dtype, device=device)
+        h = self._device_state(shape, first.dtype, device)
+        if h is None:  # out of device memory: the offload keeps less on the device
+            e, dtype = first.shape[-1], first.dtype
+            del first
+            return self._rows_interleaved_offload(
+                x, n_train, embed, step, e, dtype, summaries=summaries
+            )
         for r0 in range(0, r, step):
             r1 = min(r0 + step, r)
             h[:, r0:r1] = first if r0 == 0 else embed(x[:, r0:r1], rows=(r0, r1))
@@ -1731,8 +1737,8 @@ class ColumnRowTransformer(nn.Module):
           train rows goes through all block pairs on the device at once after the summaries are
           known (it never goes through the CPU)
         - The kept state (B, rows of the chunks with train rows, C, E) is kept on the CPU if it is
-          larger than `interleaved_state_device_bytes`, and its reads and writes overlap the compute
-          (`_HostRows`). The CPU state is allocated at its exact size (bypassing the caching host
+          larger than `interleaved_state_device_bytes` or the device has no room for it
+          (`_device_state`), and its reads and writes overlap the compute (`_HostRows`). The CPU state is allocated at its exact size (bypassing the caching host
           allocator) and released as soon as the forward ends, even on an exception
           (`_host_state`)
         - Block 0 does not read the state: it recomputes the cell encoder (same input and chunks, so
@@ -1760,10 +1766,11 @@ class ColumnRowTransformer(nn.Module):
 
         shape = (b, n_held, c, e)
         release, rows = None, None
-        if n_held and self._offload_interleaved_state(device, math.prod(shape) * dtype.itemsize):
+        size = math.prod(shape) * dtype.itemsize
+        on_host = bool(n_held) and self._offload_interleaved_state(device, size)
+        h = None if on_host else self._device_state(shape, dtype, device)
+        if h is None:  # above the device budget, or out of device memory: on the CPU
             h, release = self._acquire_host_state(shape, dtype)
-        else:
-            h = torch.empty(shape, dtype=dtype, device=device)
         try:
             rows = _HostRows(h, step, device)
             cls = self.cls_tokens.to(dtype).expand(b, r, -1, -1).clone()  # (B, R, n_cls, E)
@@ -1847,6 +1854,22 @@ class ColumnRowTransformer(nn.Module):
             held, self._held_host_state = self._held_host_state, None
             if held is not None:
                 _release_host_state(*held)
+
+    @staticmethod
+    def _device_state(
+        shape: tuple[int, ...], dtype: torch.dtype, device: torch.device
+    ) -> torch.Tensor | None:
+        """The cell state on the device, or None if the device is out of memory even after the
+        caching allocator released its unused blocks (a state of tens of GB is one allocation,
+        which a fragmented cache may not fit; the caller then keeps it on the CPU, with the same
+        values)."""
+        for attempt in range(2):
+            try:
+                return torch.empty(shape, dtype=dtype, device=device)
+            except torch.OutOfMemoryError:
+                if attempt == 0 and device.type == "cuda":
+                    torch.cuda.empty_cache()
+        return None
 
     def _offload_interleaved_state(self, device: torch.device, size: int) -> bool:
         """Whether the cell state (`size` bytes) of `_rows_interleaved_chunked` is too large for the

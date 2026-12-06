@@ -724,6 +724,11 @@ def test_host_state_estimate_only_for_factories_with_a_model():
         "guess": estimate("binary", 1_500_000, 100, True, 10**6),
     }
     assert got["big"] == got["guess"] < estimate("binary", 1_100_000, 100)
+    # With --subsample-train-rows the held part is the fit's training rows, not its test rows
+    # (the rows passed in are then the capped training rows plus the test rows)
+    capped = script.host_state_bytes(grid, {"big": 300_000}, estimate, 200_000)
+    assert capped["big"] == estimate("binary", 300_000, 100, True, 200_000)
+    assert capped["big"] < script.host_state_bytes(grid, {"big": 300_000}, estimate)["big"]
     jobs = script.shard_jobs([("big", 1), ("tiny", 1)], Path("/tmp/x"), "beyondarena", "id", got)
     assert jobs[0]["host_bytes"] == got["big"] and "host_bytes" not in jobs[1]
 

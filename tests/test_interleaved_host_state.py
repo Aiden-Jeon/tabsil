@@ -566,3 +566,47 @@ def test_gpu_register_roundtrip_and_error_clearing():
     torch.ones(8, device="cuda").sum().item()
     M._release_host_state(state, registered)
     assert not state.is_pinned()
+
+
+def test_device_state_retries_once_then_gives_up(monkeypatch):
+    # `_device_state`: an out-of-memory allocation is retried once (after releasing the cache on
+    # CUDA), then None, which sends the state to the CPU
+    real = torch.empty
+    calls = []
+
+    def flaky(*args, **kwargs):
+        calls.append(kwargs.get("device"))
+        if len(calls) == 1:
+            raise torch.OutOfMemoryError("fragmented")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(torch, "empty", flaky)
+    got = ColumnRowTransformer._device_state((2, 3), torch.float32, torch.device("cpu"))
+    assert got is not None and got.shape == (2, 3) and len(calls) == 2
+
+    def never(*args, **kwargs):
+        raise torch.OutOfMemoryError("full")
+
+    monkeypatch.setattr(torch, "empty", never)
+    assert ColumnRowTransformer._device_state((2, 3), torch.float32, torch.device("cpu")) is None
+
+
+def test_out_of_device_memory_falls_back_to_the_cpu_state(monkeypatch):
+    # When the device cannot hold the state (the whole state, then the held part), the forward
+    # keeps it on the CPU (`_host_state`) and gives the values of the state on the device
+    model = _model(True, **TINY_STAGES)
+    x, yc, yr = _inputs()
+    tasks = (("classification", yc), ("regression", yr))
+    want = {t: _forward(model, x, y, t) for t, y in tasks}
+    calls = []
+    real = M._host_state
+
+    def host_state(shape, dtype, pin):
+        calls.append(shape)
+        return real(shape, dtype, pin)
+
+    monkeypatch.setattr(M, "_host_state", host_state)
+    monkeypatch.setattr(ColumnRowTransformer, "_device_state", staticmethod(lambda *a: None))
+    for task, y in tasks:
+        assert _rel(_forward(model, x, y, task), want[task]) < OUTPUT_TOL, task
+    assert len(calls) == 2  # one CPU state per forward
