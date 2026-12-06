@@ -236,7 +236,7 @@ My recommendation: row 1 now (measured, free, a default the user owns). Rows 2 a
 
 ### 4.1 Row 4: the second seed of the pilot
 
-Approved by the user on 2026-12-06 ("ㄱ" to the two decisions put to them: row 1 and row 4). Row 1 is a change of `tabsil` and goes to its own pull request against main. Row 4: the pilot's setup with seed 12 (`TABSIL_SEED=12`; another stream of prior tables, the same start), read on fev-bench (default recipe) and D1 (the three arms).
+Approved by the user on 2026-12-06 ("ㄱ" to the two decisions put to them: row 1 and row 4). Row 1 is a change of `tabsil` and is its own pull request against main, [#70](https://github.com/Aiden-Jeon/tabsil/pull/70) (draft; the release that ships it updates the forecasting texts and table of the README, `docs/pypi.md` and `docs/task-results.md`). Row 4: the pilot's setup with seed 12 (`TABSIL_SEED=12`; another stream of prior tables, the same start), read on fev-bench (default recipe) and D1 (the three arms).
 
 Written before its run:
 
