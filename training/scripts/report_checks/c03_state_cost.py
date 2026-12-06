@@ -1,5 +1,5 @@
-"""Section 6 and 8.2 of the technical report: memory and time of the train-row stages on a large
-table, from the model's sizes and unit A's measured constants (`large-table-research.md` §2).
+"""Sections 7 and 9.2 of the technical report: memory and time of the train-row stages on a large
+table, from the model's sizes and the measured constants of `large-table-research.md` §2.
 
 - The interleaved stages need the cell state of every train row after each block pair
   (rows x columns x E float32), because block i + 1's column summaries read it. The row ICL needs
@@ -10,7 +10,7 @@ table, from the model's sizes and unit A's measured constants (`large-table-rese
   worth of GPU work instead of 1), or keep the state after some pairs only.
 - An approximation: summaries from a subset of the train rows, every row streamed once.
 
-Arithmetic only; the measured constants are quoted from the profile (job <job_id>).
+Arithmetic only; the measured constants are quoted from that profile.
 
     uv run --no-project --with numpy python -I training/scripts/report_checks/c03_state_cost.py
 """

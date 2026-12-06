@@ -1,20 +1,21 @@
-# Diagnostic reads of the technical report (training/docs/tabsil-technical-report.md, section
-# 8.3): one BeyondArena arm on chosen core2k regression datasets, on one H100. The default is the
-# 2026-12-04 control's setting (one random 200,000-row context per fit, shared by the 8 members,
-# seed 0, the cell state up to the default 16 GiB on the GPU; MLflow <run_id>) with the 1.5
-# weights, on five of the nine large regression datasets (rossmann_store_sales, 3 splits;
+# Context-length experiments of the technical report (training/docs/tabsil-technical-report.md,
+# section 10): one BeyondArena arm on chosen core2k regression datasets, on one H100. The default
+# is the setting of the 2026-12-04 BeyondArena run, the control (one random 200,000-row context per
+# fit, shared by the 8 members, seed 0, the cell state up to the default 16 GiB on the GPU), with
+# the 1.5 weights, on five of the nine large regression datasets (rossmann_store_sales, 3 splits;
 # electric_motor_temperature_prediction, climate_model_weather_forecasting_1m,
 # mercari_price_suggestion_1m and allstate_claims_severity, 1 split each). The same seed draws the
 # same context rows and member seeds as the control, so an arm and the control differ only in what
 # the arm changes. Arms (the report's table of runs):
-#   (c) the stage-3 end weights: TABSIL_CHECKPOINTS set to runs:/<run_id>/model/final.pt
+#   other weights (the stage-3 trial's): TABSIL_CHECKPOINTS set to --classifier-path and
+#   --regressor-path runs:/<run_id>/model/final.pt
 #   the diagnostic flags of eval.py (--log-n, --no-autocast, --attention-stats,
 #   --no-cudnn-attention) in TABSIL_EXTRA_ARGS, and other context sizes in TABSIL_SETTING
 # No --latency (it reruns the training rows per one-row prediction on large tables). From the
 # repository root (a frozen copy of the commit), BeyondArena jobs more than 5 minutes apart
 # (Hugging Face rate limit):
-#   databricks air run -f training/scripts/report_checks/eval_report.yaml -p <workspace> \
-#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
+#   databricks air run -f training/scripts/report_checks/eval_report.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
 #     --override mlflow_run_name=<name> --override env_variables.TABSIL_METHOD=<name>
 experiment_name: tabsil
 mlflow_run_name: tabsil-report-ctx200k
@@ -43,17 +44,17 @@ code_source:
       - training/scripts/eval.py
       - training/scripts/report_checks
 env_variables:
-  # the 1.5 weights as the 2026-12-04 control names them
+  # the 1.5 weights (the Hub tag v1.5 holds the training run's final weights, which the control read)
   TABSIL_CHECKPOINTS: >-
-    --classifier-path runs:/<run_id>/model/final.pt
-    --regressor-path runs:/<run_id>/model/final.pt
+    --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5
+    --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5
   # the control's context: one random 200,000-row subsample per fit (seed 0)
   TABSIL_SETTING: "--subsample-train-rows 200000"
   TABSIL_METHOD: tabsil-report-ctx200k
   TABSIL_DATASETS: >-
     rossmann_store_sales-7f007635f770,electric_motor_temperature_prediction-a13b29b9e53d,climate_model_weather_forecasting_1m-88f9bd87b0e4,mercari_price_suggestion_1m-12cff1856413,allstate_claims_severity-ac12f04f54e8
   TABSIL_EXTRA_ARGS: ""
-  # a cell state kept on the GPU is one allocation of up to tens of GB (unit A, 2026-12-05)
+  # a cell state kept on the GPU is one allocation of up to tens of GB
   PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
 max_retries: 0
 timeout_minutes: 150

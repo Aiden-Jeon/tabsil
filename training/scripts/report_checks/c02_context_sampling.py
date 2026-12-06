@@ -1,4 +1,4 @@
-"""Section 8.7 of the technical report: an ensemble of M members whose contexts are m of N rows.
+"""Section 9.7 of the technical report: an ensemble of M members whose contexts are m of N rows.
 
 Each member's prediction is f(S_i) + e_i: S_i its context rows, e_i what the member adds itself
 (column order, transforms). Two ways to draw the contexts:
@@ -41,7 +41,7 @@ def check_sample_mean() -> None:
     print(f"   shared      {v_shared:.3e} ({f_shared:.3e})")
     print(f"   per member  {v_member:.3e} ({f_member:.3e})   ratio {v_member / v_shared:.3f}")
     assert abs(v_shared / f_shared - 1) < 0.08 and abs(v_member / f_member - 1) < 0.08
-    # the 1.5 setting of unit A: 8 members, 50,000 of 1,000,000 rows
+    # the per-member setting of the 1.5 weights: 8 members, 50,000 of 1,000,000 rows
     n_rows, m = 1_000_000, 50_000
     ratio = (1 - members * m / n_rows) / (members * m) / ((1 - m / n_rows) / m)
     print(

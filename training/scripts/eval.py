@@ -431,7 +431,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         " other methods). Default: off (text columns are categorical codes)",
     )
     # diagnostics of the technical report (training/docs/tabsil-technical-report.md, section
-    # 8.3.7; `training/scripts/report_checks/diagnostics.py`). Off by default; each changes the
+    # 10.6; `training/scripts/report_checks/diagnostics.py`). Off by default; each changes the
     # model or the estimators of this run only
     parser.add_argument(
         "--log-n",

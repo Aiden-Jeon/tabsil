@@ -59,7 +59,7 @@ def test_a_cap_above_the_key_count_changes_nothing(task):
 @pytest.mark.parametrize("task", ["regression", "classification"])
 @pytest.mark.parametrize("k", [2, 3])
 def test_the_temperature_of_kn_keys_equals_the_k_times_repeated_context(task, k):
-    # Section 8.3.6 of the report: identical copies cancel in every softmax over train rows, so
+    # Section 10.5 of the report: identical copies cancel in every softmax over train rows, so
     # the repeated context differs from the plain one only in the key count of the temperatures
     d = _diagnostics()
     model = helpers.tiny_model().double()

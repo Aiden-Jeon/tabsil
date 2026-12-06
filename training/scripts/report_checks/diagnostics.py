@@ -1,7 +1,7 @@
-"""Diagnostic switches for the technical report's reads (`training/docs/tabsil-technical-report.md`,
-section 8.3.7), set from `training/scripts/eval.py` flags. Each one changes a model or an estimator
-object at runtime; the `tabsil` package code and its defaults are not touched, and nothing here
-runs unless its flag is given.
+"""Diagnostic switches for the technical report's experiments
+(`training/docs/tabsil-technical-report.md`, section 10.6), set from `training/scripts/eval.py`
+flags. Each one changes a model or an estimator object at runtime; the `tabsil` package code and
+its defaults are not touched, and nothing here runs unless its flag is given.
 
 - `apply_log_n` (`--log-n`): the number of keys n that the log-scaled attentions put into their
   temperature a_h log n (`tabsil.models.column_row_transformer.LogScale`), per group of
@@ -25,7 +25,7 @@ The repeated-context identity behind `set:N`: if every context row appears k tim
 values, the same identifier), every softmax over train rows has each key k times, and
 sum_copies exp(s_i) / sum_j k exp(s_j) = exp(s_i) / sum_j exp(s_j), so the attention outputs equal
 those of the rows taken once, except that the log-scaled temperature reads k n keys. So `set:kN`
-on an n-row context computes the k-times repeated context (section 8.3.6 of the report).
+on an n-row context computes the k-times repeated context (section 10.5 of the report).
 """
 
 from __future__ import annotations

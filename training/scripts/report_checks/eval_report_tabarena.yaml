@@ -1,16 +1,18 @@
-# The TabArena guard of the technical report's temperature cap (training/docs/tabsil-technical-report.md,
-# section 8.3.9): TabArena's every split on the datasets whose training rows exceed the cap, with the
+# The cap of the attention temperatures on TabArena (training/docs/tabsil-technical-report.md,
+# section 10.7 and appendix A): TabArena's every split on the datasets whose training rows exceed the cap, with the
 # key count the temperatures read capped (eval.py --log-n), on one H100. Every other TabArena dataset
 # is unchanged by a cap, so only these are run (the rest is imputed here and the run's Elo means
-# nothing): the per-split errors are paired with the 1.5 weights' every-split run
-# (MLflow <run_id>, the same weights, member kinds and seed). The default is
+# nothing): the per-split errors are paired with the 1.5 weights' every-split run (the same
+# weights, member kinds and seed). The default is
 # the cap at the trained maximum (8,293 keys) in the row ICL, the column summaries and the retrieval
 # decoder, on the 17 datasets above 8,293 training rows (6 regression, 11 classification; 153
-# splits, about 2,600 s of fit and predict in that run). OpenML's split download is down, so the
-# job reads the TabArena maintainers' cache as training/scripts/eval_arena.yaml does. From the
+# splits, about 2,600 s of fit and predict in that run). While OpenML's split download is down,
+# TABSIL_OPENML_CACHE_RUN names the MLflow run that holds the TabArena maintainers' cache, as in
+# training/scripts/eval_arena.yaml; empty (the default), the job downloads from OpenML. From the
 # repository root (a frozen copy of the commit):
-#   databricks air run -f training/scripts/report_checks/eval_report_tabarena.yaml -p <workspace> \
-#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
+#   databricks air run -f training/scripts/report_checks/eval_report_tabarena.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
+#     --override env_variables.TABSIL_OPENML_CACHE_RUN=<run_id> \
 #     --override mlflow_run_name=<name> --override env_variables.TABSIL_METHOD=<name>
 experiment_name: tabsil
 mlflow_run_name: tabsil-report-tabarena-cap8293
@@ -39,10 +41,10 @@ code_source:
       - training/scripts/eval.py
       - training/scripts/report_checks
 env_variables:
-  # the 1.5 weights as the every-split run names them
+  # the 1.5 weights (the Hub tag v1.5 holds the training run's final weights, which that run read)
   TABSIL_CHECKPOINTS: >-
-    --classifier-path runs:/<run_id>/model/final.pt
-    --regressor-path runs:/<run_id>/model/final.pt
+    --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5
+    --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5
   # the every-split run's inference flags
   TABSIL_INFERENCE: "--member-kinds numeric-cycle --categories counts"
   TABSIL_LOG_N: "icl=cap:8293,summary=cap:8293,decoder=cap:8293"
@@ -52,15 +54,16 @@ env_variables:
     in_vehicle_coupon_recommendation,miami_housing,HR_Analytics_Job_Change_of_Data_Scientists,houses,superconductivity,credit_card_clients_default,Amazon_employee_access,bank-marketing,Food_Delivery_Time,physiochemical_protein,kddcup09_appetency,diamonds,Diabetes130US,APSFailure,SDSS17,customer_satisfaction_in_airline,GiveMeSomeCredit
   TABSIL_EXTRA_ARGS: ""
   # MLflow run id of the OpenML cache archive (training/scripts/eval_arena.yaml)
-  TABSIL_OPENML_CACHE_RUN: <run_id>
+  TABSIL_OPENML_CACHE_RUN: ""
   PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
 max_retries: 0
 timeout_minutes: 150
 command: >-
+  { [ -z "$TABSIL_OPENML_CACHE_RUN" ] || {
   python -c "import mlflow; mlflow.artifacts.download_artifacts(artifact_uri='runs:/$TABSIL_OPENML_CACHE_RUN/openml_cache_tabarena_v0.1_nopkl.zip', dst_path='/tmp/openml-cache-dl')"
   && python -m zipfile -e /tmp/openml-cache-dl/openml_cache_tabarena_v0.1_nopkl.zip /tmp/openml-cache-dl/
   && test -d /tmp/openml-cache-dl/.openml-cache/org/openml/www/tasks
-  && export OPENML_CACHE_DIR=/tmp/openml-cache-dl/.openml-cache
+  && export OPENML_CACHE_DIR=/tmp/openml-cache-dl/.openml-cache; }; }
   && cd $CODE_SOURCE_PATH
   && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
   && python training/scripts/eval.py --suite tabarena $TABSIL_CHECKPOINTS
