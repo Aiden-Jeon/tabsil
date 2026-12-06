@@ -430,10 +430,50 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         " tabarena-embedding (TabArena / BeyondArena: the cached embedding TabArena gives the"
         " other methods). Default: off (text columns are categorical codes)",
     )
+    # diagnostics of the technical report (training/docs/tabsil-technical-report.md, section
+    # 8.3.7; `training/scripts/report_checks/diagnostics.py`). Off by default; each changes the
+    # model or the estimators of this run only
+    parser.add_argument(
+        "--log-n",
+        default=None,
+        help="diagnostic: the key count the log-scaled attention temperatures read, per group"
+        " (icl, summary, decoder, row): `icl=cap:8293,summary=cap:8293` (min(n, N)), `set:N` (N"
+        " for every n) or `mult:m` (m log n). Default: the key count itself",
+    )
+    parser.add_argument(
+        "--no-autocast",
+        action="store_true",
+        help="diagnostic: forwards on CUDA in float32 (no bfloat16 autocast; the training and test"
+        " rows go through the model together at each prediction)",
+    )
+    parser.add_argument(
+        "--no-cudnn-attention",
+        action="store_true",
+        help="diagnostic: never use cuDNN's attention kernel (flash, memory-efficient or math"
+        " only)",
+    )
+    parser.add_argument(
+        "--attention-stats",
+        type=int,
+        default=None,
+        help="diagnostic: record, for the first this many test rows of every prediction forward,"
+        " each row ICL layer's and head's effective number of keys and attention entropy"
+        " (attention_<suite>.jsonl; TabArena / BeyondArena, one shard)",
+    )
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--out-dir", default="tabsil_eval")
     parser.add_argument("--mlflow", action="store_true", help="log to MLflow locally as well")
     args = parser.parse_args(argv)
+    if args.log_n is not None:
+        try:
+            report_diagnostics().parse_log_n(args.log_n)
+        except ValueError as error:
+            parser.error(str(error))
+    if args.attention_stats is not None:
+        if args.attention_stats < 1:
+            parser.error("--attention-stats must be >= 1.")
+        if args.suite not in ARENA_SUITES or args.shards > 1:
+            parser.error("--attention-stats is for the TabArena / BeyondArena suites, one shard.")
     if args.max_features_per_member is not None and args.max_features_per_member < 0:
         parser.error("--max-features-per-member must be >= 0 (0: off).")
     if args.subsample_train_rows is not None and args.subsample_train_rows < 1:
@@ -445,6 +485,41 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.text_features == TABARENA_EMBEDDING and args.suite not in ARENA_SUITES:
         parser.error("--text-features tabarena-embedding is for the TabArena / BeyondArena suites.")
     return args
+
+
+def report_diagnostics():
+    """`training/scripts/report_checks/diagnostics.py`, loaded by path (this script is also loaded
+    by path in the tests, so its folder is not always on `sys.path`)."""
+    import importlib.util
+
+    name = "tabsil_report_diagnostics"
+    if name not in sys.modules:
+        path = Path(__file__).resolve().parent / "report_checks" / "diagnostics.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def attention_stats_path(args: argparse.Namespace) -> Path:
+    """`--attention-stats` output (one per suite, cleared by `main` on every run)."""
+    return Path(args.out_dir) / f"attention_{args.suite}.jsonl"
+
+
+def diagnostic_settings(args: argparse.Namespace) -> dict:
+    """The diagnostic flags that are on (none by default): part of the arena fingerprint and of
+    the MLflow params."""
+    out = {}
+    if getattr(args, "log_n", None) is not None:
+        out["log_n"] = args.log_n
+    if getattr(args, "no_autocast", False):
+        out["no_autocast"] = True
+    if getattr(args, "no_cudnn_attention", False):
+        out["no_cudnn_attention"] = True
+    if getattr(args, "attention_stats", None) is not None:
+        out["attention_stats"] = args.attention_stats
+    return out
 
 
 def selected_tasks(args: argparse.Namespace) -> list[tuple[str, int]]:
@@ -476,6 +551,17 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
     state_gb = getattr(args, "state_device_gb", None)
     if state_gb is not None and hasattr(model, "interleaved_state_device_bytes"):
         model.interleaved_state_device_bytes = int(state_gb * 1e9)
+    # diagnostics (off by default): on this run's model object only
+    probe = None
+    if getattr(args, "log_n", None) is not None:
+        diagnostics = report_diagnostics()
+        changed = diagnostics.apply_log_n(model, diagnostics.parse_log_n(args.log_n))
+        print(f"--log-n {args.log_n}: temperatures changed per group {changed} ({suite})")
+    if getattr(args, "attention_stats", None) is not None:
+        probe = report_diagnostics().AttentionProbe(
+            attention_stats_path(args), args.attention_stats
+        )
+        probe.install(model)
     # defaults: the model's inference setting (Hub config.json `inference`, else from the
     # architecture)
     inference = default_inference(model, suite)
@@ -509,6 +595,10 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
             estimator = EnsembleClassifier(model, **kw)
         else:
             estimator = EnsembleRegressor(model, borders, **kw)
+        if getattr(args, "no_autocast", False):
+            report_diagnostics().force_float32(estimator)
+        if getattr(args, "no_cudnn_attention", False):
+            report_diagnostics().no_cudnn_attention(estimator)
         # fit records: with --latency, or with --text-features (they name the text columns found;
         # no one-row timing, which reruns the training rows when a train context does not fit)
         if args.latency or getattr(args, "text_features", None) is not None:
@@ -522,6 +612,8 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
                 stratify=suite == "classification",
                 seed=args.seed,
             )
+        if probe is not None:  # outermost: labels with the rows before any subsampling
+            estimator = report_diagnostics().ProbeTagged(estimator, probe)
         return estimator
 
     make.max_one_hot_width = max_features_of(model)  # the host memory estimate uses the same cap
@@ -817,6 +909,7 @@ def arena_fingerprint(args: argparse.Namespace, paths: dict, factories: dict) ->
                 else {}
             ),
             **inference_options(args),
+            **diagnostic_settings(args),
         },
         sort_keys=True,
     )
@@ -1457,6 +1550,7 @@ def log_arena_mlflow(args, summary: dict, out_dir: Path, factories: dict) -> Non
             **({"datetime_features": True} if getattr(args, "datetime_features", False) else {}),
             **inference_options(args),
             **applied_inference_params(factories),
+            **{f"diagnostic_{k}": v for k, v in diagnostic_settings(args).items()},
         }
     )
     paths = {"classifier_path": args.classifier_path, "regressor_path": args.regressor_path}
@@ -1486,6 +1580,9 @@ def log_fits_artifact(args: argparse.Namespace) -> None:
     path = fits_path(args)
     if path.exists():
         mlflow.log_artifact(str(path), "eval")
+    stats = attention_stats_path(args)
+    if getattr(args, "attention_stats", None) is not None and stats.exists():
+        mlflow.log_artifact(str(stats), "eval")
 
 
 def summarize(rows: list[dict]) -> pd.DataFrame:
@@ -1533,6 +1630,7 @@ def main(argv: list[str] | None = None) -> None:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     fits_path(args).unlink(missing_ok=True)  # keep only this run's fits
+    attention_stats_path(args).unlink(missing_ok=True)  # and attention statistics
     use_mlflow = args.mlflow or "MLFLOW_RUN_ID" in os.environ
     if args.suite in ARENA_SUITES:
         with mlflow_run(use_mlflow):

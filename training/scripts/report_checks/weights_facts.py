@@ -1,4 +1,4 @@
-"""Facts read from saved weights for the technical report (`training/docs/tabsil-technical-report.md`).
+"""Facts read from saved weights, for the technical report (tabsil-technical-report.md).
 
 No forward pass: the script opens weight files and prints numbers about some parameters as JSON.
 It downloads the weights, so it runs as a remote CPU job (`weights_facts_job.json`), not on a
@@ -119,7 +119,9 @@ def load_torch_zip(path: str) -> dict:
 
         def persistent_load(self, pid):
             _, storage_type, key, _location, _numel = pid
-            dtype = _STORAGE_DTYPES[storage_type if isinstance(storage_type, str) else "FloatStorage"]
+            dtype = _STORAGE_DTYPES[
+                storage_type if isinstance(storage_type, str) else "FloatStorage"
+            ]
             return _Storage(dtype, archive.read(f"{root}/data/{key}"))
 
     with archive.open(f"{root}/data.pkl") as f:
@@ -249,8 +251,10 @@ def target_encoder(state: dict[str, np.ndarray], prefix: str, norm: str) -> dict
         "norm_b_centered": float(np.linalg.norm(bt)),
         "y0": y0,
         "r": r,
-        "chord": {f"{a}->{c}": round(chord(a, c), 5) for a, c in ((0, 1), (1, 2), (2, 4), (4, 8),
-                                                                  (8, 16), (4, 40), (-4, 4))},
+        "chord": {
+            f"{a}->{c}": round(chord(a, c), 5)
+            for a, c in ((0, 1), (1, 2), (2, 4), (4, 8), (8, 16), (4, 40), (-4, 4))
+        },
         "gamma_mean": None if gamma is None else float(gamma.mean()),
         "gamma_min": None if gamma is None else float(gamma.min()),
         "gamma_max": None if gamma is None else float(gamma.max()),
@@ -264,8 +268,10 @@ def quantile_head(state: dict[str, np.ndarray]) -> dict | None:
     if bias is None:
         return None
     levels = np.arange(1, N_QUANTILES + 1) / (N_QUANTILES + 1)
-    pick = {str(t): float(bias[int(round(t * 1000)) - 1]) for t in (0.001, 0.01, 0.1, 0.5, 0.9,
-                                                                    0.99, 0.999)}
+    pick = {
+        str(t): float(bias[int(round(t * 1000)) - 1])
+        for t in (0.001, 0.01, 0.1, 0.5, 0.9, 0.99, 0.999)
+    }
     return {
         "bias_at": pick,
         "bias_sorted": bool(np.all(np.diff(bias) >= 0)),
