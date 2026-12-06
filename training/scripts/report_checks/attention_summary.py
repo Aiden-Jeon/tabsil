@@ -41,9 +41,12 @@ def load(source: str, out_dir: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def summarize(df: pd.DataFrame) -> pd.DataFrame:
-    """One row per table (training rows of the fit) and layer group."""
+def summarize(df: pd.DataFrame, pool: bool = False) -> pd.DataFrame:
+    """One row per table (training rows of the fit) and layer group; with `pool`, one row per
+    layer group over all tables of the run (`train_rows` 0)."""
     df = df.assign(share=df.neff_median / df.n_keys)
+    if pool:
+        df = df.assign(train_rows=0)
     out = []
     for (train_rows, n_keys), table in df.groupby(["train_rows", "n_keys"]):
         for lo, hi in LAYER_GROUPS:
@@ -70,13 +73,21 @@ def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("runs", nargs="+", help="name=runs:/<id> or name=<local jsonl>")
     p.add_argument("--out-dir", required=True)
+    p.add_argument("--pool", action="store_true", help="one row per layer group over all tables")
+    p.add_argument(
+        "--train-rows", help="only the fits with these training row counts (comma-separated)"
+    )
     args = p.parse_args(argv)
+    keep = None if args.train_rows is None else {int(v) for v in args.train_rows.split(",")}
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     tables = []
     for item in args.runs:
         name, _, source = item.partition("=")
-        table = summarize(load(source, out_dir))
+        df = load(source, out_dir)
+        if keep is not None:
+            df = df[df.train_rows.isin(keep)]
+        table = summarize(df, pool=args.pool)
         table.insert(0, "run", name)
         tables.append(table)
     result = pd.concat(tables, ignore_index=True)
