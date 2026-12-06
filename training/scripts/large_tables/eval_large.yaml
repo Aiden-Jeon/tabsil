@@ -1,0 +1,66 @@
+# BeyondArena on its large tables only (training/scripts/eval.py --suite beyondarena --datasets ...)
+# on Databricks AI Runtime: the 22 core2k datasets with at least 100,000 training rows that TabSil
+# runs (amex_non_iid_1m is above the supported size), 39 splits. The other datasets are imputed,
+# so the run's Elo means nothing: compare its results_per_split.csv with
+# training/scripts/large_tables/paired_large.py. Settings go in TABSIL_EXTRA_ARGS, e.g.
+# `--subsample-train-rows 50000` (one shared random context per fit, as the 2026-12-04 run's
+# 200,000) or `--max-context-rows 200000 --context-sampling per_member`. From the repository root:
+#   databricks air run -f training/scripts/large_tables/eval_large.yaml \
+#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
+#     --override mlflow_run_name=tabsil-large-cap50k \
+#     --override "env_variables.TABSIL_EXTRA_ARGS=--method-name tabsil-1.5-cap50k --subsample-train-rows 50000"
+# TABSIL_DATASETS narrows the datasets further. Space BeyondArena jobs more than 5 minutes apart
+# (Hugging Face rate limit, 429).
+experiment_name: tabsil
+mlflow_run_name: tabsil-large-tables
+environment:
+  version: databricks_ai_v6
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_8xH100
+  num_accelerators: 8
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/eval.py
+      - training/scripts/large_tables/profile_large.py
+env_variables:
+  TABSIL_CHECKPOINTS: >-
+    --classifier-path runs:/<run_id>/model/final.pt
+    --regressor-path runs:/<run_id>/model/final.pt
+  TABSIL_DATASETS: >-
+    give_me_some_credit-51f4a5f15bd6,sf_permit_time-a3faf4c318ef,allstate_claims_severity-ac12f04f54e8,santander_customer_transaction_predictio-23a97d4b68f1,acquire_valued_shoppers_challenge-f519aa482bb5,kickstarter-fc5123d788a6,homesite_quote_conversion-f57214c4e0ab,home_credit_default_risk-1b1ae7eb0542,porto_seguro-7894967113f3,ieee_fraud_detection-5e0af5cbbb73,covertype-1ed1c3d23864,rossmann_store_sales-7f007635f770,lending_club_1m-f6bf13e264e4,electric_motor_temperature_prediction-a13b29b9e53d,sepsis_prediction_1m-77a236a7d8eb,mercari_price_suggestion_1m-12cff1856413,cooking_time_1m-835a54525572,consumer_complaints_1m-853af219eb5a,climate_model_weather_forecasting_1m-88f9bd87b0e4,delivery_eta_1m-2a88c3ab9376,maps_router_eta_1m-8072a09ffab6,home_credit_default_stability_1m-e56e2cf55fa2
+  TABSIL_EXTRA_ARGS: "--method-name tabsil-1.5-large"
+  TABSIL_SHARDS: "8"
+  # a cell state kept on the GPU (--state-device-gb) is one allocation of up to tens of GB; with
+  # expandable segments the caching allocator does not need it as one free block (2026-12-05:
+  # maps_router_eta_1m's 37.5 GiB state failed with 28.6 GiB reserved but unallocated)
+  PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+  # "1": before the evaluation, the host-device copy bandwidth of a cell-state chunk on GPU 0
+  # alone, then on every GPU at once (profile_large.py --copy-bench; about a minute)
+  TABSIL_COPY_BENCH: ""
+max_retries: 0
+timeout_minutes: 300
+command: >-
+  { [ -z "$TABSIL_COPY_BENCH" ] || {
+  BENCH="python $CODE_SOURCE_PATH/training/scripts/large_tables/profile_large.py --copy-bench --tables="
+  && echo "copy bench, GPU 0 alone:"
+  && CUDA_VISIBLE_DEVICES=0 PYTHONPATH=$CODE_SOURCE_PATH/src $BENCH --out-dir /tmp/bench_alone
+  && echo "copy bench, every GPU at once:"
+  && for g in $(nvidia-smi --query-gpu=index --format=csv,noheader); do
+  CUDA_VISIBLE_DEVICES=$g PYTHONPATH=$CODE_SOURCE_PATH/src $BENCH --out-dir /tmp/bench_$g & done; wait; }; }
+  && PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  python $CODE_SOURCE_PATH/training/scripts/eval.py --suite beyondarena
+  $TABSIL_CHECKPOINTS --datasets $TABSIL_DATASETS --shards $TABSIL_SHARDS $TABSIL_EXTRA_ARGS

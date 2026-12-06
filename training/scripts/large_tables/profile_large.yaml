@@ -1,0 +1,33 @@
+# Time and memory profile of one TabSil member on synthetic tables with the shapes of BeyondArena's
+# largest splits (training/scripts/large_tables/profile_large.py), with the default Hub weights
+# (`tabsil.recipe.HUB_DEFAULT`, the 1.5 weights). Results are printed and logged to the platform's
+# MLflow run (`profile/profile_large.md`, `profile/profile_large.json`). From the repository root:
+#   databricks air run -f training/scripts/large_tables/profile_large.yaml \
+#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
+#     --override "env_variables.TABSIL_PROFILE_ARGS=--tables maps_router,porto"
+# A GPU_1xH100 node has about 266 GB of host memory: the largest table here keeps a 158 GB cell
+# state on the CPU.
+experiment_name: tabsil
+mlflow_run_name: tabsil-large-table-profile
+environment:
+  version: databricks_ai_v6
+  dependencies:
+    - huggingface-hub>=0.34
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/scripts/large_tables/profile_large.py
+env_variables:
+  TABSIL_PROFILE_ARGS: ""
+max_retries: 0
+timeout_minutes: 150
+command: >-
+  cd $CODE_SOURCE_PATH &&
+  PYTHONPATH=$CODE_SOURCE_PATH/src python training/scripts/large_tables/profile_large.py
+  --device cuda --out-dir /tmp/tabsil_profile_large $TABSIL_PROFILE_ARGS
