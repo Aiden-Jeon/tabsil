@@ -174,7 +174,7 @@ def test_default_weights_are_the_pinned_tag_and_other_revisions_pass_through(mon
     # moving `main` does not change what `TabSilClassifier()` runs. A repo id given by the
     # caller keeps its own revision: a bare repo id is `main`, `@branch` a branch, and
     # `revision=` is passed as is
-    from tabsil import TabSilClassifier, TabSilRegressor
+    from tabsil import TabSilClassifier, TabSilForecaster, TabSilRegressor
     from tabsil.recipe import HUB_REPO, HUB_REVISION
 
     assert HUB_REVISION and HUB_REVISION != "main"
@@ -195,6 +195,11 @@ def test_default_weights_are_the_pinned_tag_and_other_revisions_pass_through(mon
 
     assert revisions(TabSilClassifier) == {(HUB_REPO, HUB_REVISION)}
     assert revisions(TabSilRegressor) == {(HUB_REPO, HUB_REVISION)}
+    # the forecaster has its own default, the v1.2 weights at their tag
+    assert revisions(TabSilForecaster) == {("aiden-jeon/tabsil", "v1.2")}
+    assert revisions(lambda: TabSilForecaster(f"{HUB_REPO}@{HUB_REVISION}")) == {
+        (HUB_REPO, HUB_REVISION)
+    }
     assert revisions(lambda: TabSilClassifier(HUB_REPO)) == {(HUB_REPO, None)}
     assert revisions(lambda: TabSilClassifier(f"{HUB_REPO}@stage1-500k")) == {
         (HUB_REPO, "stage1-500k")

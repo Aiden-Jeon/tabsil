@@ -147,4 +147,14 @@ def inference_kwargs(
 HUB_REPO = "aiden-jeon/tabsil-1-5"
 HUB_REVISION = "v1.5"
 HUB_DEFAULT = f"{HUB_REPO}@{HUB_REVISION}"
-HUB_REPOS = {"classification": HUB_DEFAULT, "regression": HUB_DEFAULT}
+# The weights `TabSilForecaster()` downloads: the v1.2 weights (the earlier repo at its tag
+# `v1.2`). On the fev-bench suite of `training/scripts/eval.py --suite fev` they forecast better
+# than the 1.5 weights: SQL Elo 1583 against 1507, a paired SQL ratio of 0.971 over its 129
+# windows, lower on 8 of its 10 tasks, because the 1.5 weights' forecast intervals are wider.
+# `TabSilClassifier()` and `TabSilRegressor()` keep `HUB_DEFAULT`
+FORECAST_DEFAULT = "aiden-jeon/tabsil@v1.2"
+HUB_REPOS = {
+    "classification": HUB_DEFAULT,
+    "regression": HUB_DEFAULT,
+    "forecast": FORECAST_DEFAULT,
+}
