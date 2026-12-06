@@ -527,6 +527,21 @@ Added after the supervising session's review of the first draft; the same settin
   - *Resolution:* 1% on G over the four.
   - *Decision:* with the five datasets above this gives the cap on all nine large regression datasets. Within 1% of the shared 50,000-row context over the nine (0.939 in unit A's run), or better: the cap stands as an equal of the short context on every large regression table measured. Worse by more than 1%: the cap at the trained maximum is not a substitute on the tables left out, and section 9 says where.
 
+**Reads of the prescription, written at 12:58 UTC before they ran.** In the worker's chat the user approved these three on 2026-12-06 (option "세 가지 모두 진행", with an outlook of about 16 H100-h for all diagnostic reads and a question back if it passes 20). "The cap" below is the key count the sweep above prefers by its rule (8,293, 20,000 or 50,000), in the row ICL and the column summaries.
+
+- **More rows under the cap** (the question behind W1): the 1.5 weights with the cap at 500,000 rows and at all rows, on `rossmann_store_sales` (728,478 to 802,996 rows) and `mercari_price_suggestion_1m` (1,000,000 rows), against the same weights and cap at 200,000 rows.
+  - *Expected:* no loss from 200,000 to 500,000 rows to all rows (within 2% of the 200,000-row value on both tables). Whether the error falls is the open part: the stage-3 weights gained 2.4% from four times the rows inside their range, so 0% to 3% per step here.
+  - *Resolution:* 3% on mercari, 5% on rossmann.
+  - *Decision:* both tables within 2% of their 200,000-row value, or better, at all rows: with the cap the released weights read a million rows without loss; section 9 says so, with the time it takes (about 40 minutes for 8 members). A rise of more than 5% on either table: the cap does not hold beyond 200,000 rows, something other than the temperature binds, and a million-row context stays out of reach for these weights.
+- **The cap as a prescription against PR #72's**: per-member contexts of 200,000 rows with the cap, on the 9 large regression datasets, against per-member contexts of 50,000 rows without it (unit A's runs `<run_id>` and `<run_id>`, the same seed).
+  - *Expected:* between level and 3% better (G 0.97 to 1.00 against PR #72's setting), at four times the rows and about four times the time.
+  - *Resolution:* 1% on G over the nine datasets.
+  - *Decision:* at most 0.99 with its interval below 1: the cap with long contexts replaces the short context as the regression setting for large tables. Within 1%: an equal alternative, and the short context stays for its speed. Worse: PR #72's setting stays.
+- **The guard on TabArena**: every split of the 17 TabArena datasets with more than 8,293 training rows (6 regression, 11 classification; 153 splits), the cap at 8,293 keys in the row ICL, the column summaries and the retrieval decoder, against the 1.5 weights' every-split run (`<run_id>`; the other 34 datasets are unchanged by any cap). This is the most invasive cap; a cap at 50,000 keys changes no TabArena regression table (the largest has 35,960 training rows) and four classification tables.
+  - *Expected:* slightly worse, G between 1.00 and 1.04 on the six regression datasets and on the eleven classification ones. These tables are inside the range where the uncapped temperature serves the 1.5 weights well (up to 1.2 times the trained $\log n$), and at 10,000 rows a temperature 20% lower cost 7% (the R4 arm); the cap lowers the temperature of a 36,000-row table by 14%.
+  - *Resolution:* the every-split suite resolves about 0.2% between two reads of the same weights (`v2-top5-results.md`).
+  - *Decision:* G at most 1.005 on the changed datasets of a task: a cap at the trained maximum is safe for that task on TabArena. Worse than that: the cap must sit above TabArena's tables for that task (50,000 keys for regression), whatever the sweep says about 200,000-row contexts.
+
 ### 8.4 Output heads
 
 | Model | Regression output | Source |
