@@ -66,7 +66,55 @@ Stage 3 trained the 1.5 weights 2,000 more steps on tables of 400 to 60,000 rows
 
 ## 3. Results of the wrap-up's measurements
 
-(Sections 3.1 and 3.2 are filled in when the BeyondArena run of (a) and the Elo scoring are in.)
+### 3.1 (a) Both options together: they compose
+
+The new run: job `762296226256023` (GPU_1xH100, 4,484 s, MLflow `6b36faf5f65a41fd988d9cf4ac46a8d1`), 8 of 8 splits, none failed or imputed; the text feature and arena unit tests ran first in the job's environment and passed. The text columns found are TabArena's on every fit (fit records: `mercari_price_suggestion_1m` 4 columns → 120 features, `consumer_complaints_1m` 3 → 90, `lending_club_1m` 5 → 150, `sf_permit_time` 14 → 401 or 402). All other datasets come from the runs of section 2.1 (`wrapup_report.py`; its composition of the finished runs alone gives back unit A's G 0.966 on the large tables and unit C's 0.895 on the text tables).
+
+**The 4 new tables**, error against 12-04:
+
+| Dataset | Per-member alone (unit A) | TF-IDF alone (unit C) | Product | **Both** | Both / product | TabSil / TabPFN-3.5, 12-04 → both |
+|---|---|---|---|---|---|---|
+| `mercari_price_suggestion_1m` (regression, 1M rows) | 0.939 | 0.909 | 0.854 | **0.859** | 1.006 | 1.386 → 1.192 |
+| `consumer_complaints_1m` (multiclass, 1M) | 0.973 | 0.971 | 0.944 | **0.954** | 1.010 | 1.086 → 1.036 |
+| `sf_permit_time` (regression, 61K-100K, 5 splits) | 0.990 | 0.991 | 0.981 | **0.987** | 1.006 | 1.042 → 1.028 |
+| `lending_club_1m` (binary, 815K) | 0.994 | 1.005 | 1.000 | **0.997** | 0.997 | 1.029 → 1.026 |
+| G over the 4 | 0.974 | 0.968 | 0.943 | **0.948** (0.890-0.992), 4 / 0 | | |
+
+Against the decision written before the run: every dataset is within 1% of the product of the two single effects (the bar was about 2%), so **the two options compose**: each keeps its gain with the other on, and section 5 lists them as two independent decisions. Both together are better than either alone on these 4 (against per-member alone G 0.973, against TF-IDF alone 0.979).
+
+**All datasets the combined setting changes** (composed; G against 12-04, 95% interval, better / worse):
+
+| Group | Per-member alone | TF-IDF alone | **Both** |
+|---|---|---|---|
+| Changed by either option, 30 datasets | 0.974 (0.954-0.989), 15 / 3 | 0.942 (0.890-0.986), 13 / 3 | **0.919** (0.867-0.962), 25 / 5 |
+| Large (100,000+ rows), 22 | 0.966 (0.938-0.985), 14 / 3 | 0.980 (0.947-1.000), 4 / 1 | **0.947** (0.910-0.978), 15 / 3 |
+| Large regression, 9 | 0.927 (0.880-0.967), 9 / 0 | 0.988, 2 / 0 | **0.918** (0.871-0.960), 9 / 0 |
+| Large classification, 13 | 0.993 (0.985-0.999), 5 / 3 | 0.973, 2 / 1 | **0.967** (0.918-0.998), 6 / 3 |
+| Text, 16 | 0.993, 4 / 0 | 0.895 (0.810-0.966), 13 / 3 | **0.890** (0.806-0.961), 14 / 2 |
+| Text, large, 5 | 0.979, 4 / 0 | 0.913 (0.812-0.993), 4 / 1 | **0.897** (0.807-0.984), 5 / 0 |
+| Regression above 50,000 rows, 10 | 0.933 (0.886-0.970), 10 / 0 | 0.990, 2 / 0 | **0.925** (0.878-0.965), 10 / 0 |
+| Classification above 200,000 rows, 8 | 0.989 (0.978-0.998), 5 / 3 | 0.997, 1 / 1 | **0.987** (0.974-0.999), 5 / 3 |
+
+**Against the references** (TabSil's error over theirs on the same splits, G):
+
+| | 12-04 | Per-member alone | TF-IDF alone | **Both** |
+|---|---|---|---|---|
+| Large, 22: TabPFN-3.5 | 1.077 (1.020-1.150), ahead on 4 | 1.041, 5 | 1.055, 4 | **1.020** (0.982-1.059), 5 |
+| Large, 22: Kumo-Tabular | 1.078 (1.033-1.132), 2 | 1.041, 5 | 1.056, 3 | **1.020** (1.002-1.044), 5 |
+| Text, 16: TabPFN-3.5 | 1.121 (1.039-1.223), 2 | 1.113, 2 | 1.003, 7 | **0.997** (0.953-1.042), 7 |
+| Text, 16: Kumo-Tabular | 1.166 (1.064-1.321), 1 | 1.158, 2 | 1.043, 4 | **1.037** (0.997-1.087), 4 |
+
+On the large tables about three quarters of the gap to TabPFN-3.5 and Kumo-Tabular is closed (ln 1.020 / ln 1.077); on the text tables all of it to TabPFN-3.5.
+
+**Time.** Fit + predict summed over the splits (the 12-04 control ran on a GPU_8xH100 node with the cell state up to 16 GiB on the GPU, the arms on GPU_1xH100 nodes with up to 48 GB, so the ratio mixes node and setting; unit A puts about 1.6 times of such a ratio on the node):
+
+| | 12-04 | Per-member alone | TF-IDF alone | Both |
+|---|---|---|---|---|
+| Large, 22 datasets, 39 splits | 29,837 s | 13,888 s | 34,445 s | 18,021 s |
+| Text, 16 datasets, 118 splits | 3,313 s | 2,766 s | 9,088 s | 8,065 s |
+
+With both options the TF-IDF is fitted on every training row, so on the million-row text tables the fit takes longer than in unit C's run, which fitted it on the 200,000 subsampled rows (fit records, the whole estimator's fit): `consumer_complaints_1m` 1,141 s (unit C at 200,000 rows: 267 s; unit A's per-member run without text features: 15 s), `mercari_price_suggestion_1m` 349 s (128 s; 20 s), `lending_club_1m` 202 s at 814,751 rows (127 s; 48 s). The TF-IDF of `consumer_complaints_1m`'s complaint narratives is most of its 19 minutes; fitting it on a row sample would cut it and was not measured.
+
 
 ### 3.3 (b) The stage-3 end weights on the large tables: no difference
 

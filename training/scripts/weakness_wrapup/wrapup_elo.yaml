@@ -1,6 +1,7 @@
 # BeyondArena Elo of the wrap-up's arms (wrapup_elo.py): scoring only, no model runs. The inputs
 # are the arms wrapup_report.py composes, placed in training/scripts/weakness_wrapup/inputs/ of the
-# submitted copy (not in the repository), named in TABSIL_ELO_ARMS (name=file pairs). From the
+# submitted copy (not in the repository; no .gitignore there, since the snapshot upload skips
+# ignored files), named in TABSIL_ELO_ARMS (name=file pairs). From the
 # repository root:
 #   databricks air run -f training/scripts/weakness_wrapup/wrapup_elo.yaml -p e2-demo-field-eng \
 #     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
