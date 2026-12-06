@@ -509,6 +509,24 @@ Added after the supervising session's review of the first draft; the same settin
   - *Resolution:* 1% on G; 3% on one dataset (5% on rossmann).
   - *Decision:* the cap at 50,000 at most 0.895 (1% below (a3) and 2% below the 50,000-row context) with every table that is not grouped at or below its 50,000-row value: a cap of the temperature's key count is the inference prescription for long regression contexts, ahead of the shorter context of PR #72, and section 9 puts it first with its guard (TabArena's tables above the cap). Between 0.895 and 0.92: the cap removes the loss and adds nothing over a 50,000-row context; section 9 keeps it as an equal alternative. Above 0.92: the loss returns between 8,293 and 50,000 keys, and the cap belongs at the trained maximum.
 
+**Four more reads, written at 12:50 UTC before they ran.** The supervising session reports that the user lifted the 8 H100-h cap for these inference reads in its chat ("예산 상한 풀어줄 테니까 다 해봐") and scheduled them; the spend is still counted from the job records.
+
+- **The stage-3 weights at 500,000 rows with both temperatures capped at their own trained maximum** (48,600 keys; `rossmann_store_sales`, 3 splits), against their 500,000-row read without the cap and against (c).
+  - *Expected:* the loss against their 200,000-row read (1.162) disappears: at most 1.03, and possibly below 1 if the rows beyond 200,000 are worth anything.
+  - *Resolution:* rossmann moves by up to 5% under a reseed; the effect to remove is 16%.
+  - *Decision:* at most 1.03: the cap is the general device, each set of weights capped at its own trained length, and a million-row context needs no training to its length. Above 1.10: at 500,000 rows something else binds for these weights, and the cap's reach is what (a3) measured.
+- **The probe with the stage-3 weights at 200,000 rows** (`rossmann_store_sales`, `climate_model_weather_forecasting_1m`), against the probe of the 1.5 weights at 200,000 rows.
+  - *Expected:* the same shares $n_{\text{eff}}/n$ in every group of layers, within a tenth of their value: the two sets of weights have the same $a_h$ to 0.0014, and only the query and key projections could move the cosines. The errors should equal (c)'s on these two datasets bit for bit.
+  - *Decision* (descriptive): the same shares: stage 3 did not soften the attention; it changed what the network does with sharp attention, and it is a different remedy from the cap. Shares larger by a fifth or more in layers 6 to 17: stage 3 learned through its queries and keys what a cap imposes, and the 2% between the two has another source.
+- **The cap on classification**: the 1.5 weights, the six classification datasets of the second read above, 200,000 rows, the key count capped at 8,293 in the row ICL, the column summaries and the retrieval decoder together (the lesson of (a1): every attention that reads $n$ is capped).
+  - *Expected:* worse than the control, G between 1.00 and 1.05. Classification gains from rows, its decoder is a weighted vote over the context's labels, and a softer vote over 200,000 rows is a more diluted one (sections 8.3.2, 8.3.5); the temperature it has at 200,000 rows is the one that goes with those gains.
+  - *Resolution:* 1% on G over the six datasets, 3% on one dataset.
+  - *Decision:* G at least 1.01 with its interval above 1: the cap is a prescription for regression only, and classification keeps its temperature. Within 1%: one rule can serve both tasks. At most 0.99: classification has a loss from the temperature that its gain from rows hides, and this arm is read next to the stage-3 weights on the same tables. If this arm loses, the cap without the decoder is the arm that says whether the decoder or the trunk wants the sharpness.
+- **The cap on the four regression datasets left out so far** (`maps_router_eta_1m`, `cooking_time_1m`, `delivery_eta_1m`, `sf_permit_time`; 8 splits; about 1.4 H100-h, most of it `maps_router_eta_1m`), the 1.5 weights, 200,000 rows, both temperatures capped at 8,293.
+  - *Expected:* near these tables' 50,000-row values against the control (0.944, 0.970, 0.981, 0.991; geometric mean 0.971): G between 0.96 and 0.98. `sf_permit_time`'s contexts are 60,784 to 99,847 rows, above the cap, so it changes too.
+  - *Resolution:* 1% on G over the four.
+  - *Decision:* with the five datasets above this gives the cap on all nine large regression datasets. Within 1% of the shared 50,000-row context over the nine (0.939 in unit A's run), or better: the cap stands as an equal of the short context on every large regression table measured. Worse by more than 1%: the cap at the trained maximum is not a substitute on the tables left out, and section 9 says where.
+
 ### 8.4 Output heads
 
 | Model | Regression output | Source |
