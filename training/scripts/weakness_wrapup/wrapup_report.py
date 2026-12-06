@@ -120,8 +120,12 @@ def datasets_table(tasks: pd.DataFrame) -> pd.DataFrame:
         problem_type=("problem_type", "first"),
         text=("num_text_cols", "max"),
         split_type=("task_type", "first"),
+        datetime=("has_datetime", "max"),
+        high_cardinality=("num_high_cardinality_cats", "max"),
     )
     g["text"] = g["text"].fillna(0).astype(int) > 0
+    g["datetime"] = g["datetime"].fillna(False).astype(bool)
+    g["high_cardinality"] = g["high_cardinality"].fillna(0).astype(int) > 0
     regression = g["problem_type"] == "regression"
     g["capped"] = np.where(regression, g["rows"] > REGRESSION_CAP, g["rows"] > CLASSIFICATION_CAP)
     g["large"] = g["rows"] >= LARGE_ROWS
@@ -200,6 +204,12 @@ def compare(a: pd.DataFrame, b: pd.DataFrame, datasets) -> dict:
     return {**paired.summarize(ratios), "ratios": per}
 
 
+def median_ratio(a: pd.DataFrame, b: pd.DataFrame, datasets) -> float:
+    """The median over `datasets` of b's split-mean error over a's."""
+    ratios = paired.dataset_ratios(splits(a, datasets), splits(b, datasets))
+    return float(ratios["ratio"].median())
+
+
 def times(frame: pd.DataFrame, datasets) -> dict:
     part = frame[frame["dataset"].isin(datasets)]
     return {
@@ -223,6 +233,22 @@ def groups(table: pd.DataFrame, ran: set) -> dict[str, list[str]]:
         "capped, no text": sorted(t.index[t["capped"] & ~t["text"]]),
         "regression above 50K": sorted(t.index[t["capped"] & reg]),
         "classification above 200K": sorted(t.index[t["capped"] & ~reg]),
+    }
+
+
+def size_groups(table: pd.DataFrame, ran: set) -> dict[str, list[str]]:
+    """The control's groups for section 4 of the report: temporal splits, datetime and
+    high-cardinality columns, below and above 100,000 training rows, without text columns."""
+    t = table[table.index.isin(ran) & ~table["text"]]
+    small, temporal = ~t["large"], t["split_type"] == "temporal"
+    return {
+        "temporal, under 100K": sorted(t.index[temporal & small]),
+        "temporal, 100K+": sorted(t.index[temporal & ~small]),
+        "datetime column, under 100K": sorted(t.index[t["datetime"] & small]),
+        "high-cardinality, under 100K": sorted(t.index[t["high_cardinality"] & small]),
+        "high-cardinality, 100K+": sorted(t.index[t["high_cardinality"] & ~small]),
+        "neither, under 100K": sorted(t.index[~t["datetime"] & ~t["high_cardinality"] & small]),
+        "neither, 100K+": sorted(t.index[~t["datetime"] & ~t["high_cardinality"] & ~small]),
     }
 
 
@@ -275,6 +301,15 @@ def main(argv=None) -> None:
             ref: {g: compare(refs[ref], frames[arm], grp[g]) for g in ref_groups}
             for ref in REFERENCES
         }
+    # section 4: the control against the references by column kind and size (no text columns)
+    report["control_by_kind"] = {
+        ref: {
+            g: {**compare(refs[ref], control, ds), "median": median_ratio(refs[ref], control, ds)}
+            for g, ds in size_groups(table, ran).items()
+            if ds
+        }
+        for ref in REFERENCES
+    }
     if "combined" in frames:
         new = grp["capped and text (new run)"]
         report["interaction"] = {
@@ -327,6 +362,10 @@ def markdown(report: dict) -> str:
                 f"{a} {fmt(report['against_refs'][a][ref][g])}" for a in report["against_refs"]
             ]
             lines.append(f"- {ref}, {g}: " + "; ".join(cells))
+    lines += ["", "## The control against the references, without text columns", ""]
+    for ref, by in report["control_by_kind"].items():
+        for g, st in by.items():
+            lines.append(f"- {ref}, {g}: {fmt(st)}, median {st['median']:.3f}")
     if "interaction" in report:
         lines += ["", "## Both options against each alone, on the capped text tables", ""]
         for k, s in report["interaction"].items():
