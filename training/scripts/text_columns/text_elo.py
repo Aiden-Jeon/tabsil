@@ -32,12 +32,20 @@ METHOD = "tabsil-text"
 REFERENCES = {"TabPFN-3.5": "TA-TABPFN-3.5 (default)", "Kumo-Tabular": "TA-KUMO-TABULAR (default)"}
 
 
+def _named(frame: pd.DataFrame, arm: str) -> pd.DataFrame:
+    # one method name in every name column (as a run's own results), without the harness's
+    # imputation columns: compare fills in what is missing itself
+    name = f"{METHOD}-{arm}_c1"
+    frame = frame.drop(columns=["imputed", "impute_method"], errors="ignore")
+    return frame.assign(**{c: name for c in ("method", "ta_name", "ta_suite") if c in frame})
+
+
 def arm_frames(base: pd.DataFrame, arms: dict[str, list[Path]], datasets: list[str]) -> dict:
     """{arm: per-split frame}: the base's real (not imputed) splits, with the arm's rows in place
     of the base's on the text `datasets` the arm ran (split for split; the base's results stay on
     the text datasets it did not run)."""
     base = base[~base["imputed"].astype(bool)]
-    out = {"control": base.assign(method=f"{METHOD}-control_c1")}
+    out = {"control": _named(base, "control")}
     for name, paths in arms.items():
         rows = pd.concat([pd.read_csv(p) for p in paths], ignore_index=True)
         rows = rows[rows["dataset"].isin(datasets) & ~rows["imputed"].astype(bool)]
@@ -49,7 +57,7 @@ def arm_frames(base: pd.DataFrame, arms: dict[str, list[Path]], datasets: list[s
             raise ValueError(f"arm {name} does not cover the base's splits on its datasets")
         kept = base[~base["dataset"].isin(covered)]
         frame = pd.concat([kept, rows[kept.columns.intersection(rows.columns)]])
-        out[name] = frame.assign(method=f"{METHOD}-{name}_c1")
+        out[name] = _named(frame, name)
         print(f"{name}: its own results on {len(covered)} of {len(datasets)} text datasets")
     return out
 
