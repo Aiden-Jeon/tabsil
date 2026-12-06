@@ -202,3 +202,37 @@ def test_listing_a_string_column_as_categorical_or_not_predicts_the_same():
     )
     assert listed.cat_ix_ == unlisted.cat_ix_ == [1, 3]
     assert np.array_equal(listed.predict_proba(df[60:]), unlisted.predict_proba(df[60:]))
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_text_features_with_per_member_contexts_are_fitted_on_every_training_row(task):
+    # Both options on: the text features are fitted on every training row, like the categorical
+    # encoder and the regression target normalization (the ensemble module docstring), and each
+    # member's preprocessing and context take its own rows of the transformed table
+    df, y_class, y_value = _table(n=120)
+    y = y_class if task == "classification" else y_value
+    kw = dict(
+        text_features="tfidf", max_context_rows=30, context_sampling="per_member", n_estimators=4
+    )
+    if task == "classification":
+        make = lambda **extra: TabSilClassifier(tiny_model(), **kw, **extra)  # noqa: E731
+    else:
+        borders = torch.linspace(-4, 4, 33)
+        make = lambda **extra: TabSilRegressor(tiny_model(), borders, **kw, **extra)  # noqa: E731
+    est = make().fit(df[:100], y[:100])
+    assert est.text_columns_ == [3]
+    tfidf = est.text_.featurizers[0]
+    analyzer = tfidf.vectorizer.build_analyzer()
+    every_row = {g for s in df["note"][:100].dropna() for g in analyzer(s)}
+    assert set(tfidf.vectorizer.vocabulary_) == every_row
+    alone = TextFeatures("tfidf", [3], seed=est.random_state).fit(df[:100])
+    assert np.array_equal(alone.featurizers[0].svd.components_, tfidf.svd.components_)
+    # 4 members x 30 rows over 100 training rows: each member its own 30, together every row
+    assert all(len(rows) == 30 for rows in est.context_rows_)
+    assert len(np.unique(np.concatenate(est.context_rows_))) == 100
+    predict = "predict_proba" if task == "classification" else "predict"
+    out = getattr(est, predict)(df[100:])
+    assert np.isfinite(out).all()
+    # the joint path (no train context) reads the same member contexts and text features
+    joint = make(train_context=False).fit(df[:100], y[:100])
+    np.testing.assert_allclose(getattr(joint, predict)(df[100:]), out, atol=1e-5)
