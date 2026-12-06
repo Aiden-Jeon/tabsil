@@ -1,0 +1,41 @@
+# BeyondArena Elo of the wrap-up's arms (wrapup_elo.py): scoring only, no model runs. The inputs
+# are the arms wrapup_report.py composes, placed in training/scripts/weakness_wrapup/inputs/ of the
+# submitted copy (not in the repository), named in TABSIL_ELO_ARMS (name=file pairs). From the
+# repository root:
+#   databricks air run -f training/scripts/weakness_wrapup/wrapup_elo.yaml -p e2-demo-field-eng \
+#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
+#     --override "env_variables.TABSIL_ELO_ARMS=control=control.csv combined=combined.csv"
+experiment_name: tabsil
+mlflow_run_name: tabsil-wrapup-elo
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/text_columns/text_elo.yaml
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/weakness_wrapup
+env_variables:
+  TABSIL_ELO_ARMS: ""
+max_retries: 0
+timeout_minutes: 120
+command: >-
+  cd $CODE_SOURCE_PATH/training/scripts/weakness_wrapup
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  && ARMS="" && for a in $TABSIL_ELO_ARMS; do ARMS="$ARMS --arm ${a%%=*}=inputs/${a#*=}"; done
+  && python wrapup_elo.py $ARMS --out-dir /tmp/wrapup-elo
