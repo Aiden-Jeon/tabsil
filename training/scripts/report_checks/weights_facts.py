@@ -5,8 +5,9 @@ It downloads the weights, so it runs as a remote CPU job (`weights_facts_job.jso
 laptop. What it prints, per source:
 
 - `parameters`: the parameter count per stage (`tabsil.models.column_row_transformer.STAGES`)
-- `head_scale`: the learned attention temperature a_h of every `LogScale` (per layer and head),
-  and per group the mean and the largest value
+- `head_scale`: the learned attention temperature a_h of every `LogScale`: per group and per
+  layer the mean and the largest value, per head for the first row ICL layer, the column
+  summaries and the decoder, and how far every source's values are from the first source's
 - `borders`: the regression bucket borders (count, ends, the inner range, the widths of the outer
   buckets)
 - `frequencies`: the learned Fourier frequencies of the cell encoder
@@ -87,11 +88,11 @@ def _storage_array(storage: _Storage) -> np.ndarray:
 def _rebuild_tensor(storage, offset, size, stride, *_args):
     flat = _storage_array(storage)
     if not size:
-        return np.asarray(flat[offset], dtype=np.float64)
+        return np.asarray(flat[offset])
     view = np.lib.stride_tricks.as_strided(
         flat[offset:], shape=tuple(size), strides=[s * flat.itemsize for s in stride]
     )
-    return np.array(view, dtype=np.float64)
+    return np.array(view)  # a copy in the stored dtype (bfloat16 as float32)
 
 
 def load_torch_zip(path: str) -> dict:
@@ -129,7 +130,8 @@ def load_torch_zip(path: str) -> dict:
 
 
 def load(source: str) -> dict[str, np.ndarray]:
-    """name -> float64 array (and `borders`), from a Hub reference or an MLflow `.pt` artifact."""
+    """name -> array in its stored dtype (and `borders`), from a Hub reference or an MLflow `.pt`
+    artifact."""
     if source.startswith("runs:/"):
         import mlflow
 
@@ -138,11 +140,10 @@ def load(source: str) -> dict[str, np.ndarray]:
         state = load_torch_zip(path)
         weights = state["state_dict"] if "state_dict" in state else state["model"]
         out = {
-            re.sub(r"^(module\.|_orig_mod\.)+", "", k): np.asarray(v, dtype=np.float64)
-            for k, v in weights.items()
+            re.sub(r"^(module\.|_orig_mod\.)+", "", k): np.asarray(v) for k, v in weights.items()
         }
         if state.get("borders") is not None:
-            out["borders"] = np.asarray(state["borders"], dtype=np.float64)
+            out["borders"] = np.asarray(state["borders"])
         return out
     from huggingface_hub import hf_hub_download
     from safetensors import safe_open
@@ -152,7 +153,7 @@ def load(source: str) -> dict[str, np.ndarray]:
     out = {}
     with safe_open(path, framework="np") as f:
         for k in f.keys():
-            out[k] = np.asarray(f.get_tensor(k), dtype=np.float64)
+            out[k] = np.asarray(f.get_tensor(k))
     return out
 
 
@@ -168,25 +169,35 @@ def parameter_counts(state: dict[str, np.ndarray]) -> dict:
     return {**counts, "total": int(sum(counts.values())), "not_a_stage": other}
 
 
+# Groups whose per-head values are printed (the others print their per-layer mean and largest
+# value only: a job's output is cut above a size limit)
+PER_HEAD_GROUPS = ("column_blocks", "heads")
+
+
 def head_scales(state: dict[str, np.ndarray]) -> dict:
-    layers, groups = [], {}
+    """Per group and per layer, the mean and the largest |a_h|; the per-head values of the first
+    row ICL layer, the column summaries and the decoder; and `raw` (name -> values, popped by
+    `main` before printing) for the comparison between sources."""
+    layers, groups, raw = [], {}, {}
     for name, value in state.items():
         if not name.endswith(SUFFIX):
             continue
         group = name.split(".")[0]
         match = re.match(r"[a-z_]+\.(\d+)\.", name)
         index = int(match.group(1)) if match else 0
-        a = value.ravel()
-        layers.append(
-            {
-                "name": name.removesuffix(SUFFIX),
-                "group": group,
-                "layer": index,
-                "a": [round(float(x), 5) for x in a],
-                "mean": round(float(a.mean()), 5),
-                "max_abs": round(float(np.abs(a).max()), 5),
-            }
-        )
+        a = np.asarray(value, dtype=np.float64).ravel()
+        raw[name] = a
+        row = {
+            "name": name.removesuffix(SUFFIX),
+            "group": group,
+            "layer": index,
+            "mean": round(float(a.mean()), 4),
+            "max_abs": round(float(np.abs(a).max()), 4),
+            "min": round(float(a.min()), 4),
+        }
+        if group in PER_HEAD_GROUPS or (group == "icl_layers" and index == 0):
+            row["a"] = [round(float(x), 4) for x in a]
+        layers.append(row)
         groups.setdefault(group, []).append(a)
     summary = {
         g: {
@@ -194,11 +205,31 @@ def head_scales(state: dict[str, np.ndarray]) -> dict:
             "mean": round(float(np.concatenate(v).mean()), 5),
             "max_abs": round(float(np.abs(np.concatenate(v)).max()), 5),
             "min": round(float(np.concatenate(v).min()), 5),
+            "negative": int((np.concatenate(v) < 0).sum()),
         }
         for g, v in groups.items()
     }
     layers.sort(key=lambda r: (r["group"], r["layer"]))
-    return {"groups": summary, "layers": layers}
+    return {"groups": summary, "layers": layers, "raw": raw}
+
+
+def scale_changes(reference: dict[str, np.ndarray], other: dict[str, np.ndarray]) -> dict:
+    """Per group, how far `other`'s a_h are from `reference`'s (the same heads): the largest and
+    the mean absolute difference, and the mean ratio of the group means."""
+    groups: dict[str, list] = {}
+    for name, a in reference.items():
+        if name in other and other[name].shape == a.shape:
+            groups.setdefault(name.split(".")[0], []).append((a, other[name]))
+    out = {}
+    for group, pairs in groups.items():
+        a = np.concatenate([p[0] for p in pairs])
+        b = np.concatenate([p[1] for p in pairs])
+        out[group] = {
+            "max_abs_difference": round(float(np.abs(b - a).max()), 5),
+            "mean_abs_difference": round(float(np.abs(b - a).mean()), 5),
+            "mean_ratio": round(float(b.mean() / a.mean()), 5),
+        }
+    return out
 
 
 def borders_facts(b: np.ndarray | None) -> dict | None:
@@ -227,7 +258,7 @@ def target_encoder(state: dict[str, np.ndarray], prefix: str, norm: str) -> dict
     w_key, b_key = f"{prefix}.regression.encode.weight", f"{prefix}.regression.encode.bias"
     if w_key not in state:
         return None
-    w, b = state[w_key].ravel(), state[b_key].ravel()
+    w, b = (np.asarray(state[k], dtype=np.float64).ravel() for k in (w_key, b_key))
     wt, bt = w - w.mean(), b - b.mean()
     nw = float(np.linalg.norm(wt))
     w_hat = wt / nw
@@ -275,7 +306,7 @@ def quantile_head(state: dict[str, np.ndarray]) -> dict | None:
     return {
         "bias_at": pick,
         "bias_sorted": bool(np.all(np.diff(bias) >= 0)),
-        "weight_frobenius": None if w is None else float(np.linalg.norm(w)),
+        "weight_frobenius": None if w is None else float(np.linalg.norm(w.astype(np.float64))),
         "levels_checked": [float(levels[0]), float(levels[-1])],
     }
 
@@ -305,12 +336,19 @@ def facts(source: str) -> dict:
 
 
 def main(argv: list[str]) -> None:
-    results = []
+    results, reference = [], None
     for source in argv:
         try:
-            results.append(facts(source))
+            result = facts(source)
         except Exception as error:  # noqa: BLE001 - report and go on with the other sources
             results.append({"source": source, "error": f"{type(error).__name__}: {error}"})
+            continue
+        raw = result["head_scale"].pop("raw")
+        if reference is None:
+            reference = raw  # the first source that loads
+        else:
+            result["head_scale"]["change_from_first_source"] = scale_changes(reference, raw)
+        results.append(result)
     text = json.dumps(results)
     # between markers, so the JSON can be cut out of the job log
     print("WEIGHTS_FACTS_BEGIN")

@@ -1,0 +1,30 @@
+{
+  "run_name": "tabsil-report-weights-facts",
+  "timeout_seconds": 3600,
+  "tasks": [
+    {
+      "task_key": "facts",
+      "spark_python_task": {
+        "python_file": "/Workspace/Users/<user>/pfn-cookbook/report_checks/weights_facts.py",
+        "parameters": [
+          "runs:/<run_id>/model/final.pt",
+          "runs:/<run_id>/model/final.pt",
+          "runs:/<run_id>/model/final.pt",
+          "aiden-jeon/tabsil@v1.2",
+          "aiden-jeon/tabsil@v1.1",
+          "aiden-jeon/tabsil-1-5@v1.5"
+        ]
+      },
+      "environment_key": "cpu"
+    }
+  ],
+  "environments": [
+    {
+      "environment_key": "cpu",
+      "spec": {
+        "client": "2",
+        "dependencies": ["huggingface_hub>=0.34", "safetensors>=0.4", "numpy", "mlflow>=2.15"]
+      }
+    }
+  ]
+}
