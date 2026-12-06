@@ -4,7 +4,13 @@ The 1.5 weights (tabsil 0.2.2, Hub `aiden-jeon/tabsil-1-5` tag `v1.5`, `runs:/<r
 
 ## Outlook
 
-(Filled in when the runs of section 2 are in.)
+- **The two inference options compose** (section 3.1). Per-member contexts (regression 50,000 rows, classification 200,000) and TF-IDF text features together, on BeyondArena in this repository's harness against 2026-12-04: the 30 datasets they change G 0.919 (0.867-0.962), 25 better; the 22 large ones 0.947 (TabSil / TabPFN-3.5 1.077 → 1.020); the 16 text ones 0.890 (→ 0.997). On the 4 tables where both act, each dataset is within 1% of the product of the two single effects.
+- **BeyondArena Elo 1297 → 1331, 7th → 4th of 41** (section 3.2); large tables 820 → 948, temporal splits 920 → 1059 (26th → 15th), text 1102 → 1280 (20th → 6th), high-cardinality 1052 → 1148 (16th → 7th). Each option alone gives about half of the overall gain (+15, +17). This is the harness, not the official board, where the text option has no effect.
+- **TabArena is unchanged** by the combined setting: both caps are above its largest tables and the text rule finds no text column on its 51 tables (section 3.4), so the full board was not run.
+- **The stage-3 weights are level with 1.5 on the large tables** (G 0.999; regression 1.002, classification 0.997; section 3.3), so a long-table training stage has no measured support.
+- **The merged branch with every option off reproduces 2026-12-04 bit for bit** (109 of 109 splits, section 6); the one default it changes is the forecaster's weights (#70, +76 fev Elo).
+- **Spent:** 3.26 H100-h in this wrap-up by the job records (cap 15); the four units and this note 37.94 (section 7). Nothing is left running.
+- **Left to the user:** the defaults, the release and the published texts (section 5).
 
 ## 1. The weaknesses, one line each
 
@@ -40,7 +46,7 @@ The reused runs differ from the combined setting only in speed settings: unit A'
 
 - **Expected effect** on the 4 new tables, if the two options compose: the product of their single effects against 12-04 (per-member from unit A's runs, TF-IDF from unit C's): `sf_permit_time` 0.990 × 0.991 = 0.981, `mercari_price_suggestion_1m` 0.939 × 0.909 = 0.854, `lending_club_1m` 0.994 × 1.005 = 1.000, `consumer_complaints_1m` 0.973 × 0.971 = 0.944; G 0.943 over the 4. On all 16 text tables about 0.88 (C's `tfidf` 0.895), on the 22 large tables about 0.955 (A's proposal 0.966).
 - **Resolution:** the member seeds are the same in every run (seed 0), so a run against another at the same seed has no seed noise; unit A's seed-to-seed spread at 50,000 rows was G 1.008 over 22 datasets, 1.0% per dataset on average and at most 4.9%. With 4 datasets, a per-dataset difference from the product above about 2% is read as an interaction; less is "they compose".
-- **Decision:** if the 4 are within about 2% of the products, the two options are independent and section 4 lists them as two decisions with these combined numbers. If a dataset is worse than either option alone by more than 2%, the summary says the two do not compose there and the decision list says which option to keep on such tables; no further run either way.
+- **Decision:** if the 4 are within about 2% of the products, the two options are independent and section 5 lists them as two decisions with these combined numbers. If a dataset is worse than either option alone by more than 2%, the summary says the two do not compose there and the decision list says which option to keep on such tables; no further run either way.
 
 Also read, from the composed results of all 2,000 core2k splits (`wrapup_report.py`, `wrapup_elo.py`): BeyondArena Elo overall and by subset against 12-04 (1297 overall; large 820, text 1102, temporal 920, grouped 1120, high-cardinality 1052), per-dataset paired G against the 12-04 run, TabPFN-3.5 and Kumo-Tabular, and fit and predict seconds. The same composition gives each option alone (A's proposal alone, C's `tfidf` alone) on the same scale, as a check of the composition against the units' own numbers.
 
@@ -104,7 +110,7 @@ Against the decision written before the run: every dataset is within 1% of the p
 | Text, 16: TabPFN-3.5 | 1.121 (1.039-1.223), 2 | 1.113, 2 | 1.003, 7 | **0.997** (0.953-1.042), 7 |
 | Text, 16: Kumo-Tabular | 1.166 (1.064-1.321), 1 | 1.158, 2 | 1.043, 4 | **1.037** (0.997-1.087), 4 |
 
-On the large tables about three quarters of the gap to TabPFN-3.5 and Kumo-Tabular is closed (ln 1.020 / ln 1.077); on the text tables all of it to TabPFN-3.5.
+On the large tables about three quarters of the gap to TabPFN-3.5 and Kumo-Tabular is closed (1 − ln 1.020 / ln 1.077); on the text tables all of it to TabPFN-3.5. (Unit A's report has 1.040 for the per-member arm against TabPFN-3.5, with a dataset's ratio taken as the geometric mean over its splits, `gap_breakdown.py`; the paired ratio of split means used here gives 1.041.)
 
 **Time.** Fit + predict summed over the splits (the 12-04 control ran on a GPU_8xH100 node with the cell state up to 16 GiB on the GPU, the arms on GPU_1xH100 nodes with up to 48 GB, so the ratio mixes node and setting; unit A puts about 1.6 times of such a ratio on the node):
 
@@ -115,6 +121,30 @@ On the large tables about three quarters of the gap to TabPFN-3.5 and Kumo-Tabul
 
 With both options the TF-IDF is fitted on every training row, so on the million-row text tables the fit takes longer than in unit C's run, which fitted it on the 200,000 subsampled rows (fit records, the whole estimator's fit): `consumer_complaints_1m` 1,141 s (unit C at 200,000 rows: 267 s; unit A's per-member run without text features: 15 s), `mercari_price_suggestion_1m` 349 s (128 s; 20 s), `lending_club_1m` 202 s at 814,751 rows (127 s; 48 s). The TF-IDF of `consumer_complaints_1m`'s complaint narratives is most of its 19 minutes; fitting it on a row sample would cut it and was not measured.
 
+
+### 3.2 BeyondArena Elo
+
+Job `<job_id>` (GPU_1xH100, 493 s, MLflow `<run_id>`; `wrapup_elo.py` on the composed arms). Each arm is scored alone against the harness's pool of 40 methods, and each subset is its own Elo fit, as on the public board, so the subset values are not on one scale. The 12-04 arm reproduces the published numbers (1297.1 against 1296.8 on all splits; 820, 1102, 920, 1120 and 1052 on the large, text, temporal, grouped and high-cardinality subsets), so the composition and the scoring match the run. The place is among the 41 methods (35 on the large subset).
+
+| Subset | 12-04 | Per-member alone | TF-IDF alone | **Both** | Both − 12-04 | TabPFN-3.5 (in the fit of both) | Kumo-Tabular (same) |
+|---|---|---|---|---|---|---|---|
+| **All 2,000 splits** | 1297 (7) | 1312 (7) | 1314 (7) | **1331 (4)** | +34 | 1373 | 1427 |
+| Random splits | 1454 (4) | 1457 (4) | 1463 (4) | **1468 (4)** | +14 | 1499 | 1572 |
+| Temporal splits | 920 (26) | 978 (21) | 988 (21) | **1059 (15)** | +139 | 1173 | 1173 |
+| Grouped splits | 1120 (19) | 1134 (17) | 1120 (19) | **1134 (17)** | +14 | 1158 | 1218 |
+| Tiny tables | 1427 (6) | 1427 (6) | 1435 (6) | **1435 (6)** | +7 | 1446 | 1497 |
+| Small tables | 1475 (6) | 1475 (6) | 1515 (5) | **1515 (5)** | +40 | 1491 | 1597 |
+| Medium tables | 1388 (4) | 1390 (4) | 1403 (4) | **1405 (4)** | +17 | 1454 | 1540 |
+| Large tables | 820 (23) | 913 (23) | 846 (23) | **948 (21)** | +128 | 1166 | 1161 |
+| Low-dimensional | 1391 (5) | 1394 (5) | 1391 (5) | **1394 (5)** | +3 | 1433 | 1460 |
+| High-dimensional | 1159 (8) | 1192 (8) | 1202 (7) | **1245 (5)** | +86 | 1292 | 1400 |
+| Text columns | 1102 (20) | 1108 (20) | 1248 (7) | **1280 (6)** | +178 | 1449 | 1453 |
+| High-cardinality columns | 1052 (16) | 1108 (11) | 1082 (12) | **1148 (7)** | +96 | 1281 | 1299 |
+
+- **All splits: 1297 → 1331, 7th → 4th of 41** (interval +48/−40 → +40/−36). Each option alone gives about half: +15 (per-member) and +17 (TF-IDF). The methods passed are Causilo (1.0), TabPFN-3.5-Fast and Kumo-Tabular-Small (1323, 1317 and 1316 in the 12-04 fit); Kumo-Tabular (1427 in this fit), TabPFN-3.5 (1373 in this fit) and Kumo-Tabular-Medium (1373 in the 12-04 fit) stay ahead. This is the repository's harness (one fit per split, no bagging), not the official board.
+- **The subsets the card lists as weak:** large tables 820 → 948 (23rd → 21st of 35; interval +96/−86), temporal splits 920 → 1059 (26th → 15th), text 1102 → 1280 (20th → 6th), high-cardinality 1052 → 1148 (16th → 7th). Temporal and high-cardinality move with the large-table option (per-member alone: +59 and +56), which is section 4.1's reading in Elo.
+- Small and tiny tables move only with the text option (its 11 smaller text tables), and the large subset mostly with the per-member option, as the composition says.
+- **Stage 3 (section 3.3) in Elo**, both arms at 50,000 rows per member on the 22 large datasets and the 12-04 results elsewhere: all splits 1310 (1.5) and 1315 (stage 3), large subset 899 and 931 (intervals +92/−83 and +87/−74). The paired error is level (G 0.999); the large subset's Elo moves by more because its methods are within a few percent of each other on most of these tables, so small changes reorder them. It is inside the interval and does not change the reading of section 3.3. The 1.5 arm's 899 also replaces unit A's low estimate of 892 for this setting (which had one dataset filled in).
 
 ### 3.3 (b) The stage-3 end weights on the large tables: no difference
 
@@ -132,6 +162,12 @@ Jobs `<job_id>` (regression, 9 datasets, 15 splits, 2,387 s, MLflow `<run_id>`) 
 - Fit and predict time is the same (4,463 s against 4,470 s over the 39 splits): stage 3 changes no shape.
 - **Against the decision written before the run:** regression G 1.002, inside 0.98 to 1.02 with its interval across 1. The 2,000 steps on tables of up to 60,000 rows give no sign of helping on these tables at 50,000-row contexts, so section 5 lists a long-table training stage without an estimate. This reading is about stage 3 as it was trained (2,000 steps, the 1.5 recipe's prior); it says nothing about a stage built for long regression tables, and it was not read where the 1.5 weights lose most (regression at 200,000-row contexts, section 8).
 
+### 3.4 The guard: no text column on TabArena
+
+Job `<job_id>` (GPU_1xH100, 593 s, MLflow `<run_id>`, `text_probe.py` on TabArena-Lite): 51 datasets, 51 fits (one split each), none missing. The text rule found **no text column on any of the 51**. The tables reach the estimator with 7 `object` columns in all (`HR_Analytics_Job_Change_of_Data_Scientists` experience, `Marketing_Campaign` Dt_Customer, `bank-marketing` poutcome, `coil2000_insurance_policies` avgAge and contributionPrivateThirdPartyInsurance, `in_vehicle_coupon_recommendation` coupon, `seismic-bumps` ghazard), every one marked categorical by `prepare_frame`, and none would pass the rule unmarked either (distinct values in at most 1% of the rows, or one word per value; `Dt_Customer`, 41% distinct, is one word). The other non-numeric columns are pandas categoricals, which the rule never takes. With the caps above TabArena's largest tables, **the combined setting changes no TabArena table**, and by the decision written before the run the full board was not run.
+
+OpenML's split download returned an HTML page on 2026-12-06 (`https://www.openml.org/api_splits/get/31/Task_31_splits.arff`: "Unable to process request", as since 2026-11-30), so the job read the TabArena maintainers' OpenML cache of the 51 tasks (MLflow run `<run_id>`, `openml_cache_tabarena_v0.1_nopkl.zip`), as `training/scripts/eval_arena.yaml` does with `TABSIL_OPENML_CACHE_RUN`.
+
 ## 4. What the published texts say about 1.5, read again
 
 Written down here only; the model card (`training/hub/tabsil-1-5/README.md`), `README.md` and `docs/benchmark-results.md` are not changed (a release decision, section 5).
@@ -147,7 +183,7 @@ The card lists "temporal splits, text and high-cardinality columns" as a limitat
 | High-cardinality columns | 1.001 (0.986-1.015), 7 / 5 of 12, median 0.996 | 1.048 (0.983-1.143), 3 / 9 of 12, median 1.027 |
 | Neither | 0.964 (0.914-1.001), 46 / 47 of 93, median 1.000 | 1.059 (0.977-1.123), 1 / 3 of 4, median 1.085 |
 
-12 of the 22 large datasets have temporal splits (`large-table-research.md` section 1), and the temporal subset's Elo is a fit over all its datasets, so the large ones weigh on it. Against Kumo-Tabular the small temporal and high-cardinality tables are about 1% behind (1.006, 1.004), as the ordinary small tables are (median 1.008). Calendar features of datetime columns did not help (G 0.987 on 13 large tables, 0.999 on 10 small ones; `large-table-research.md` section 4.3). Section 3 gives the temporal and high-cardinality subset Elo with the large-table fix.
+12 of the 22 large datasets have temporal splits (`large-table-research.md` section 1), and the temporal subset's Elo is a fit over all its datasets, so the large ones weigh on it. Against Kumo-Tabular the small temporal and high-cardinality tables are about 1% behind (1.006, 1.004), as the ordinary small tables are (median 1.008). Calendar features of datetime columns did not help (G 0.987 on 13 large tables, 0.999 on 10 small ones; `large-table-research.md` section 4.3). In Elo (section 3.2), the per-member option alone moves the temporal subset from 920 to 978 and the high-cardinality subset from 1052 to 1108, without touching a table under 50,000 rows.
 
 ### 4.2 The BeyondArena text number measures the harness's input more than the model
 
@@ -163,9 +199,9 @@ Each row: what it gains (measured or estimated, in the unit the evidence has), w
 
 | # | Decision | Gain | Basis | Cost | Touches |
 |---|---|---|---|---|---|
-| 1 | Per-member contexts as the default (`max_context_rows` 50,000 for regression, 200,000 for classification, `context_sampling="per_member"`) | BeyondArena's 22 large datasets G 0.966 against 2026-12-04 (regression 0.927), TabSil / TabPFN-3.5 1.077 → 1.040; Elo in section 3; TabArena unchanged | measured (unit A; composed in section 3) | no GPU; fit and predict faster on 1M-row regression tables, the same on classification up to 200,000 rows | `tabsil.recipe.INFERENCE`, every fit above the caps; the package version; the BeyondArena tables of the card and `docs/benchmark-results.md` |
-| 2 | TF-IDF text features as the default (`text_features="tfidf"`) | 16 text datasets G 0.895, TabSil / TabPFN-3.5 1.121 → 1.003; harness Elo +17 overall, +146 on the text subset; **none on the official board** (its pipeline gives TabSil embeddings, not strings); TabArena unchanged (section 3, probe) | measured (unit C; probe here) | no GPU; on text tables fit 4-5 times and predict 2-4 times as long | as row 1; a user's table with free-text `object` columns changes |
-| 3 | Rows 1 and 2 together | section 3 | measured here | as rows 1 and 2 | as rows 1 and 2 |
+| 1 | Per-member contexts as the default (`max_context_rows` 50,000 for regression, 200,000 for classification, `context_sampling="per_member"`) | BeyondArena's 22 large datasets G 0.966 against 2026-12-04 (regression 0.927), TabSil / TabPFN-3.5 1.077 → 1.041; BeyondArena Elo 1297 → 1312, large subset 820 → 913, temporal 920 → 978, high-cardinality 1052 → 1108 (section 3.2); TabArena unchanged (its largest tables are below both caps) | measured (unit A; composed in section 3.1) | no GPU; fit and predict faster on the 1M-row regression tables (the 22 large datasets: 13,888 s against 29,837 s, partly the node), the same on classification up to 200,000 rows | `tabsil.recipe.INFERENCE`, every fit above the caps; the package version; the BeyondArena tables of the card and `docs/benchmark-results.md` |
+| 2 | TF-IDF text features as the default (`text_features="tfidf"`) | 16 text datasets G 0.895, TabSil / TabPFN-3.5 1.121 → 1.003; BeyondArena Elo 1297 → 1314, text subset 1102 → 1248 (section 3.2); **none on the official board** (its pipeline gives TabSil embeddings, not strings); TabArena unchanged (no text column on its 51 tables, section 3.4) | measured (unit C; probe here) | no GPU; on text tables fit 4-5 times and predict 2-4 times as long; with all training rows, the TF-IDF fit of a million-row table with long texts takes up to 19 minutes (`consumer_complaints_1m`, section 3.1) | as row 1; a user's table with free-text `object` columns changes |
+| 3 | Rows 1 and 2 together | they compose (every dataset within 1% of the product of the two effects): the 30 changed datasets G 0.919, the 22 large 0.947 (TabSil / TabPFN-3.5 1.077 → 1.020), the 16 text 0.890 (→ 0.997); BeyondArena Elo **1297 → 1331, 7th → 4th of 41**, large 820 → 948, temporal 920 → 1059, text 1102 → 1280, high-cardinality 1052 → 1148 (section 3.2) | measured here (section 3.1) | as rows 1 and 2 | as rows 1 and 2 |
 | 4 | The small-context outlier score as the default (`context_rows=64`) | ADBench suite +0.093 AUROC (Elo 890 → 1055), but chosen on those tables; 6 held-out tables −0.002 (`letter` −0.19) | measured (unit D) | no GPU now; a larger held-out check is about 1 H100-h per 6 tables | `TabSilUnsupervised.outlier_score`, the ADBench row of `docs/task-results.md`. Not recommended on this evidence |
 | 5 | Forecaster-only weights on the Hub (the sorted-split pilot), alone or averaged with v1.2 | over #70 (v1.2, 1583): +1 / +22 Elo alone, +23 / +33 averaged (two seeds), SQL about 3% lower; within the suite's Elo interval | measured (unit B, two seeds) | 0 H100-h; a Hub upload with its card; averaging doubles forecast time | the Hub, `HUB_REPOS["forecast"]` |
 | 6 | Release 0.2.3: #66 (device move), #70 (forecaster on v1.2) and whatever rows 1-5 the user picks; the result tables and the card | the fixes; the texts of section 4 corrected | | the release steps; the card's BeyondArena and forecasting text, `README.md`, `docs/pypi.md`, `docs/task-results.md`, `docs/benchmark-results.md` | the package version, PyPI, the Hub card |
@@ -173,7 +209,7 @@ Each row: what it gains (measured or estimated, in the unit the evidence has), w
 
 Row 7, what is known about each (none is proposed for a run here):
 
-- **A training stage on long regression tables** (unit A's row 3): aims at regression getting worse beyond about 50,000 context rows. Section 3's stage-3 read is its evidence. Cost extrapolated without a timing job: stage 3 cost 137 H100-h per 1,000 steps on 32 GPUs at up to 60,000 rows, and at 200,000 rows a table's row attention costs about 11 times as much.
+- **A training stage on long regression tables** (unit A's row 3): aims at regression getting worse beyond about 50,000 context rows. The one available evidence, the stage-3 weights (2,000 steps on tables of up to 60,000 rows), is level with 1.5 on the 22 large tables (regression G 1.002, section 3.3), so there is no measured support, and by the rule written before that read no estimate is given. Unit A's extrapolation, without a timing job: stage 3 cost 137 H100-h per 1,000 steps on 32 GPUs at up to 60,000 rows, and at 200,000 rows a table's row attention costs about 11 times as much.
 - **A mixed forecast fine-tuning** (unit B's row 5): one weights file for every task; gain between 0 and the pilot's on fev-bench, near zero on TabArena by derivation, both unmeasured; about 10 H100-h at the pilot's scale, about 110 at stage 2's.
 - **Regression and small tables against the top of TabArena** (found by the supervising session on 2026-12-05, not dispatched): on TabArena-Lite TabSil is ahead of the top-5 mean on 1 of 13 regression datasets; matching Kumo-Tabular-M on regression would be about +23 live Lite Elo (a what-if); tables under 2,000 rows are 3.2% behind the top-5 mean. The one inference-only attempt (`trim8`) failed its gate on 2026-12-02; the known levers are retraining-sized.
 
@@ -202,7 +238,7 @@ Tests on the branch (local, macOS, Python 3.14):
 - `uv run --frozen python -m pytest tests`: 246 passed, 13 skipped (CUDA-only tests and the Hub-weights test).
 - `uv run --frozen --package tabsil-train python -m pytest training/tests`: 594 passed, 17 skipped (CUDA, `tabarena` and `fev` extras not installed locally); the `tabarena`-dependent text and arena tests ran in every evaluation job's environment before its evaluation (pandas 2.3).
 - `ruff check` and `ruff format --check` on `src tests training`: clean except what main already has (E402 in `training/tests/test_tag_inference.py`; the two Hub card READMEs' code blocks).
-- With every option off, the merged branch against the 2026-12-04 run on 6 small datasets: section 3.
+- With every option off, the merged branch against the 2026-12-04 run on 6 small BeyondArena datasets (`wine_world_cost` with text columns, `ghanas_indigenous_intel` and `marketing_campaign` with datetime columns, `churn` with high-cardinality columns, `forensic_glass_identification` multiclass, `telemonitoring_parkinsons_biomedical_voice` grouped regression): **109 of 109 splits equal bit for bit** (`defaults_check.py`; job `<job_id>`, 533 s, MLflow `<run_id>`, the 12-04 flags: `--subsample-train-rows 200000`, the 1.5 weights by run).
 
 Not done: the first three merge commits carry git's default message (rewriting them was refused by the session's permission check; their content equals the branches).
 
@@ -216,12 +252,27 @@ Counted from the job records (seconds × GPUs).
 | B forecasting | 7.29 | 30 | `forecast-research.md`, Cost |
 | C text columns | 14.54 (of which about 8.1 one-row timing of `--latency`) | 25 | `text-columns-research.md` section 7 |
 | D small fixes | 2.36 (#67 2.25, #66 0.11) | 5 | #66, #67 |
-| This wrap-up | (section 3) | 15 | below |
-| **Total** | (section 3) | | |
+| This wrap-up | 3.26 | 15 | below |
+| **Total** | **37.94** | | |
+
+This wrap-up's jobs, all on GPU_1xH100 nodes (`databricks air get`, `duration_seconds`):
+
+| Job | What | Seconds | H100-h |
+|---|---|---|---|
+| `<job_id>` | (a) both options, the 4 capped text tables (8 splits) | 4,484 | 1.246 |
+| `<job_id>` | the TabArena text probe (no model) | 593 | 0.165 |
+| `<job_id>` | (b) stage 3, regression, 9 large datasets | 2,387 | 0.663 |
+| `<job_id>` | (b) stage 3, classification, 13 large datasets | 2,969 | 0.825 |
+| `<job_id>` | every option off, 6 small datasets against 12-04 | 533 | 0.148 |
+| `<job_id>` | Elo scoring, failed at once (the inputs folder was not uploaded) | 283 | 0.079 |
+| `<job_id>` | Elo scoring of the 6 arms on 12 subsets | 493 | 0.137 |
+| **Total** | | 11,742 | **3.26** |
 
 ## 8. Not measured
 
-- The two options together beyond BeyondArena: TabArena is unchanged by construction (section 3's probe and the caps), so not run.
+- The two options together beyond BeyondArena: TabArena is unchanged by construction (section 3.4's probe and the caps), so not run. The official BeyondArena board (TabSil's AutoGluon wrapper gets the pipeline's embeddings there): not run.
+- The TF-IDF fitted on a sample of the training rows, which would cut the 19-minute fit of `consumer_complaints_1m` (section 3.1): not measured.
+- Other member seeds of the combined setting: the effects are read at seed 0 against runs at seed 0; unit A's seed spread was G 1.008 at 50,000 rows.
 - The stage-3 weights' classification at 200,000 rows per member (beyond its 60,000-row training tables): read at 50,000 only (section 2.3).
 - The stage-3 weights' regression at long contexts (200,000 rows), where the 1.5 weights lose 6% against 50,000: not read.
 - From the units' lists, still open: other context lengths per member (100,000) and per split type; context selection by similarity (a new inference path); the most recent rows as the context of temporal splits; target statistics for high-cardinality categories; `torch.compile` and a faster `power` transform fit; the TabArena embedding on the 5 large text tables (about 2 H100-h); other member seeds of the text option; fewer SVD components; ctx64 on more held-out tables; fev-bench's 100 tasks; why TabPFN-TS (v2) is better on four forecast tasks.
