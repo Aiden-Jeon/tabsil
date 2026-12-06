@@ -1,0 +1,64 @@
+# Diagnostic reads of the technical report (training/docs/tabsil-technical-report.md, section
+# 8.3): one BeyondArena arm on chosen core2k regression datasets, on one H100. The default is the
+# 2026-12-04 control's setting (one random 200,000-row context per fit, shared by the 8 members,
+# seed 0, the cell state up to the default 16 GiB on the GPU; MLflow <run_id>) with the 1.5
+# weights, on five of the nine large regression datasets (rossmann_store_sales, 3 splits;
+# electric_motor_temperature_prediction, climate_model_weather_forecasting_1m,
+# mercari_price_suggestion_1m and allstate_claims_severity, 1 split each). The same seed draws the
+# same context rows and member seeds as the control, so an arm and the control differ only in what
+# the arm changes. Arms (the report's table of runs):
+#   (c) the stage-3 end weights: TABSIL_CHECKPOINTS set to runs:/<run_id>/model/final.pt
+#   the diagnostic flags of eval.py (--log-n, --no-autocast, --attention-stats,
+#   --no-cudnn-attention) in TABSIL_EXTRA_ARGS, and other context sizes in TABSIL_SETTING
+# No --latency (it reruns the training rows per one-row prediction on large tables). From the
+# repository root (a frozen copy of the commit), BeyondArena jobs more than 5 minutes apart
+# (Hugging Face rate limit):
+#   databricks air run -f training/scripts/report_checks/eval_report.yaml -p <workspace> \
+#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
+#     --override mlflow_run_name=<name> --override env_variables.TABSIL_METHOD=<name>
+experiment_name: tabsil
+mlflow_run_name: tabsil-report-ctx200k
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/large_tables/eval_large.yaml
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/eval.py
+      - training/scripts/report_checks
+env_variables:
+  # the 1.5 weights as the 2026-12-04 control names them
+  TABSIL_CHECKPOINTS: >-
+    --classifier-path runs:/<run_id>/model/final.pt
+    --regressor-path runs:/<run_id>/model/final.pt
+  # the control's context: one random 200,000-row subsample per fit (seed 0)
+  TABSIL_SETTING: "--subsample-train-rows 200000"
+  TABSIL_METHOD: tabsil-report-ctx200k
+  TABSIL_DATASETS: >-
+    rossmann_store_sales-7f007635f770,electric_motor_temperature_prediction-a13b29b9e53d,climate_model_weather_forecasting_1m-88f9bd87b0e4,mercari_price_suggestion_1m-12cff1856413,allstate_claims_severity-ac12f04f54e8
+  TABSIL_EXTRA_ARGS: ""
+  # a cell state kept on the GPU is one allocation of up to tens of GB (unit A, 2026-12-05)
+  PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+max_retries: 0
+timeout_minutes: 150
+command: >-
+  cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  && python training/scripts/eval.py --suite beyondarena $TABSIL_CHECKPOINTS
+  --datasets $TABSIL_DATASETS $TABSIL_SETTING --method-name $TABSIL_METHOD $TABSIL_EXTRA_ARGS
