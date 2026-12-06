@@ -211,7 +211,7 @@ What these give for one member (`training/scripts/report_checks/c03_state_cost.p
 | 50,000 rows × 771 columns | 39.5 GB | 0.31 GB | 15 s | 4 s |
 | 200,000 × 771 | 157.9 GB | 1.23 GB | 216 s with the host copies (measured: 219.6 s) | 22 s |
 | 1,000,000 × 771 | 789.5 GB | 6.14 GB | 1,081 s, if a host held the state | 300 s |
-| 1,000,000 × 100 | 102.4 GB | 6.14 GB | 140 s | 300 s |
+| 1,000,000 × 100 | 102.4 GB | 6.14 GB | 140 s with the host copies | 300 s |
 | 1,000,000 × 17 | 17.4 GB | 6.14 GB | 7 s | 300 s |
 
 So on a million rows two different things bind. For wide tables it is the cell state, which is memory before it is time. For every table it is the row ICL, 300 s per member and 40 minutes for 8 members, quadratic in $n$.
@@ -329,7 +329,7 @@ Which of the two a head resembles is an empirical matter. The probe of section 8
 | SSMax | $q s_h \log n$ | | as given in 2602.11139 §3 |
 | TabICLv2 | $q_{hi} \cdot b_{hi}(\log n) \cdot (1 + \tanh g_i(q_h))$ with two small MLPs $b$ and $g$ (QASSMax) | the column stage's summary and the row ICL | 2602.11139 §3, Figure 2 |
 | TabPFN-3 | QASSMax | "Stages 1 and 3, and in the many-class decoder" | 2605.13986 §2 |
-| Kumo-Tabular | QK-norm and learned scales under weight decay ("pulls the temperature coefficients toward zero"); its ablation "replaces QASSMax with SSMax" and adds "bounded QASSMax along the row attention axis" | row ICL; row attention | 2611.23001 §4, §7 |
+| Kumo-Tabular | QK-norm and learned scales under weight decay, which "pulls the temperature coefficients $\alpha_{h}$ toward zero"; its ablation "replaces QASSMax with SSMax" and adds "bounded QASSMax along the row attention axis" | row ICL; row attention | 2611.23001 §4, §7 |
 | LimiX-2 | $s_h = (1 + w_h \log n) \beta_h$ after QK normalization, $w_h$ and $\beta_h$ "softly truncated by the tanh function" | its attention over samples | 2609.17488 §2 |
 | Causilo | QASSMax with both factors bounded and positive ("the output of $f$ is unconstrained ... can therefore be negative or arbitrarily large") | | 2609.22866 §2.3 |
 | Mitra-v2 | tried and dropped: "Scaling the logit temperature with support length gave no reliable gain" | | 2609.04540, appendix |
@@ -465,6 +465,20 @@ Against the decisions written before the runs:
 - **Do more rows help once the loss is gone?** With the stage-3 weights, 200,000 rows against 50,000 rows: 0.994 over the five datasets; 0.976 on the four that are not grouped (climate 0.955, rossmann 0.975, mercari 0.978, allstate 0.995); 1.071 on the grouped one. So four times the rows are worth about 2.4% on tables whose test rows resemble the context, and grouped splits prefer short contexts whatever the weights.
 - **R3 (the code path) is closed without a run.** The stage-3 weights went through the same large-table path as the control (the same setting and 16 GiB state budget) and show no loss; a path that changed values would change them for both.
 - Pending: (a3), (a2), the R4 and R2 arms, the probe and the stage-3 weights at 500,000 rows.
+
+
+#### 8.3.9 Two further reads (written before they ran, 2026-12-06 12:25 UTC)
+
+Added after the supervising session's review of the first draft; the same setting as section 8.3.7 (one H100, seed 0, one shared 200,000-row context, against the 2026-12-04 control).
+
+- **The stage-3 trial at step 1,000** (`runs:/<run_id>/checkpoints/step_0001000.pt`), on the five regression datasets: how short can a long-context stage be?
+  - *Expected:* between the 1.5 weights (1) and (c) (0.9145). The trial's learning rate is a cosine over 2,000 steps, so at step 1,000 it is at half its peak: this is not the end of a 1,000-step stage, and a finished one could do better.
+  - *Resolution:* as in section 8.3.7 (1% on G).
+  - *Decision:* a recovery of at least 0.7 (G at most 0.939): half the trial was enough, a stage of 500 to 1,000 steps is the next training candidate (69 to 137 H100-h at the measured rate) and section 9 prices it. Below 0.3 (G at least 0.973): the second thousand steps did the work, and 2,000 steps are the shortest stage known to suffice. In between: reported, no repricing.
+- **The stage-3 end weights on six large classification datasets** (`porto_seguro`, `lending_club_1m`, `consumer_complaints_1m`, `covertype`, `sepsis_prediction_1m`, `give_me_some_credit`; 10 splits; about 0.9 H100-h by unit A's cost model): is there a loss in classification that the gain from rows hides?
+  - *Expected:* within 1% of the control. With the 1.5 weights classification shows no loss at 200,000 rows, and at 50,000 rows per member the stage-3 weights were 0.997 over 13 datasets (`weakness-research-1-5.md` §3.3).
+  - *Resolution:* 1% on G over the six datasets, 3% on one dataset.
+  - *Decision:* G at most 0.99 with its interval below 1: training at length helps classification at long contexts too, and section 9's estimate for W1 covers the 22 large datasets instead of the 9 regression ones. Within 1%: the estimate stays the regression part.
 
 ### 8.4 Output heads
 
