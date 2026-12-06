@@ -107,3 +107,33 @@ So of the 12% by which TabSil trailed TabPFN-3.5 on the text tables, `tfidf` rem
 **Time on the large tables.** Summed harness time over the 11 splits: fit 511 s (control) against 2,213 s (`tfidf`, 4.3×), predict 1,050 s against 3,955 s (3.8×). Besides the wider table, the text columns push the train context (`EnsembleClassifier`'s per-member cache of the training rows, `train_context_device_bytes`, at most an eighth of the GPU) over its budget: in 8 of the 11 fits the prediction ran the training rows again. On kickstarter and sf_permit the control kept its context (predict 28 s and 21 s summed over their splits); with `tfidf` it was kept on kickstarter's first split and sf_permit's first two (12 to 16 s), and not on the later, larger ones (324 to 463 s per split). A one-row prediction then takes 4.9 to 8.8 minutes instead of 0.1 to 0.3 s.
 
 **This job's cost.** 5.93 H100-h, of which about 4.2 went into `--latency`: the flag, which I passed only to get the fit records, times five one-row predictions per fit outside the harness timing, and each of them reran the training rows. Without it the job would have taken about 1.7 H100-h. The job spec no longer passes it (`c199ab7`).
+
+## 5. Elo (summary)
+
+`text_elo.py` (job <job_id>, 0.03 H100-h): each arm is the 12-04 run with its own results in place of the 12-04 ones on the text datasets it ran, scored alone against the same 40-method pool as the harness. The control reproduces the 12-04 numbers (1297.1 against 1296.8 on all splits; 1101.8 against 1102 on the text subset), so the method matches. Each subset is its own Elo fit, as on the public board.
+
+| | All 2,000 core2k splits | Text subset (16 datasets) |
+|---|---|---|
+| control (codes) | 1297.1 (+48/−40), 7th of 41 | 1101.8 (+135/−140), 20th |
+| `tfidf` (all 16 text datasets) | **1313.9** (+46/−36), 7th | **1248.1** (+176/−115), 7th |
+| `tabarena-embedding` (the 11 smaller; codes on the 5 large) | 1309.9 (+47/−39), 7th | 1211.5 (+198/−139), 8th |
+| TabPFN-3.5, Kumo-Tabular (in the `tfidf` fit) | 1372.3, 1425.9 | 1447.6, 1451.7 |
+
+The text tables are 118 of the 2,000 splits, so the whole board moves by 17 Elo, without a change of place.
+
+## 6. Proposal
+
+- **`text_features="tfidf"` as an option now (this PR), default off.** It is the only change that reached its bar: 13 of 16 text tables better, G 0.895 (0.810 to 0.966), TabSil level with TabPFN-3.5 on them (1.003). It needs no model and no new dependency, and a table without text columns predicts bit for bit as before (tested).
+- **Turning it on by default: worth doing in the next release, after one check.** Expected gain where it applies: the 16 text tables' error falls by about 10%; BeyondArena text-subset Elo +146 and whole-board Elo +17 in this harness. Cost: on text tables, fit 4 to 5 times and predict 2 to 4 times as long; on large text tables the train context may no longer fit its budget, so predictions there are slower. Before switching, check that the rule finds no text column on TabArena's 51 tables (by its rule a TabArena table with a free-text `object` column would change; the TabArena task metadata in `tabarena` has empty `num_text_cols`). That check reads the tables and runs no model (well under 1 H100-h); if it finds text columns, the guard is the full TabArena board (`--suite tabarena`). The default is the user's release decision.
+- **The published BeyondArena text numbers measure the harness more than the model.** In this repository's harness TabSil gets codes where every other method gets TabArena's embedding. With that embedding, TabSil / TabPFN-3.5 on the 11 smaller text tables is 0.984. For a like-for-like harness number, `--text-features tabarena-embedding` reproduces the official input. `docs/benchmark-results.md` is not changed here (published numbers are a release decision).
+- **On the official board nothing in tabsil changes the input.** TabSil's wrapper in autogluon/tabarena#770 is an AutoGluon model, and on BeyondArena the pipeline gives it the embeddings and drops the raw text, so `text_features` never sees a string there.
+- **Not proposed:** `drop` (worse by a third); a sentence-embedding encoder as an optional extra. TF-IDF already matches the 8B embedding on the 11 tables (0.985, CI 0.959 to 1.003), so a smaller encoder has no measured room. The callable `text_features` lets a user pass one without a new dependency.
+
+## 7. Not measured, and other notes
+
+- `tabarena-embedding` on the 5 large text tables (about 2 H100-h without `--latency`): the harness share of the gap is measured on the 11 smaller tables only.
+- Other seeds of the members: every arm used the default seed. Rerun noise of the same seed is zero here (bit-identical), and the seed-to-seed spread of a suite's G is 0.1% to 0.5% (v2 retrospective), well below the measured effects.
+- Fewer SVD components per column (cheaper on wide or large text tables): not tried.
+- The official pipeline with TabSil's AutoGluon wrapper on BeyondArena (the maintainers' run): not run.
+- Unit A reported (2026-12-06) that the package's `to_numeric` treats a `datetime64` column as categorical, so a test date not seen in the training rows becomes missing; the harness is not affected (`prepare_frame` turns dates into seconds first). Datetime columns are outside this unit; noted only.
+- **Spend** (job records, GPUs × run time): 14.54 H100-h of the 25 approved. Small tables: control 0.99, `tabarena-embedding` 1.77, `tfidf` 1.89, `drop` 0.90, and the three text-arm jobs that ran as the control because of the harness bug, 3.03 (<job_id> 0.998, <job_id> 0.983, <job_id> 1.053; the first is the determinism check of section 3). Large tables: `tfidf` 5.93 (about 4.2 of it the one-row timing of `--latency`). Elo: 0.03.
