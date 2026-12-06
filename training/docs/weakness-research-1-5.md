@@ -236,7 +236,7 @@ Checked without a textual conflict: `eval.py` (#69's `--max-context-rows`, `--co
 Tests on the branch (local, macOS, Python 3.14):
 
 - `uv run --frozen python -m pytest tests`: 246 passed, 13 skipped (CUDA-only tests and the Hub-weights test).
-- `uv run --frozen --package tabsil-train python -m pytest training/tests`: 594 passed, 17 skipped (CUDA, `tabarena` and `fev` extras not installed locally); the `tabarena`-dependent text and arena tests ran in every evaluation job's environment before its evaluation (pandas 2.3).
+- `uv run --frozen --package tabsil-train python -m pytest training/tests`: 597 passed, 17 skipped (one GPU-only test; the `tabarena`, `bencheval`, `econml` and impute extras are not installed locally); the `tabarena`-dependent text and arena tests ran in every evaluation job's environment before its evaluation (pandas 2.3).
 - `ruff check` and `ruff format --check` on `src tests training`: clean except what main already has (E402 in `training/tests/test_tag_inference.py`; the two Hub card READMEs' code blocks).
 - With every option off, the merged branch against the 2026-12-04 run on 6 small BeyondArena datasets (`wine_world_cost` with text columns, `ghanas_indigenous_intel` and `marketing_campaign` with datetime columns, `churn` with high-cardinality columns, `forensic_glass_identification` multiclass, `telemonitoring_parkinsons_biomedical_voice` grouped regression): **109 of 109 splits equal bit for bit** (`defaults_check.py`; job `<job_id>`, 533 s, MLflow `<run_id>`, the 12-04 flags: `--subsample-train-rows 200000`, the 1.5 weights by run).
 
