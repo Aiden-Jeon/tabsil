@@ -71,7 +71,7 @@ fitted on the training rows), `drop` (the text columns are removed), or, on TabA
 only, `tabarena-embedding`: the embedding TabArena's own preprocessing gives every other method
 (the task's cached Qwen3-Embedding-8B vectors, 32 dimensions per text column;
 `_arena_system.tabarena_text_embedding`). Text columns are found by TabArena's rule
-(`tabsil.inference.text.text_columns`). With `--latency` the fit records name them.
+(`tabsil.inference.text.text_columns`); the fit records (`fits_<suite>.jsonl`) name them.
 
 `--suite fev` is time series forecasting on 10 fev-bench tasks
 (`tabsil_train.benchmarks.forecast.fevbench`, needs the `fev` extra, installed apart from the dev
@@ -469,7 +469,9 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
             estimator = EnsembleClassifier(model, **kw)
         else:
             estimator = EnsembleRegressor(model, borders, **kw)
-        if args.latency:
+        # fit records: with --latency, or with --text-features (they name the text columns found;
+        # no one-row timing, which reruns the training rows when a train context does not fit)
+        if args.latency or getattr(args, "text_features", None) is not None:
             record = {"suite": args.suite, "task": suite, "dataset": getattr(task, "name", None)}
             estimator = RecordedEstimator(estimator, record, fits_log, latency=args.latency)
         if args.subsample_train_rows is not None:

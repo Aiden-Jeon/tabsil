@@ -3,9 +3,13 @@
 # TABSIL_TEXT_FEATURES (eval.py --text-features): empty for the control (text columns are
 # categorical codes, the default), drop, tfidf, or tabarena-embedding (the cached embedding
 # TabArena gives every other method). The other settings are those of the 2026-12-04 BeyondArena
-# run (default inference, a 200,000-row context cap), plus --latency for the fit records, which name
-# the text columns each fit found. Before the evaluation, the text feature and arena system unit
-# tests run in this environment (pandas 2.3 and tabarena, which the local dev environment lacks).
+# run (default inference, a 200,000-row context cap). With a text arm the fit records
+# (fits_beyondarena.jsonl) name the text columns each fit found. The runs of 2026-12-06 also passed
+# --latency, which times five one-row predictions per fit outside the harness timing; on the large
+# tables, where the train context exceeded its budget, that took 4.2 of the job's 5.9 H100-h, so it
+# is left out here (TABSIL_EXTRA_ARGS=--latency adds it back). Before the evaluation, the text
+# feature and arena system unit tests run in this environment (pandas 2.3 and tabarena, which the
+# local dev environment lacks).
 # From the repository root, one arm per job, more than 5 minutes apart (Hugging Face rate limit):
 #   databricks air run -f training/scripts/text_columns/eval_text.yaml -p e2-demo-field-eng \
 #     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
@@ -63,6 +67,6 @@ command: >-
   && python -m pytest -q -p no:cacheprovider tests/test_text_features.py
   training/tests/test_arena.py -k "text or prepare_frame"
   && python training/scripts/eval.py --suite beyondarena $TABSIL_CHECKPOINTS
-  --datasets $TABSIL_DATASETS --subsample-train-rows 200000 --latency
+  --datasets $TABSIL_DATASETS --subsample-train-rows 200000
   --method-name $TABSIL_METHOD
   ${TABSIL_TEXT_FEATURES:+--text-features $TABSIL_TEXT_FEATURES} $TABSIL_EXTRA_ARGS

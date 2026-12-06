@@ -34,19 +34,23 @@ REFERENCES = {"TabPFN-3.5": "TA-TABPFN-3.5 (default)", "Kumo-Tabular": "TA-KUMO-
 
 def arm_frames(base: pd.DataFrame, arms: dict[str, list[Path]], datasets: list[str]) -> dict:
     """{arm: per-split frame}: the base's real (not imputed) splits, with the arm's rows in place
-    of the base's on `datasets`; every arm must cover every one of them, split for split."""
+    of the base's on the text `datasets` the arm ran (split for split; the base's results stay on
+    the text datasets it did not run)."""
     base = base[~base["imputed"].astype(bool)]
     out = {"control": base.assign(method=f"{METHOD}-control_c1")}
     for name, paths in arms.items():
         rows = pd.concat([pd.read_csv(p) for p in paths], ignore_index=True)
         rows = rows[rows["dataset"].isin(datasets) & ~rows["imputed"].astype(bool)]
-        want = base[base["dataset"].isin(datasets)][["dataset", "fold"]]
+        # the text datasets this arm ran; the base's results stay on the others
+        covered = sorted(set(rows["dataset"]))
+        want = base[base["dataset"].isin(covered)][["dataset", "fold"]]
         have = rows[["dataset", "fold"]]
         if len(have) != len(want) or len(want.merge(have)) != len(want):
             raise ValueError(f"arm {name} does not cover the base's splits on its datasets")
-        kept = base[~base["dataset"].isin(datasets)]
-        out[name] = pd.concat([kept, rows[kept.columns.intersection(rows.columns)]])
-        out[name] = out[name].assign(method=f"{METHOD}-{name}_c1")
+        kept = base[~base["dataset"].isin(covered)]
+        frame = pd.concat([kept, rows[kept.columns.intersection(rows.columns)]])
+        out[name] = frame.assign(method=f"{METHOD}-{name}_c1")
+        print(f"{name}: its own results on {len(covered)} of {len(datasets)} text datasets")
     return out
 
 
