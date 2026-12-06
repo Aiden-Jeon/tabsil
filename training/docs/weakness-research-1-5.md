@@ -66,7 +66,23 @@ Stage 3 trained the 1.5 weights 2,000 more steps on tables of 400 to 60,000 rows
 
 ## 3. Results of the wrap-up's measurements
 
-(Filled in when the runs are in.)
+(Sections 3.1 and 3.2 are filled in when the BeyondArena run of (a) and the Elo scoring are in.)
+
+### 3.3 (b) The stage-3 end weights on the large tables: no difference
+
+Jobs `28959800221945` (regression, 9 datasets, 15 splits, 2,387 s, MLflow `b27249dd1f704dc5b7f9a2f40a3b6401`) and `372418346014409` (classification, 13 datasets, 24 splits, 2,969 s, MLflow `a98c427a17cc4fb7a175e22799a82dcd`), 50,000 training rows per member, seed 0; against unit A's run of the 1.5 weights at the same setting and seed (`243beda1…` with `c7bdfe9a…`). Every split ran in both; none failed or was imputed.
+
+| Datasets | Stage 3 / 1.5, G (95% interval) | better / worse |
+|---|---|---|
+| All 22 | **0.999** (0.995-1.004) | 16 / 6 |
+| Regression, 9 | **1.002** (0.997-1.012) | 7 / 2 |
+| Classification, 13 | 0.997 (0.992-1.001) | 9 / 4 |
+| Binary, 11 | 0.998 (0.993-1.003) | 8 / 3 |
+| Multiclass, 2 | 0.992 | 1 / 1 |
+
+- Per dataset the ratio is 0.983 to 1.002 except `ieee_fraud_detection` 1.016 and `electric_motor_temperature_prediction` 1.041 (the one grouped regression table that preferred a 10,000-row context in unit A's runs). The regression tables other than that one are 0.996 to 1.001.
+- Fit and predict time is the same (4,463 s against 4,470 s over the 39 splits): stage 3 changes no shape.
+- **Against the decision written before the run:** regression G 1.002, inside 0.98 to 1.02 with its interval across 1. The 2,000 steps on tables of up to 60,000 rows give no sign of helping on these tables at 50,000-row contexts, so section 5 lists a long-table training stage without an estimate. This reading is about stage 3 as it was trained (2,000 steps, the 1.5 recipe's prior); it says nothing about a stage built for long regression tables, and it was not read where the 1.5 weights lose most (regression at 200,000-row contexts, section 8).
 
 ## 4. What the published texts say about 1.5, read again
 
