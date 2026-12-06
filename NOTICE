@@ -69,6 +69,12 @@ Copyright 2018 Amazon.com, Inc. or its affiliates, licensed under the Apache Lic
 - src/tabsil/tasks/forecast.py `_calendar_index`: the zero-based calendar indices of
   gluonts/time_feature/_base.py (`second_of_minute_index` ... `month_of_year_index`)
 
+This product includes software adapted from AutoGluon (https://github.com/autogluon/autogluon),
+Copyright Amazon.com, Inc. or its affiliates, licensed under the Apache License 2.0:
+- src/tabsil/inference/text.py `looks_like_text`: reimplements the text check of
+  autogluon/common/features/infer_types.py `check_if_nlp_feature` (sample of 5,000 rows, unique
+  ratio above 1%, at least 3 words per distinct value)
+
 This product includes software adapted from ADBench (https://github.com/Minqi824/ADBench, commit
 3dac822), Copyright (c) 2022, Mickey (Minqi), licensed under the BSD 2-Clause License
 (LICENSES/ADBench-BSD-2-Clause.txt):
