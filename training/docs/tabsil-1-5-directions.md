@@ -16,14 +16,25 @@ The yardstick is TabSil's error over TabPFN-3.5's on BeyondArena's 22 datasets w
 | Candidate | Four ungrouped regression tables | The grouped regression table | Six classification tables | Yardstick, from 1.040 |
 |---|---|---|---|---|
 | A1, the cap at 50,000 keys | 1.3% better | 1.7% worse | unchanged (the cap is for regression only) | about 1.036 by this estimate; **1.042 measured** as a setting with a context per member |
-| A2, the stage-3 weights | 2.3% better | 10% worse | about 1% better | about 1.036; about 1.030 with the classification gain |
-| A4, a stage of 500 to 1,000 steps | 2.0% better at the trial's step 1,000 | 11% worse at step 1,000 | not measured | A2's if a finished short stage does what the checkpoint did: about 1.037, or 1.031 |
-| A1b, the softest setting on large tables declared grouped | unchanged | 9% better (the cap at 8,293 keys) | the two grouped tables 9% and 5% better, the other four unchanged | about 1.029, if all three grouped tables are declared |
+| A2, the stage-3 weights | 2.3% better | 10% worse | about 1% better | at best about 1.036, or 1.030 with the classification gain (upper estimate; not read with a context per member) |
+| A4, a stage of 500 to 1,000 steps | 2.0% better at the trial's step 1,000 | 11% worse at step 1,000 | not measured | A2's if a finished short stage does what the checkpoint did: at best about 1.037, or 1.031 (upper estimate) |
+| A1b, the softest setting on large tables declared grouped | unchanged | 9% better (the cap at 8,293 keys) | the two grouped tables 9% and 5% better, the other four unchanged | at best about 1.029, if all three grouped tables are declared (upper estimate) |
 
 - How the last column is made: the ungrouped tables' ratio for 8 of the 9 regression datasets, the grouped table's for the ninth, and for the 13 classification datasets either nothing or the 0.990 measured on six of them, as a geometric mean over the 22. It is an estimate from five regression and six classification tables at one shared context, not a run of the 22 datasets. With TF-IDF features every value is 2% lower.
 - The stage-3 gain on classification is given both ways because its experiment missed its rule's threshold by 0.0002 (report, appendix A): by the rule the estimate is 1.036, with the observed gain 1.030.
 - **The estimate is an upper one.** The first three columns come from experiments in which the 8 members share one context. A1 was then read as a setting, 200,000 rows per member with the cap against 50,000 rows per member, on all nine regression datasets: 1.004 (interval 0.998 to 1.013), level, at 3.5 times the time. The members of the short setting already read 400,000 distinct rows between them, so the rows a longer context adds were not new to the ensemble. The same may hold for A2 and A4, whose per-member reads do not exist.
 - So each candidate moves the yardstick by at most 0.4% to 1.1%, and the one that was measured as a setting by nothing. It does not grow with the context either: from 200,000 rows to all rows the capped model gains about 1% on the two tables read (0.986 and 0.995; report §10.7).
+- **The whole gap, for scale.** TabPFN-3.5 is itself weak on large tables, so the yardstick understates what is missing. From the per-dataset errors of the 18 reference methods in the harness's pool (the comparison files that `training/scripts/large_tables/gap_breakdown.py` writes), TabSil's error on the 22 large datasets with the per-member setting (A0), $G$ with its interval:
+
+| Against | All 22 | Regression, 9 | Classification, 13 |
+|---|---|---|---|
+| The best method on each dataset | 1.111 (1.062 to 1.168) | 1.098 (1.033 to 1.181) | 1.120 (1.054 to 1.201) |
+| RealMLP (tuned + ensembled), first by Elo on the large subset | 1.072 (1.016 to 1.131) | 1.088 | 1.062 |
+| TabPFN-3.5 (the yardstick) | 1.040 (0.992 to 1.096) | 1.041 | 1.040 |
+| Kumo-Tabular | 1.040 (1.005 to 1.087) | 1.054 | 1.031 |
+
+- The best method differs by dataset: RealMLP (tuned + ensembled) on 4 of the 22, Kumo-Tabular, TabPFN-3.5 and LightGBM (tuned + ensembled) on 3 each, six other methods on the rest. TabSil is the best on one. The first row is an envelope over 18 methods chosen on the test error, so it is the upper end of what can be missing; the second row is the gap to the one method that leads the subset. With the defaults instead of A0 the two rows are 1.151 and 1.110.
+- **So what is measured closes at most 1 of 7 points.** The gap to the leading method on large tables is 7% and to the envelope 11%. The inference candidates and a short long-context stage are worth 0.4% to 1.1% by upper estimates, and the one that was read as a setting closed nothing. Anything beyond is a retraining whose effect on large tables is not known (A7, A8).
 - In BeyondArena's large-subset Elo: not known. The subset moved from 820 to 948 when the error fell by 5.3% (report §8.6), with an interval of about ±90.
 - For scale: no published tabular foundation model is strong here. TabPFN-3.5: "Tuned and ensembled MLPs retain the highest performance on grouped, temporal, and large datasets" (arXiv:2609.17895 §2.2). Kumo-Tabular: "On tables with more than 100K training rows, it ranks ninth" (arXiv:2611.23001 §9). The BeyondArena paper finds more than 100,000 training rows one of the two properties that significantly worsen the best foundation model's rank (arXiv:2606.30410 App. D.4).
 
@@ -136,6 +147,7 @@ The measured candidates (B0, B3) reach the level of TabPFN-TS on TabPFN v2 on th
 
 ## 4. Across both tracks
 
+- **The answer to W1 in one line.** Nothing measured here lowers the error on large tables by more than about 1%, against a gap of 7% to the leading method. Inference changes and a short long-context stage are safety and convenience (A1, A3) or small gains (A1b, A2, A4); a larger gain would have to come from a retraining whose effect is not known (A7, A8).
 - **The order proposed.** For W1: A0 stays the setting. Build A1 as the device that makes long regression contexts safe; it buys no error. For grouped tables, A1b has a case on the three large ones only, and A1c is the open read (0.75 H100-h). Build A3. Before any long-context training, read A2 with a context per member (1.5 H100-h): the 1% that the stage-3 weights show with shared contexts may vanish as A1's 1.3% did, and then A4 has no measured case. For W2: B1 and B2, then B3.
 - **A4 and B3 can share a control**: both are short stages of all weights at stage-2 or stage-3 sizes against the same steps without the change.
 - **Not proposed:** separate models per task (no evidence at equal compute); a change of the regression head (regression is the stronger task on TabArena, and the head's bounds bind in forecasting, where B3 addresses the cause).
