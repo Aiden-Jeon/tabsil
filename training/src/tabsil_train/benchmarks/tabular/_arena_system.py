@@ -49,9 +49,43 @@ def experiments(suite, method: str, key: str) -> list:
     return bundle(models=[(generator, 0)], system_experiments=True).build_experiments()
 
 
+def tabarena_text_embedding(strings: np.ndarray) -> np.ndarray:
+    """TabArena's embedding of text values, as its preprocessing gives them to every other method
+    (`TabArenaModelAgnosticPreprocessing`'s `SemanticTextFeatureGenerator`): each string sanitized
+    the same way (`sanitize_text`) and looked up in the task's cached Qwen3-Embedding-8B vectors
+    (Matryoshka 32 dimensions; `tabarena.benchmark.preprocessing.text_cache.SEMANTIC_EMBEDDING`).
+
+    The text encoder of the estimators' `text_features` (`tabsil.inference.text`, eval.py
+    `--text-features tabarena-embedding`). The experiment loads the task's cache for its whole run
+    (fit and prediction, `use_text_cache_for_task`), so it is read at call time; a string without
+    a cached vector raises, as TabArena's generator does in its cache-only mode. A missing cell
+    never reaches the encoder (its features are missing), where TabArena embeds "Missing Data"."""
+    from tabarena.benchmark.preprocessing.text_feature_generators import (
+        SemanticTextFeatureGenerator,
+        sanitize_text,
+    )
+
+    lookup = SemanticTextFeatureGenerator._embedding_look_up
+    keys = sanitize_text(pd.Series(strings, dtype=object)).to_numpy()
+    unknown = [k for k in keys if k not in lookup]
+    if unknown:
+        raise KeyError(
+            f"{len(unknown)} of {len(keys)} text values have no cached TabArena embedding "
+            f"(cache entries: {len(lookup)}), e.g. {unknown[:3]}"
+        )
+    return np.stack([np.asarray(lookup[k], dtype=np.float64) for k in keys])
+
+
 def prepare_frame(X: pd.DataFrame) -> tuple[pd.DataFrame, list[int]]:
-    """Convert datetime columns to seconds and return non-numeric columns (categorical, text,
-    non-bool object) as categorical indices. Column order is unchanged."""
+    """Convert datetime columns to seconds and return the non-numeric columns (categorical,
+    non-bool object) as categorical indices, except the text columns: those with pandas'
+    `"string"` dtype, TabArena's text columns (`select_dtypes(include=["string"])` in its task
+    metadata). Column order is unchanged.
+
+    Leaving the text columns out of the indices changes nothing by default: the estimator turns
+    every non-numeric column into codes (`tabsil.inference.preprocessing.to_numeric`). With
+    `text_features` it lets the estimator find them, since it never takes a column the caller
+    marked categorical for text (`tabsil.inference.text.text_columns`)."""
     X = X.copy()
     categorical = []
     for i, col in enumerate(X.columns):
@@ -62,7 +96,7 @@ def prepare_frame(X: pd.DataFrame) -> tuple[pd.DataFrame, list[int]]:
             X[col] = (s - pd.Timestamp(0)) / pd.Timedelta(seconds=1)
         elif pd.api.types.is_bool_dtype(s):
             X[col] = s.astype(float)
-        elif not pd.api.types.is_numeric_dtype(s):
+        elif not pd.api.types.is_numeric_dtype(s) and "string" not in str(s.dtype):
             categorical.append(i)
     return X, categorical
 
