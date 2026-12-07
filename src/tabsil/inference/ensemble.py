@@ -6,7 +6,8 @@ model with `forward(x, y_train, task)` (the `tabsil.models` model).
 
 `TabSilClassifier` and `TabSilRegressor` (importable from `tabsil`) set TabSil's defaults
 (`tabsil.recipe.INFERENCE`: 8 members cycling through the numeric transforms `standard`, `power`,
-`robust` and `quantile`, at most 768 columns per member chosen `balanced`).
+`robust` and `quantile`, at most 768 columns per member chosen `balanced`; `tabsil.recipe.CONTEXT`:
+on large tables each member has its own context, `max_context_rows` below).
 
 `fit` trains no weights. Each member fits its preprocessing to the training rows
 (`tabsil.inference.preprocessing`). With a model that has a train context
@@ -41,7 +42,8 @@ before the move.
   (`"tfidf"`), a caller's string embedding (a callable), or nothing (`"drop"`). Without it a text
   column is a categorical column of codes. The text feature columns do not count toward
   `max_one_hot_width`, so the one-hot choices are those of the table without its text columns
-- (with `max_context_rows`, off by default) on tables with more training rows than that, each
+- (with `max_context_rows`, off by default here; `TabSilClassifier` and `TabSilRegressor` set
+  200,000 and 50,000 rows, `"per_member"`) on tables with more training rows than that, each
   member's context (the training rows it fits its preprocessing on and reads at prediction) is
   that many rows: `context_sampling="shared"` draws one random subset for every member,
   `"per_member"` gives each member its own, from one shuffled row order taken in consecutive

@@ -43,6 +43,10 @@ class TabSilRegressor(EnsembleRegressor):
     (`tabsil.recipe.HUB_REPO`) at the tag `HUB_REVISION`. Other weights can be given as a Hub repo
     id, a local folder (borders from there too), or a model with `borders` (`check_borders`).
 
+    On a table with more than 50,000 training rows each member reads its own 50,000 rows
+    (`max_context_rows`, `context_sampling="per_member"`, `tabsil.recipe.default_context`);
+    `max_context_rows=None` gives every member every row.
+
         reg = TabSilRegressor().fit(x_train, y_train)
     """
 

@@ -26,6 +26,10 @@ class TabSilClassifier(EnsembleClassifier):
     tag or commit), a local folder, or a model. The member count and kinds default to the model's
     settings (`tabsil.recipe.default_inference`); arguments override them.
 
+    On a table with more than 200,000 training rows each member reads its own 200,000 rows
+    (`max_context_rows`, `context_sampling="per_member"`, `tabsil.recipe.default_context`);
+    `max_context_rows=None` gives every member every row.
+
         clf = TabSilClassifier().fit(x_train, y_train)
     """
 
