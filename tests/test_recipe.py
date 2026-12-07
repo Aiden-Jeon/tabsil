@@ -43,4 +43,5 @@ def test_default_inference_prefers_the_saved_settings():
     assert recipe.HUB_REPOS == {
         "classification": recipe.HUB_DEFAULT,
         "regression": recipe.HUB_DEFAULT,
+        "forecast": "aiden-jeon/tabsil@v1.2",  # the forecaster's own default (recipe comment)
     }
