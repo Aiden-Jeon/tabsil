@@ -1,5 +1,5 @@
-"""Sections 10.2 and 10.3 of the technical report: what the temperature a_h log n does to a softmax
-over n keys.
+"""Appendices E.2 and E.3 of the technical report (its section 6.1 in short): what the temperature
+a_h log n does to a softmax over n keys.
 
 Setting (`tabsil.models.column_row_transformer.LogScale`): q and k are RMS-normalized, so the logit
 of key i is tau(n) c_i with c_i = cos(q, k_i) in [-1, 1] and tau(n) = gamma log n,

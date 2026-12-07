@@ -1,4 +1,4 @@
-"""Section 9.4 of the technical report: what 999 quantiles keep of a predictive distribution.
+"""Appendix D.4 of the technical report: what 999 quantiles keep of a predictive distribution.
 
 `tabsil.models.quantile_distribution.quantiles_to_bucket_probs` takes the CDF as linear between
 the quantiles q_1 .. q_999 (levels k / 1000) and puts the mass outside q_1 and q_999 (0.001 each)
