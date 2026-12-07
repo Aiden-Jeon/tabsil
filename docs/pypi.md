@@ -32,7 +32,7 @@ Since tabsil 0.1.2 the same weights also run zero-shot forecasting (`TabSilForec
 
 ## Results
 
-On [TabArena](https://huggingface.co/spaces/TabArena/leaderboard) (every split of the 51 datasets, the leaderboard's default view), the 1.5 weights score 1874 Elo in the repository's harness (v1.2: 1827, v1: 1759), which sits between the 5th and 6th entries of the leaderboard of 2026-12-03; the official leaderboard entry is still the v1 weights (1726, 16th; 1755 on the TabArena-Lite table, tabsil 0.1.0). The charts, the other benchmarks and how they were run are in the [repository README](https://github.com/Aiden-Jeon/tabsil#benchmarks) and on the [model card](https://huggingface.co/aiden-jeon/tabsil-1-5).
+On [TabArena](https://huggingface.co/spaces/TabArena/leaderboard) (every split of the 51 datasets, the leaderboard's default view), TabArena's maintainers ran the 1.5 weights with the leaderboard's protocol: 1893 Elo, 6th of the 115 models of their run, against 1724 (17th) for the v1 entry `TabSil`, which stays on the leaderboard next to it ([autogluon/tabarena#770](https://github.com/autogluon/tabarena/pull/770), merged 2026-12-07; the public leaderboard adds the entry with its next update). On TabArena-Lite the same run gives 1921. The repository's harness, which compares weights without the leaderboard's bagging, gives 1874 (v1.2: 1827, v1: 1759). The charts, the other benchmarks and how they were run are in the [repository README](https://github.com/Aiden-Jeon/tabsil#benchmarks) and on the [model card](https://huggingface.co/aiden-jeon/tabsil-1-5).
 
 ## License
 

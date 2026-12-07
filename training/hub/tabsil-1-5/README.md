@@ -79,15 +79,30 @@ On the stage's own validation tables the loss went from 0.2245 to 0.2241. Stage 
 
 ### TabArena (every split)
 
-[TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (3-fold cross-validation, repeated 10 times on the 17 smaller datasets and 3 times on the other 34); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000. The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the 98 public methods shipped with the pinned `tabarena` package (without the seven newest entrants) plus the checkpoint. It is on the leaderboard's scale but not the official protocol.
+[TabArena](https://huggingface.co/spaces/TabArena/leaderboard) is 51 datasets (38 classification, 13 regression) evaluated on every split, 816 in all (3-fold cross-validation, repeated 10 times on the 17 smaller datasets and 3 times on the other 34); the leaderboard's default view ranks methods by Elo over these splits, RandomForest (default) at 1000.
 
-| Weights | Harness Elo, 816 splits | Classification | Regression | Binary | Multiclass | Against the leaderboard of 2026-12-03 |
+**Official result.** TabArena's maintainers ran this model (tabsil 0.2.2, the weights at the tag `v1.5`) with the leaderboard's protocol on all 816 splits (8-fold bagging with the refit, no failed or imputed split) and merged it as a verified entry, `TabSil 1.5` ([autogluon/tabarena#770](https://github.com/autogluon/tabarena/pull/770), 2026-12-07). The v1 entry `TabSil` (tabsil 0.1.0, [autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)) stays on the leaderboard next to it. Places among the models of that run, as read on 2026-12-07 from the maintainers' [result files](https://github.com/LennartPurucker/tabarena/tree/dc1931876dbcd46069153282de99ac1d50d508f2/runs/tabsil15_06122026):
+
+| Slice | TabSil 1.5, Elo | Place | TabSil (v1), Elo | Place |
+| --- | --- | --- | --- | --- |
+| **All 816 splits** | **1893** (+118/−70) | **6th of 115** | 1724 (+74/−53) | 17th of 115 |
+| Binary | 1846 (+131/−93) | 7th of 113 | 1703 | 18th of 113 |
+| Multiclass | 1999 (+284/−106) | 4th of 113 | 1745 | 17th of 113 |
+| Regression | 2231 (+166/−114) | 5th of 111 | 1993 | 15th of 111 |
+
+The five models above it on all splits are Causilo 1.5 (2029), LimiX-2-1016 (2006), Kumo-Tabular (1975), Kumo-Tabular-Medium (1910) and Seldon (1908); TabPFN-3.5 (1868) is next below. 1.5 has a lower error than the v1 entry on 48 of the 51 datasets. Median times are 2.78 s per 1K training rows to fit and 0.214 s per 1K rows to predict. The public leaderboard adds the entry with its next update; on 2026-12-07 it still showed its state of 2026-12-03, with only the v1 entry.
+
+#### Repository harness
+
+The repository's harness (`training/scripts/eval.py --suite tabarena`) runs the same 816 splits, one fit per split without bagging, and computes Elo with TabArena's own method against the 98 public methods shipped with the pinned `tabarena` package (without the seven newest entrants) plus the checkpoint. It is on the leaderboard's scale but not the official protocol; it compares weights with each other under the same inference.
+
+| Weights | Harness Elo, 816 splits | Classification | Regression | Binary | Multiclass | Official run, 816 splits |
 | --- | --- | --- | --- | --- | --- | --- |
-| **1.5 (this model)** | **1874** (+123/−74), 4th of 99 | 1854 | 2190 | 1834 | 1991 | between Seldon (1908, 5th) and TabPFN-3.5 (1868, 6th); not submitted yet |
-| v1.2 (`aiden-jeon/tabsil@v1.2`) | 1827 (+90/−66), 5th of 99 | 1812 | 2106 | 1797 | 1914 | |
-| v1 (`aiden-jeon/tabsil@v1.1`, same inference) | 1759 (+80/−59), 10th of 99 | 1748 | 2010 | 1726 | 1882 | the official entry `TabSil` (v1 with tabsil 0.1.0's inference, 8-fold bagging) is 1726, 16th |
+| **1.5 (this model)** | **1874** (+123/−74), 4th of 99 | 1854 | 2190 | 1834 | 1991 | 1893, 6th of 115 |
+| v1.2 (`aiden-jeon/tabsil@v1.2`) | 1827 (+90/−66), 5th of 99 | 1812 | 2106 | 1797 | 1914 | not submitted |
+| v1 (`aiden-jeon/tabsil@v1.1`, same inference) | 1759 (+80/−59), 10th of 99 | 1748 | 2010 | 1726 | 1882 | the entry `TabSil` (v1 with tabsil 0.1.0's inference): 1724, 17th of 115 |
 
-In the harness's own pool the neighbours of 1.5 are Kumo-Tabular-Medium (1895) above and TabPFN-3.5 (1856) below. Over the 816 splits 1.5 has a lower error than v1.2 on 45 of the 51 datasets (geometric-mean error ratio 0.983, 95% CI 0.968 to 0.993; classification 0.980, regression 0.992). No split is imputed. OpenML's split download has been failing since 2026-11-30, so these runs read the official splits from the TabArena maintainers' backup of the OpenML cache. The official entry comes from TabArena's own run of the v1 weights ([autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)).
+In the harness's own pool the neighbours of 1.5 are Kumo-Tabular-Medium (1895) above and TabPFN-3.5 (1856) below. Over the 816 splits 1.5 has a lower error than v1.2 on 45 of the 51 datasets (geometric-mean error ratio 0.983, 95% CI 0.968 to 0.993; classification 0.980, regression 0.992). No split is imputed. OpenML's split download has been failing since 2026-11-30, so these runs read the official splits from the TabArena maintainers' backup of the OpenML cache. The official run gives 1.5 19 Elo more than the harness.
 
 ### TabArena-Lite
 
@@ -103,9 +118,9 @@ TabArena-Lite is the first split of each of the 51 datasets, the leaderboard's q
 
 Per split, 1.5 has a lower error than v1.2 on 33 of the 51 datasets and a higher one on 18 (geometric-mean ratio 0.986, 95% CI 0.965 to 0.999; classification 0.982, regression 0.998). Median times are 0.229 s per 1K training rows to fit and 0.169 s per 1K test rows to predict, on one H100. The same evaluation reading the weights from this repo at the tag `v1.5` gives the same Elo (1905; classification 1880, regression 2294).
 
-**The live board, refit.** A script of the repository ([#54](https://github.com/Aiden-Jeon/tabsil/pull/54), `gap_report.py`) reads the per-dataset errors of every entrant of the public leaderboard and refits its Elo with TabArena's method (it reproduces the 114 published values within 1.1 Elo), then inserts a TabSil run as a new entrant. At the board of 2026-12-04 (Space revision `1babafb1`), 1.5 inserted alone is **1927.0, which would place 5th of 115**, between Seldon (1950) and Kumo-Tabular-Medium (1922); v1.2 inserted alone is 1880.7 (6th), and the official `TabSil` entry (v1) is 1745. The 5 Elo to Kumo-Tabular-Medium are within the difference of two seeds of one recipe (6 and 17 Elo in the two cases measured). This is a refit of published numbers, not a submission: the leaderboard's own protocol bags every method 8-fold, which the harness does not do.
+**The live board, refit.** A script of the repository ([#54](https://github.com/Aiden-Jeon/tabsil/pull/54), `gap_report.py`) reads the per-dataset errors of every entrant of the public leaderboard and refits its Elo with TabArena's method (it reproduces the 114 published values within 1.1 Elo), then inserts a TabSil run as a new entrant. At the board of 2026-12-04 (Space revision `1babafb1`), 1.5 inserted alone is **1927.0, which would place 5th of 115**, between Seldon (1950) and Kumo-Tabular-Medium (1922); v1.2 inserted alone is 1880.7 (6th), and the official `TabSil` entry (v1) is 1745. The 5 Elo to Kumo-Tabular-Medium are within the difference of two seeds of one recipe (6 and 17 Elo in the two cases measured). This is a refit of published numbers, not the official run: the leaderboard's own protocol bags every method 8-fold, which the harness does not do.
 
-**Official protocol.** The `TabSil` entry of the public leaderboard is the v1 weights with tabsil 0.1.0's inference ([autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)): 1755 Elo (+88/−73), 18th of 121 methods on the pool of 2026-11-25; the raw results are in [aiden-jeon/tabsil-tabarena-lite](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite). 1.5 has not been submitted yet.
+**Official protocol.** On split 0 of the maintainers' run ([autogluon/tabarena#770](https://github.com/autogluon/tabarena/pull/770)), this model is 6th of 115 models with 1921 Elo (+115/−73), and 1914 when the systems and API methods are ranked too. The Lite run submitted with that pull request (TabArena's official pipeline, 8-fold bagging) gave the same Elo, 1921 and 1914; its raw results are in [aiden-jeon/tabsil-tabarena-lite](https://huggingface.co/datasets/aiden-jeon/tabsil-tabarena-lite/tree/4260244558bf9b5d290a0145adfc505d988d3591/tabsil-1-5). The v1 entry `TabSil` (tabsil 0.1.0's inference, [autogluon/tabarena#753](https://github.com/autogluon/tabarena/pull/753)) was 1755 Elo (+88/−73), 18th of 121 methods on the Lite pool of 2026-11-25.
 
 **Where 1.5 is behind.** On split 0 the geometric-mean error ratio against Kumo-Tabular-Medium is 1.001 (1.5 is better on 25 of 51 datasets; regression alone 1.016, better on 3 of 13) and 1.019 against the geometric mean of the top five (1.032 on the 18 datasets with fewer than 2,000 training rows, 1.008 from 2,000 to 10,000 and 1.015 above). The largest gaps to the top five: hazelnut-spread-contaminant-detection (1.21× their error), airfoil_self_noise (1.16), customer_satisfaction_in_airline (1.15), polish_companies_bankruptcy (1.08) and website_phishing (1.05).
 
@@ -127,21 +142,21 @@ Not yet measured with these weights. The benchmark is the 29 AMLB classification
 | Text columns | 1102 | 20th | 1454 | Kumo-Tabular, TabPFN-3.5 1454 |
 | High-cardinality columns | 1052 | 16th | 1280 | Kumo-Tabular 1296 |
 
-On random splits and on tiny to medium tables the model is 4th to 6th; on temporal splits, large tables, text and high-cardinality columns it is far behind. 1,999 of the 2,000 splits ran; one (`amex_non_iid_1m`, 1,000,350 training rows) is above the row limit and filled with the RandomForest result, as the board does. Causilo 1.5 and TabPFN-4 are not in the package's pool. Not submitted.
+On random splits and on tiny to medium tables the model is 4th to 6th; on temporal splits, large tables, text and high-cardinality columns it is far behind. 1,999 of the 2,000 splits ran; one (`amex_non_iid_1m`, 1,000,350 training rows) is above the row limit and filled with the RandomForest result, as the board does. Causilo 1.5 and TabPFN-4 are not in the package's pool. A BeyondArena run was requested with the TabArena submission ([autogluon/tabarena#770](https://github.com/autogluon/tabarena/pull/770)); on 2026-12-07 there was no board result for this model.
 
 ### Other benchmarks
 
-Measured on 2026-12-04 with the default inference, each benchmark's own protocol and ranking code, TabSil added alone to the published results; none is a submission. The protocols, the full tables and the caveats are in the repository's [docs/benchmark-results.md](https://github.com/Aiden-Jeon/tabsil/blob/main/docs/benchmark-results.md).
+With the default inference and each benchmark's own protocol. The last column says where each result comes from. The RamanBench, STRABLE and MulTaBench rows were measured on 2026-12-04 and ranked with each benchmark's own code, this model added alone to the published results. RamanBench ([#246](https://github.com/ml-lab-htw/RamanBench/pull/246), merged 2026-12-05) and STRABLE ([#153](https://github.com/gblayer/strable-leaderboard/pull/153), merged 2026-12-07) run submitted models themselves, and on 2026-12-07 their boards had no result for this model yet; the MulTaBench submission ([#333](https://github.com/alanarazi7/MulTaBench/pull/333)) is open. ScoringBench's leaderboard is a ledger of submitted results: this model's, on all 98 datasets (490 folds), were merged into it ([ScoringBench#21](https://github.com/jonaslandsgesell/ScoringBench/pull/21), [ScoringBenchOutput#7](https://github.com/jonaslandsgesell/ScoringBenchOutput/pull/7), 2026-12-05), and its row is the ledger's ranking, read on 2026-12-07 with 70 models. The protocols, the full tables and the caveats are in the repository's [docs/benchmark-results.md](https://github.com/Aiden-Jeon/tabsil/blob/main/docs/benchmark-results.md).
 
-| Benchmark | This model | Place | TabPFN-3.5 | Best entry |
-| --- | --- | --- | --- | --- |
-| RamanBench v1 (135 tasks on Raman spectra) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 |
-| STRABLE, TF-IDF board (108 tables with strings) | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 |
-| MulTaBench text, Frozen-S (40 tables) | Elo 1602 (1521 to 1684) | 10th of 25 | 1630 | Causilo 1.5 1822 |
-| MulTaBench image, Frozen-S (40 tables) | Elo 1743 (1677 to 1817) | 6th of 25 | 1739 | Causilo 1.5 1873 |
-| ScoringBench, 64 of its 98 datasets (probabilistic regression) | mean rank 14.6 | 11th of 69 | 12.2 | TabPFN-4 (API) 4.1 |
+| Benchmark | This model | Place | TabPFN-3.5 | Best entry | Source |
+| --- | --- | --- | --- | --- | --- |
+| RamanBench v1 (135 tasks on Raman spectra) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 | own run; board's run pending |
+| STRABLE, TF-IDF board (108 tables with strings) | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 | own run; board's run pending |
+| MulTaBench text, Frozen-S (40 tables) | Elo 1602 (1521 to 1684) | 10th of 25 | 1630 | Causilo 1.5 1822 | own run; submission open |
+| MulTaBench image, Frozen-S (40 tables) | Elo 1743 (1677 to 1817) | 6th of 25 | 1739 | Causilo 1.5 1873 | own run; submission open |
+| ScoringBench (98 datasets, CRPS; probabilistic regression) | mean rank 16.2 | 12th of 70 | 13.0 | TabPFN-4 Thinking (API) 3.3 | leaderboard ledger, 2026-12-07 |
 
-ScoringBench covers 64 datasets because the OpenML files of the other 34 could not be downloaded that day. TabBench-Bio is not measured (its data sources failed in the evaluation job).
+On ScoringBench's other metrics in the same ledger this model is 9th on RMSE, 11th on MAE, 13th on the 90% interval score and 52nd on CDE loss (56 datasets). TabBench-Bio is not measured (its data sources failed in the evaluation job).
 
 ### Other tasks
 

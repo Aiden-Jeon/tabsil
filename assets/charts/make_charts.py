@@ -199,17 +199,20 @@ class Svg:
         return head + "\n" + "\n".join(self.items) + "\n</svg>\n"
 
 
-# -- chart 1: TabArena-Lite Elo ---------------------------------------------------------------
+# -- chart 1: TabArena Elo, the official run ---------------------------------------------------
+
+FOCAL = "TabSil 1.5"
 
 
-def tabarena_lite(mode: str) -> str:
-    """Elo with 95% CI of the README's TabArena-Lite table, TabSil highlighted."""
+def tabarena(mode: str) -> str:
+    """Elo with 95% CI of the README's official TabArena table, TabSil 1.5 highlighted."""
     readme = README.read_text()
-    rows = table(README, "TabArena-Lite", "Method")
-    place_of_pool = re.search(r"places (\d+)\w+ of (\d+) methods", readme)
-    datasets = re.search(r"\((\d+) datasets", readme)
-    if not (place_of_pool and datasets):
-        raise SystemExit("README.md: the TabArena-Lite sentences changed; update make_charts.py")
+    rows = table(README, "TabArena", "Method")
+    place_of_pool = re.search(r"is (\d+)\w+ of the (\d+) models", readme)
+    datasets = re.search(r"is (\d+) datasets", readme)
+    splits = re.search(r"on all (\d+) splits", readme)
+    if not (place_of_pool and datasets and splits):
+        raise SystemExit("README.md: the TabArena sentences changed; update make_charts.py")
     pool = int(place_of_pool[2])
 
     data = []
@@ -218,9 +221,9 @@ def tabarena_lite(mode: str) -> str:
         data.append(
             {"name": r[0], "place": int(r[1]), "elo": elo, "lo": elo - down, "hi": elo + up}
         )
-    focal = next((d for d in data if d["name"] == "TabSil"), None)
-    if focal is None:
-        raise SystemExit("README.md: the TabArena-Lite table has no row named TabSil")
+    focal = next((d for d in data if d["name"] == FOCAL), None)
+    if focal is None or focal["place"] != int(place_of_pool[1]):
+        raise SystemExit(f"README.md: the TabArena table and text disagree on the {FOCAL} row")
 
     c = THEMES[mode]
     width, pitch, top = 840, 26, 92
@@ -232,12 +235,12 @@ def tabarena_lite(mode: str) -> str:
 
     x_of = lin_scale(lo_v, hi_v, x0, x1)
 
-    title = "TabArena-Lite Elo"
+    title = "TabArena Elo, official run"
     desc = (
-        f"Elo with 95% confidence intervals on TabArena-Lite ({datasets[1]} datasets, official "
-        f"pipeline, 8-fold bagged), RandomForest (default) = 1000. "
+        f"Elo with 95% confidence intervals on TabArena ({datasets[1]} datasets, all {splits[1]} "
+        f"splits, the maintainers' run with 8-fold bagging), RandomForest (default) = 1000. "
         + "; ".join(f"{d['name']} {d['elo']:.0f} (place {d['place']})" for d in data)
-        + f". TabSil places {ordinal(focal['place'])} of {pool} methods."
+        + f". {FOCAL} places {ordinal(focal['place'])} of {pool} models."
     )
     svg = Svg(width, height, mode, title, desc)
 
@@ -245,13 +248,13 @@ def tabarena_lite(mode: str) -> str:
     svg.text(
         24,
         54,
-        f"{datasets[1]} datasets · {pool} methods in the pool · dots are Elo, whiskers the 95% CI"
-        " · higher is better",
+        f"{datasets[1]} datasets · all {splits[1]} splits · {pool} models in the pool · dots are"
+        " Elo, whiskers the 95% CI · higher is better",
         12,
         c["ink2"],
     )
 
-    # the TabSil row gets a faint band behind everything
+    # the TabSil 1.5 row gets a faint band behind everything
     fy = top + data.index(focal) * pitch
     svg.rect(12, fy - pitch / 2 + 1, width - 24, pitch - 2, c["accent"], rx=6, opacity=c["band"])
 
@@ -280,7 +283,7 @@ def tabarena_lite(mode: str) -> str:
         svg.line(x_of(d["lo"]), cy, x_of(d["hi"]), cy, color, 2, "round")
         svg.dot(x_of(d["elo"]), cy, 6 if is_focal else 4.5, color)
 
-    # selective value labels: the story (TabSil), the top and the anchor
+    # selective value labels: the story (TabSil 1.5), the top and the anchor
     labelled = [(focal, f"{focal['elo']:.0f} · {ordinal(focal['place'])} of {pool}", 700)]
     labelled += [(d, f"{d['elo']:.0f}", 400) for d in (data[0], data[-1]) if d is not focal]
     for d, label, weight in labelled:
@@ -593,7 +596,7 @@ def other_tasks(mode: str) -> str:
 
 
 CHARTS = {
-    "tabarena-lite": tabarena_lite,
+    "tabarena": tabarena,
     "other-tasks": other_tasks,
 }
 
