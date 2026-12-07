@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="457" viewBox="0 0 840 457" role="img" aria-labelledby="title desc" font-family='system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'>
+<title id="title">TabArena Elo, official run</title>
+<desc id="desc">Elo with 95% confidence intervals on TabArena (51 datasets, all 816 splits, the maintainers' run with 8-fold bagging), RandomForest (default) = 1000. Causilo 1.5 (default) 2029 (place 1); LimiX-2-1016 (default) 2006 (place 2); Kumo-Tabular (default) 1975 (place 3); Kumo-Tabular-Medium (default) 1910 (place 4); Seldon (default) 1908 (place 5); TabSil 1.5 1893 (place 6); TabPFN-3.5 (default) 1868 (place 7); TabPFN-3.5-Fast (default) 1778 (place 14); TabSil (v1) 1724 (place 17); TabPFN-3 (default) 1628 (place 20); TabICLv2 (default) 1566 (place 23); RandomForest (default) 1000 (place 108). TabSil 1.5 places 6th of 115 models.</desc>
+<text x="24" y="32" font-size="17" fill="#1F2937" font-weight="600">TabArena Elo, official run</text>
+<text x="24" y="54" font-size="12" fill="#4B5563">51 datasets · all 816 splits · 115 models in the pool · dots are Elo, whiskers the 95% CI · higher is better</text>
+<rect x="12" y="210" width="816" height="24" rx="6" fill="#E4572E" fill-opacity="0.09"/>
+<line x1="335.4" y1="79" x2="335.4" y2="399" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="335.4" y="419" font-size="11" fill="#6B7280" text-anchor="middle" font-variant-numeric="tabular-nums">1000</text>
+<line x1="424" y1="79" x2="424" y2="399" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="424" y="419" font-size="11" fill="#6B7280" text-anchor="middle" font-variant-numeric="tabular-nums">1250</text>
+<line x1="512.6" y1="79" x2="512.6" y2="399" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="512.6" y="419" font-size="11" fill="#6B7280" text-anchor="middle" font-variant-numeric="tabular-nums">1500</text>
+<line x1="601.1" y1="79" x2="601.1" y2="399" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="601.1" y="419" font-size="11" fill="#6B7280" text-anchor="middle" font-variant-numeric="tabular-nums">1750</text>
+<line x1="689.7" y1="79" x2="689.7" y2="399" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="689.7" y="419" font-size="11" fill="#6B7280" text-anchor="middle" font-variant-numeric="tabular-nums">2000</text>
+<line x1="778.3" y1="79" x2="778.3" y2="399" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="778.3" y="419" font-size="11" fill="#6B7280" text-anchor="middle" font-variant-numeric="tabular-nums">2250</text>
+<line x1="300" y1="399" x2="796" y2="399" stroke="#D1D5DB" stroke-width="1" stroke-linecap="butt"/>
+<text x="548" y="441" font-size="12" fill="#4B5563" text-anchor="middle">Elo (RandomForest (default) = 1000)</text>
+<text x="46" y="73" font-size="11" fill="#6B7280" text-anchor="end">place</text>
+<line x1="276" y1="92" x2="796" y2="92" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="96" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">1</text>
+<text x="60" y="96.5" font-size="12.5" fill="#1F2937">Causilo 1.5 (default)</text>
+<line x1="663.1" y1="92" x2="761.6" y2="92" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="700" cy="92" r="6.5" fill="#FFFFFF"/>
+<circle cx="700" cy="92" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="118" x2="796" y2="118" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="122" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">2</text>
+<text x="60" y="122.5" font-size="12.5" fill="#1F2937">LimiX-2-1016 (default)</text>
+<line x1="662.1" y1="118" x2="741.4" y2="118" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="691.8" cy="118" r="6.5" fill="#FFFFFF"/>
+<circle cx="691.8" cy="118" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="144" x2="796" y2="144" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="148" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">3</text>
+<text x="60" y="148.5" font-size="12.5" fill="#1F2937">Kumo-Tabular (default)</text>
+<line x1="647.9" y1="144" x2="733.6" y2="144" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="680.9" cy="144" r="6.5" fill="#FFFFFF"/>
+<circle cx="680.9" cy="144" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="170" x2="796" y2="170" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="174" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">4</text>
+<text x="60" y="174.5" font-size="12.5" fill="#1F2937">Kumo-Tabular-Medium (default)</text>
+<line x1="632" y1="170" x2="692.5" y2="170" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="657.8" cy="170" r="6.5" fill="#FFFFFF"/>
+<circle cx="657.8" cy="170" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="196" x2="796" y2="196" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="200" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">5</text>
+<text x="60" y="200.5" font-size="12.5" fill="#1F2937">Seldon (default)</text>
+<line x1="623.8" y1="196" x2="709.6" y2="196" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="657.1" cy="196" r="6.5" fill="#FFFFFF"/>
+<circle cx="657.1" cy="196" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="222" x2="796" y2="222" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="226" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">6</text>
+<text x="60" y="226.5" font-size="12.5" fill="#1F2937" font-weight="700">TabSil 1.5</text>
+<line x1="627" y1="222" x2="693.6" y2="222" stroke="#E4572E" stroke-width="2" stroke-linecap="round"/>
+<circle cx="651.8" cy="222" r="8" fill="#FFFFFF"/>
+<circle cx="651.8" cy="222" r="6" fill="#E4572E"/>
+<line x1="276" y1="248" x2="796" y2="248" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="252" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">7</text>
+<text x="60" y="252.5" font-size="12.5" fill="#1F2937">TabPFN-3.5 (default)</text>
+<line x1="621.3" y1="248" x2="677.7" y2="248" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="642.9" cy="248" r="6.5" fill="#FFFFFF"/>
+<circle cx="642.9" cy="248" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="274" x2="796" y2="274" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="278" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">14</text>
+<text x="60" y="278.5" font-size="12.5" fill="#1F2937">TabPFN-3.5-Fast (default)</text>
+<line x1="592.3" y1="274" x2="641.9" y2="274" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="611.1" cy="274" r="6.5" fill="#FFFFFF"/>
+<circle cx="611.1" cy="274" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="300" x2="796" y2="300" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="304" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">17</text>
+<text x="60" y="304.5" font-size="12.5" fill="#1F2937">TabSil (v1)</text>
+<line x1="573.2" y1="300" x2="618.1" y2="300" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="591.9" cy="300" r="6.5" fill="#FFFFFF"/>
+<circle cx="591.9" cy="300" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="326" x2="796" y2="326" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="330" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">20</text>
+<text x="60" y="330.5" font-size="12.5" fill="#1F2937">TabPFN-3 (default)</text>
+<line x1="541.6" y1="326" x2="577.4" y2="326" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="557.9" cy="326" r="6.5" fill="#FFFFFF"/>
+<circle cx="557.9" cy="326" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="352" x2="796" y2="352" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="356" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">23</text>
+<text x="60" y="356.5" font-size="12.5" fill="#1F2937">TabICLv2 (default)</text>
+<line x1="518.2" y1="352" x2="554" y2="352" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="536" cy="352" r="6.5" fill="#FFFFFF"/>
+<circle cx="536" cy="352" r="4.5" fill="#6B7280"/>
+<line x1="276" y1="378" x2="796" y2="378" stroke="#E5E7EB" stroke-width="1" stroke-linecap="butt"/>
+<text x="46" y="382" font-size="11" fill="#6B7280" text-anchor="end" font-variant-numeric="tabular-nums">108</text>
+<text x="60" y="382.5" font-size="12.5" fill="#1F2937">RandomForest (default)</text>
+<line x1="317" y1="378" x2="351" y2="378" stroke="#6B7280" stroke-width="2" stroke-linecap="round"/>
+<circle cx="335.4" cy="378" r="6.5" fill="#FFFFFF"/>
+<circle cx="335.4" cy="378" r="4.5" fill="#6B7280"/>
+<text x="703.6" y="226" font-size="12" fill="#1F2937" font-weight="700" font-variant-numeric="tabular-nums">1893 · 6th of 115</text>
+<text x="771.6" y="96" font-size="12" fill="#1F2937" font-variant-numeric="tabular-nums">2029</text>
+<text x="361" y="382" font-size="12" fill="#1F2937" font-variant-numeric="tabular-nums">1000</text>
+</svg>

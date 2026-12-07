@@ -1,15 +1,23 @@
 # Results on other tabular benchmarks
 
-The 1.5 weights (Hub repo `aiden-jeon/tabsil-1-5` at the tag `v1.5`) on five public benchmarks besides [TabArena](../README.md#benchmarks), measured on 2026-12-04. They are benchmarks that both Causilo 1.5 and TabPFN-4 report. Every run uses TabSil's default inference (8 members, no tuning). BeyondArena runs in this repository's harness, which is not the leaderboard's protocol (one fit per split without bagging, a context cap, one split filled in; see its section); the other four run through each benchmark's own evaluation code and protocol for a model. Each rank is TabSil added alone to the benchmark's published results with the benchmark's own ranking code. Nothing here has been submitted to a leaderboard.
+The 1.5 weights (Hub repo `aiden-jeon/tabsil-1-5` at the tag `v1.5`) on five public benchmarks besides [TabArena](../README.md#benchmarks), measured from 2026-12-04. They are benchmarks that both Causilo 1.5 and TabPFN-4 report. Every run uses TabSil's default inference (8 members, no tuning). BeyondArena runs in this repository's harness, which is not the leaderboard's protocol (one fit per split without bagging, a context cap, one split filled in; see its section); the other four run through each benchmark's own evaluation code and protocol for a model. The RamanBench, STRABLE and MulTaBench ranks are TabSil added alone to the benchmark's published results with the benchmark's own ranking code.
 
-| Benchmark | What it tests | TabSil 1.5 | Place | TabPFN-3.5 | Best entry |
-| --- | --- | --- | --- | --- | --- |
-| [BeyondArena](#beyondarena-core2k) Core2K, repository harness | 142 datasets, random, temporal and grouped splits, up to 1M rows | Elo 1297 (+48/−40) | 7th of 41 | 1372 | Kumo-Tabular 1426 |
-| [RamanBench](#ramanbench-v1) v1 | 135 tasks on Raman spectra (up to 11,700 columns) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 |
-| [STRABLE](#strable-tf-idf-board), TF-IDF board | 108 tables with string columns | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 |
-| [MulTaBench](#multabench-frozen-s) text, Frozen-S | 40 tables with text columns | Elo 1602 (1521 to 1684) | 10th of 25 | 1630 | Causilo 1.5 1822 |
-| [MulTaBench](#multabench-frozen-s) image, Frozen-S | 40 tables with images | Elo 1743 (1677 to 1817) | 6th of 25 | 1739 | Causilo 1.5 1873 |
-| [ScoringBench](#scoringbench), 64 of 98 datasets | probabilistic regression (CRPS) | mean rank 14.6 | 11th of 69 | 12.2 | TabPFN-4 (API) 4.1 |
+**Submissions (state on 2026-12-07).** All five were submitted to their leaderboards on 2026-12-04; the last column of the table says where each result comes from.
+
+- **ScoringBench:** merged on 2026-12-05 ([ScoringBench#21](https://github.com/jonaslandsgesell/ScoringBench/pull/21), the model; [ScoringBenchOutput#7](https://github.com/jonaslandsgesell/ScoringBenchOutput/pull/7), the results). The leaderboard is a ledger of submitted results, so TabSil's rows are on it; the ScoringBench numbers below are the ledger's own ranking, read on 2026-12-07.
+- **RamanBench:** merged on 2026-12-05 ([ml-lab-htw/RamanBench#246](https://github.com/ml-lab-htw/RamanBench/pull/246)). The maintainers run the model on their own hardware for the leaderboard; on 2026-12-07 the board had no TabSil row yet.
+- **STRABLE:** merged on 2026-12-07 ([gblayer/strable-leaderboard#153](https://github.com/gblayer/strable-leaderboard/pull/153)). The board runs the 108 tables after the merge; on 2026-12-07 there was no TabSil result yet.
+- **MulTaBench:** the pull request ([alanarazi7/MulTaBench#333](https://github.com/alanarazi7/MulTaBench/pull/333)) is open.
+- **BeyondArena:** a run was requested with the TabArena submission ([autogluon/tabarena#770](https://github.com/autogluon/tabarena/pull/770), merged 2026-12-07); there is no board result for TabSil.
+
+| Benchmark | What it tests | TabSil 1.5 | Place | TabPFN-3.5 | Best entry | Source |
+| --- | --- | --- | --- | --- | --- | --- |
+| [BeyondArena](#beyondarena-core2k) Core2K, repository harness | 142 datasets, random, temporal and grouped splits, up to 1M rows | Elo 1297 (+48/−40) | 7th of 41 | 1372 | Kumo-Tabular 1426 | repository harness |
+| [RamanBench](#ramanbench-v1) v1 | 135 tasks on Raman spectra (up to 11,700 columns) | Elo 1436 (+30/−28) | 10th of 72 | 1404 | Kumo-Tabular 1519 | own run; board's run pending |
+| [STRABLE](#strable-tf-idf-board), TF-IDF board | 108 tables with string columns | median score 0.804 | 2nd to 4th of 18 | 0.790 | Kumo-Tabular 0.807 | own run; board's run pending |
+| [MulTaBench](#multabench-frozen-s) text, Frozen-S | 40 tables with text columns | Elo 1602 (1521 to 1684) | 10th of 25 | 1630 | Causilo 1.5 1822 | own run; submission open |
+| [MulTaBench](#multabench-frozen-s) image, Frozen-S | 40 tables with images | Elo 1743 (1677 to 1817) | 6th of 25 | 1739 | Causilo 1.5 1873 | own run; submission open |
+| [ScoringBench](#scoringbench), 98 datasets | probabilistic regression (CRPS) | mean rank 16.2 | 12th of 70 | 13.0 | TabPFN-4 Thinking (API) 3.3 | leaderboard ledger, 2026-12-07 |
 
 In short: TabSil is near the top on ordinary tables of up to medium size, and behind on temporal splits, on tables with more than about 100,000 rows, and on text and high-cardinality features. It was trained on tables of at most 10,240 rows and 100 features.
 
@@ -109,19 +117,21 @@ The wrappers and job specs of the four external benchmarks are not in this repos
 
 [ScoringBench](https://github.com/jonaslandsgesell/ScoringBench) (arXiv 2603.29928) scores the predictive distribution of regression models with CRPS and other proper scoring rules: 98 datasets, five folds, at most 3,000 rows per dataset. Its leaderboard ranks models by their mean rank over the datasets.
 
-- **Run.** TabSil's predictive distribution (the bucket probabilities on its regression borders) is handed to the benchmark as a histogram, without resampling.
-- **Coverage: 64 of the 98 datasets.** The OpenML files of the other 34 returned HTTP 404 on 2026-12-04, among them the largest tasks (year, california, diamonds). All 320 folds of the 64 ran. On these 64 the published models keep their order (rank correlation 0.997 with the full board; the same first five).
-- **Result on the 64 datasets.** Mean rank **14.6**, **11th of 69** (13th by the board's z-score ranking).
+- **Run.** TabSil's predictive distribution (the bucket probabilities on its regression borders) is handed to the benchmark as a histogram, without resampling. All 98 datasets ran, 490 folds, none failed. For 34 of them the OpenML description's file URL returned HTTP 404 (2026-12-04), so their ARFF files were read from OpenML's dataset store (checked against the description's MD5) into scikit-learn's cache; the data are the same files.
+- **Submitted** on 2026-12-04 and **merged** on 2026-12-05 ([ScoringBench#21](https://github.com/jonaslandsgesell/ScoringBench/pull/21), [ScoringBenchOutput#7](https://github.com/jonaslandsgesell/ScoringBenchOutput/pull/7)). The places below are the ledger's own ranking files (`cd_data_<metric>.json` of [ScoringBenchOutput](https://github.com/jonaslandsgesell/ScoringBenchOutput)), read on 2026-12-07 with 70 models; the ledger ranks the models on 97 of the datasets (56 for CDE loss). A model added later moves the places: on 2026-12-05, before TabPFN-4 Thinking (API, medium) was added, TabSil was one place higher on every metric.
+- **Result.** CRPS mean rank **16.2**, **12th of 70** (17th by the board's z-score ranking). On the other metrics: RMSE 9th, MAE 11th, 90% interval score 13th, CDE loss 52nd.
 
 | Model | Mean rank (CRPS) | Place |
 | --- | --- | --- |
-| TabPFN-4 (API) | 4.05 | 1 |
-| Zitra | 4.35 | 2 |
-| Causilo 1.5 | 4.40 | 3 |
-| Kumo-Tabular (large) | 4.54 | 4 |
-| Kumo-Tabular (small) | 12.21 | 8 |
-| TabPFN-3.5 | 12.22 | 9 |
-| **TabSil 1.5** | **14.62** | **11** |
+| TabPFN-4 Thinking (API, medium) | 3.30 | 1 |
+| TabPFN-4 (API) | 4.66 | 2 |
+| Zitra | 5.19 | 3 |
+| Causilo 1.5 | 5.39 | 4 |
+| Kumo-Tabular (large) | 6.34 | 5 |
+| Kumo-Tabular (medium) | 8.70 | 8 |
+| TabPFN-3.5 | 12.96 | 9 |
+| Kumo-Tabular (small) | 13.42 | 10 |
+| **TabSil 1.5** | **16.18** | **12** |
 
 - The repository has no Elo; the "CRPS Elo" the vendors quote is their own computation.
-- The stage-3 trial's weights (see the model card) read the same here: a CRPS ratio of 1.0008 to the published weights over the 64 datasets, 60 of them within 0.5%.
+- The stage-3 trial's weights (see the model card) read the same here: a CRPS ratio of 1.0008 to the published weights over the 64 datasets that could be downloaded on 2026-12-04, 60 of them within 0.5%.
