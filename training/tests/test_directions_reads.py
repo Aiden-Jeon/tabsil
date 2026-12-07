@@ -109,3 +109,41 @@ def test_the_arrays_must_be_the_scored_forecasts(fc, tmp_path):
     frame.to_csv(folder / "fev" / "windows.csv", index=False)
     with pytest.raises(RuntimeError, match="from the arrays"):
         fc.calib.read(folder, ["t"])
+
+
+# --- grouped_probe.py ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def probe():
+    sys.path.insert(0, str(SCRIPTS / "directions_reads"))
+    try:
+        module = importlib.import_module("grouped_probe")
+        module.RECORDS.clear()
+        yield module
+    finally:
+        sys.path.remove(str(SCRIPTS / "directions_reads"))
+        sys.modules.pop("grouped_probe", None)
+
+
+def test_probe_records_the_group_column_and_repeated_vectors(probe):
+    probe.CURRENT.update(task="t", group_on="unit", group_labels="per_sample")
+    X = pd.DataFrame({"a": [1.0, 1.0, 2.0, 3.0], "unit": ["u1", "u2", "u1", "u3"], "b": [0, 0, 1, 2]})
+    est = probe.Probe("regression", categorical=[1]).fit(X, np.array([1.0, 2.0, 3.0, 4.0]))
+    rec = probe.RECORDS[-1]
+    assert rec["group_in_X"] and rec["group_categorical"] and rec["group_dtype"] in ("object", "str")
+    assert rec["train_groups"] == 3
+    assert rec["train_rows_repeated"] == pytest.approx(0.5)  # rows 0 and 1 share (a, b)
+    assert rec["train_rows_repeated_with_group"] == 0.0  # not with the unit
+    Xt = pd.DataFrame({"a": [1.0, 9.0], "unit": ["u9", "u1"], "b": [0, 0]})
+    assert np.allclose(est.predict(Xt), 2.5)
+    assert rec["test_rows_in_train"] == pytest.approx(0.5) and rec["test_groups_seen"] == pytest.approx(0.5)
+
+
+def test_probe_without_the_group_column_and_for_classes(probe):
+    probe.CURRENT.update(task="t", group_on="unit", group_labels="per_sample")
+    X = pd.DataFrame({"a": [1.0, 2.0, 3.0]})
+    est = probe.Probe("binary", categorical=[]).fit(X, np.array([0, 1, 1]))
+    assert not probe.RECORDS[-1]["group_in_X"]
+    proba = est.predict_proba(pd.DataFrame({"a": [5.0]}))
+    assert proba.shape == (1, 2) and np.allclose(proba, [[1 / 3, 2 / 3]])

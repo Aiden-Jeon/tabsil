@@ -1,0 +1,43 @@
+# Reads 3 and 4 of training/docs/tabsil-1-5-directions.md section 5.2, before any model runs
+# (grouped_probe.py): on the first split of each of BeyondArena's grouped datasets, what TabSil's
+# arena system is handed (is the group column there, with which dtype, as a categorical column?)
+# and how often the rows repeat a feature vector. A probe stands in for the model, so there is no
+# GPU work; the node downloads the datasets through the harness. The dependency pins are those of
+# training/scripts/eval_arena.yaml (the BeyondArena runs of the model). Not submitted: jobs wait for
+# the user's approval. From the repository root (a frozen copy of the commit):
+#   databricks air run -f training/scripts/directions_reads/grouped_probe.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR
+experiment_name: tabsil
+mlflow_run_name: tabsil-directions-grouped-probe
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/eval_arena.yaml
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/directions_reads
+env_variables:
+  # comma-separated task names; empty: every grouped dataset
+  GP_TASKS: ""
+max_retries: 0
+timeout_minutes: 120
+command: >-
+  cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  && python training/scripts/directions_reads/grouped_probe.py ${GP_TASKS:+--tasks $GP_TASKS}
