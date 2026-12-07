@@ -22,7 +22,7 @@ TabSil combines published designs (TabPFN-3.5, Kumo-Tabular, TabICLv2; see Ackno
 
 This card describes the **v1.2 weights** on `main` (`sha256:a96257900c76`, the first 12 hex digits of the SHA-256 of `model.safetensors`). They replace the v1 weights, which stay at the tags `v1` and `v1.1` (see Versions). The architecture and the inference are those of v1; what changed is the training: a longer stage 1, a stage-2 prior with high-cardinality categorical columns and value-dependent missing values, and no stage 3.
 
-Newer weights, TabSil 1.5, are in [aiden-jeon/tabsil-1-5](https://huggingface.co/aiden-jeon/tabsil-1-5); tabsil 0.2.2 and later download those without a model.
+Newer weights, TabSil 1.5, are in [aiden-jeon/tabsil-1-5](https://huggingface.co/aiden-jeon/tabsil-1-5); tabsil 0.2.2 and later download those without a model. `TabSilForecaster()` is the exception from tabsil 0.2.3: it downloads these weights (the tag `v1.2`), which forecast better on fev-bench (SQL Elo 1583 against 1507 for 1.5).
 
 ## Model
 
