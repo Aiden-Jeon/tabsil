@@ -1,0 +1,2194 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{fontspec}
+\setmonofont{Inconsolatazi4-Regular.otf}[BoldFont=Inconsolatazi4-Bold.otf,Scale=MatchLowercase]
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{booktabs,array,longtable,tabularx,xltabular}
+\usepackage{ragged2e}
+\usepackage{needspace}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+\captionsetup[table]{position=top}
+% the floating tables of the main body stay in their section (one at the top of a page may
+% stand above the next section's heading)
+\usepackage[section,above]{placeins}
+\usepackage{zref-savepos}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\usepackage[title]{appendix}
+\usepackage{etoolbox}
+\definecolor{linkblue}{RGB}{0,51,128}
+\usepackage[colorlinks=true,allcolors=linkblue,pdfusetitle]{hyperref}
+
+\newcommand{\code}[1]{{\ttfamily #1}}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setlist[itemize]{leftmargin=1.5em,itemsep=2pt,topsep=3pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.8em,itemsep=2pt,topsep=3pt,parsep=0pt}
+\setlength{\LTcapwidth}{\linewidth}
+\setlength{\LTpre}{8pt}
+\setlength{\LTpost}{8pt}
+\renewcommand{\arraystretch}{1.12}
+% long code paths need room to break
+\tolerance=2000
+\setlength{\emergencystretch}{3em}
+\hyphenation{Beyond-Arena Tab-Arena Tab-Sil Real-MLP Light-GBM Cat-Boost Scoring-Bench Raman-Bench}
+% the reference list gets its heading from the text
+\patchcmd{\thebibliography}{\section*{\refname}}{}{}{}
+
+\title{TabSil 1.5: A Prior-Fitted Network for Tabular Classification and Regression}
+\author{Jongseob Jeon}
+\date{Technical report, December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent TabSil 1.5 is an open tabular foundation model that combines published components into one network for classification and regression: the cell encoder and in-context stage of TabPFN-3.5, the interleaved column and row attention and the quantile head of Kumo-Tabular, and the synthetic prior and curriculum of TabICLv2. Trained only on synthetic tables, it ranks among the first six methods on TabArena and seventh of 41 on BeyondArena, with no tuning and no gradient step on the user's data. Its weakest results are on tables far longer than those it was trained on. We trace the loss of regression accuracy on such tables to one design choice: an attention temperature that grows with the logarithm of the context length. Capping it removes the loss without retraining, but makes long contexts safe, not better: the remaining gap on large tables lies elsewhere. For the next model the result argues for a temperature that is bounded by construction. Weights and code are released under Apache-2.0.
+\end{abstract}
+
+\section{Introduction}\label{sec-1}
+
+Tabular foundation models replace per-dataset training by in-context learning. A network is trained once on synthetic tables drawn from a prior over data-generating processes. At use it reads the training rows of a new table as context and predicts the test rows in one forward pass \cite{r1,r2,r3,r4}. On tables of moderate size these models now lead the public benchmarks: the BeyondArena study finds that ``current open-source tabular foundation models are competitive or excel on datasets up to 100k rows, while traditional tree-based and deep learning models still dominate on grouped or large data'' \cite{r11}.
+
+TabSil is an open model of this family. It combines published designs: the cell encoder, the in-context stage and the retrieval decoder of TabPFN-3.5 \cite{r2}; the interleaved column and row stages, the log-scaled attention temperatures and the quantile regression head of Kumo-Tabular \cite{r4}; and the synthetic prior, the curriculum and the query gate of TabICLv2 \cite{r3}. It is not a checkpoint of any of them and contains none of their weights. One set of weights serves classification and regression. The 1.5 weights, the subject of this report, are released on the Hugging Face Hub (\code{aiden-\allowbreak{}jeon/\allowbreak{}tabsil-1-5}, tag \code{v1.\allowbreak{}5}) with the \code{tabsil} package under the Apache-2.0 license.
+
+The model is used on tables far longer than those it was trained on: no training table has more than 8,293 context rows, and its weakest results are on tables above 100,000 rows. What happens between these lengths is the main question of this report, which has three parts.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{A specification} (\hyperref[sec-3]{sections 3} and \hyperref[sec-4]{4}, \hyperref[app-A]{appendices A} and \hyperref[app-B]{B}). The model, its prior, its training and its inference are written down from the code. Quantities that only the trained weights contain are read from the weight files: the parameters per stage, the learned attention temperatures of all 438 heads, and the geometry of the regression target's code.
+\item
+  \textbf{An evaluation} (\hyperref[sec-5]{section 5}, \hyperref[app-C]{appendix C}). TabArena on every split, BeyondArena, five further benchmarks and four other tasks, with the ablations along which the weights were developed.
+\item
+  \textbf{An analysis of the context length} (\hyperref[sec-6]{section 6}, \hyperref[app-E]{appendix E}). Why regression gets worse on long contexts while classification improves, tested with inference-only experiments whose decision rules were fixed before they ran.
+\end{enumerate}
+
+\hyperref[app-D]{Appendix D} compares TabSil with TabPFN-3 and 3.5, TabICLv2, Kumo-Tabular, Mitra-v2, LimiX-2, Causilo and, for forecasting, TabPFN-TS and Chronos-2 on nine design axes, from the sections of their papers that we read.
+
+The main findings:
+
+\begin{itemize}
+\tightlist
+\item
+  TabSil 1.5 is among the first six methods on TabArena in our harness and seventh of 41 on BeyondArena, and regression is its stronger task. Its weaknesses are large tables, forecasting and grouped splits (\hyperref[sec-5]{section 5}).
+\item
+  The loss of regression accuracy on long contexts has one cause: the attention temperature, which is proportional to the logarithm of the context length and keeps rising beyond the lengths of training. The temperature of 200,000 rows on an unchanged 50,000-row context raises the error by 18\% (\hyperref[sec-6-4]{section 6.4}).
+\item
+  Capping the row count that the temperature reads removes the loss without training, for contexts of up to a million rows. The cap is for regression only: classification needs the growing temperature (\hyperref[sec-6-5]{sections 6.5} and \hyperref[sec-6-7]{6.7}).
+\item
+  The cap makes long contexts safe, not better. With a context per ensemble member, the setting used for large tables, four times the rows per member add nothing to regression. The remaining gap on large tables is not in the context length (\hyperref[sec-6-6]{section 6.6}).
+\end{itemize}
+
+\section{Related work}\label{sec-2}
+
+\textbf{Prior-fitted networks for tables.} TabPFN-3 \cite{r1} encodes the cells of three columns into one token, summarizes each column with inducing points, forms row vectors and predicts with an in-context stage. TabPFN-3.5 \cite{r2} adds learned Fourier features and in-context ranks to the cell encoder and trains one checkpoint for classification and regression. TabICLv2 \cite{r3} contributes a graph-based prior, a three-stage curriculum from 1,024-row to 60,000-row tables, a query-aware scaling of the attention (QASSMax) and a regression head of 999 quantiles. Kumo-Tabular \cite{r4} alternates column and row attention instead of running them in sequence, which its ablation calls ``the most significant architectural improvement''. Mitra-v2 \cite{r5}, LimiX-2 \cite{r6}, Causilo \cite{r7} and TabFM \cite{r8} are further models of the family. TabAbax \cite{r9} reports that ``improved prior alone yields +228 Elo for regression'', and InducedTFMs \cite{r10} replace the quadratic row attention by induced attention. What is specific to TabSil is the combination, trained as one model for two tasks. \hyperref[app-D]{Appendix D} compares it with these models axis by axis. Three differences matter below. Its longest training context is 8,293 rows, against 48,000 for TabICLv2 and Kumo-Tabular \cite{r3,r4}. Its prior has no table whose test rows lie beyond the context in time or in another group, which TabPFN-3 and 3.5 train on \cite{r1,r2}. And like Kumo-Tabular it needs the cell state of the whole context between its interleaved blocks, where the TabPFN-3 line and TabICLv2 can summarize a column from that column alone.
+
+\textbf{Attention and the length of the context.} A softmax over \(n\) keys spreads its mass as \(n\) grows, and these models counter it by scaling the logits with \(\log n\): a learned scale per head (SSMax), small networks of \(\log n\) and of the query (QASSMax \cite{r3}, used in \cite{r1}), and bounded variants \cite{r6,r7}. Mitra-v2 tried such a scaling and dropped it \cite{r5}. TabSil's form is the plainest: exactly proportional to \(\log n\), with no constant term and no bound. For language models, a study of zero-shot context extension reports that ``calibrating one temperature per model and length'' repairs an ``8--15\%'' miscalibration at 3.7 times the trained length \cite{r14}. None of the tabular reports we read gives the regression error against the context length beyond the trained length. \hyperref[sec-6]{Section 6} does so for TabSil.
+
+\textbf{Benchmarks.} TabArena ranks methods by Elo over 51 datasets on 816 splits. BeyondArena \cite{r11} adds temporal and grouped splits, text and high-cardinality columns and tables of up to a million rows, and finds that more than 100,000 training rows and grouped splits are the two properties that significantly worsen the best foundation model's rank.
+
+\textbf{Other uses of a pretrained model.} TabSil's forecaster follows TabPFN-TS \cite{r12}, which casts forecasting as regression on features of time; Chronos-2 \cite{r13} is a time-series model that shares information across the series of a group (\hyperref[app-D-9]{appendix D.9}). Test-time methods train a small share of the parameters or an input adapter on the table at hand \cite{r15,r16}. TabSil 1.5 does none of this: its \code{fit} runs no gradient step.
+
+\section{Model}\label{sec-3}
+
+One network serves classification and regression; only the target encoders, a pre-head MLP and the output layer are per task. \hyperref[app-A]{Appendix A} gives every component with the function that implements it.
+
+\subsection{Setting}\label{sec-3-1}
+
+A table is \(n\) training rows with features and a target, the context, and \(m\) test rows whose targets are hidden. TabSil is a prior-fitted network. Training draws tables from a prior over data-generating processes, splits each into context and query rows, and minimizes a proper loss of the query targets given the context. The minimizer is the conditional distribution of the hidden target given the query's features and the context, under the distribution of training tables: class probabilities for the cross-entropy, and the quantiles \(F^{-1}(k/1000)\), \(k = 1, \dots, 999\), for the pinball loss. Outside the tables the prior can produce, the loss constrains nothing. Two facts about the training distribution matter throughout: no training table has more than 8,293 context rows, and every split is random, so no table has test rows that lie beyond the training rows in time or in a group.
+
+\subsection{Architecture}\label{sec-3-2}
+
+\textbf{Cell encoder.} Each cell is described by its value standardized with the training rows of its column, \(z\), and by its rank among them, \(u\) between 0 and 1. The token of feature \(j\) holds the cells of columns \(j\), \(j+1\) and \(j+3\). 32 learned Fourier frequencies of \(z\) and four harmonics of \(u\) are mapped linearly to a token of width \(E = 256\). In the training rows the target is added to every cell token.
+
+\textbf{Interleaved column and row blocks.} A column block summarizes the training rows of each column with \(K = 256\) learned inducing points, and every cell of the column, training or test, then reads that summary. A row block is a self-attention over the tokens of one row: its features and \(S = 4\) CLS tokens. Six column blocks and six row blocks alternate. So from the second pair on, the summary of a column depends on every column of every training row, and the cell state of the whole context, \(n \times c \times E\) numbers for \(c\) columns, has to exist between block pairs.
+
+\textbf{Row ICL.} The CLS tokens of a row are concatenated to a row vector of width \(D = 1{,}024\), and the training rows get a second embedding of their target. In \(L = 24\) layers with 16 heads, a training row attends to all training rows and a test row to the training rows only. Test rows never read each other. This stage holds 90.9\% of the model's 221,548,733 parameters.
+
+\textbf{Outputs.} For classification, a retrieval decoder attends from the test row to the training rows with 6 heads and returns the attention-weighted class frequencies,
+\[
+p_{c} = \frac{1}{6} \sum_{h=1}^{6} \sum_{i=1}^{n} w^h_{i} \mathbf{1}[y_i = c]
+\]
+
+It has no parameter per class, and its output is a convex combination of the training labels for every \(n\). For regression, one linear layer maps the test row's final vector to 999 values, trained with the pinball loss at the levels \(k/1000\). Inference sorts them and reads them as a distribution (\hyperref[sec-4]{section 4}).
+
+\subsection{Attention temperature}\label{sec-3-3}
+
+In the column summaries, the row blocks and the row ICL, the query and the key of a head of width \(d = 64\) are normalized to \(\lVert q \rVert = \lVert k \rVert = \sqrt d\), and the query is multiplied by \(a_h \log n\), with one learned scalar \(a_h\) per head and \(n\) the number of keys. The logit of key \(i\) is then
+\[
+s_i = \tau \cos(q, k_i), \qquad \tau = a_h \sqrt d \log n = \gamma_h \log n
+\]
+so \(e^{s_i} = n^{\gamma_h \cos(q, k_i)}\): a key's unnormalized weight is a power of the number of keys. The retrieval decoder scales its query by \(a_h \log n\) too. The number of context rows enters the parametrization explicitly in this one place, in the column summaries, the row ICL and the decoder. Everything else sees it only through the set of keys.
+
+The learned values, read from the weight file, have a mean \(a_h\) of 0.198 over the 384 heads of the row ICL (\(\gamma_h = 1.58\)) and of 0.299 in the column summaries. The first row ICL layer is far lower (0.056). Stage 2 of the training moved no \(a_h\) by more than 0.020.
+
+\section{Training and inference}\label{sec-4}
+
+\textbf{Prior.} Tables come from the graph-based generator of TabICLv2 \cite{r3}: a random DAG with random node functions, converted to numeric and categorical columns. Classification tables have up to 10 classes. Tables whose target cannot be predicted are drawn again. A regression target is clipped at 4 standard deviations and standardized. In 30\% of the tables cells are erased at random, and stage 2 adds high-cardinality categorical columns and value-dependent missingness. Rows are independent given the process, and the context is a random subset of the rows. The prior has no notion of time or of groups, no target beyond 4 standard deviations, and no table drawn from real data.
+
+\textbf{Curriculum.} A step is 256 tables of one task, and the tasks alternate.
+
+\begin{table}[!htb]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{The curriculum of the 1.5 weights.}\label{tab:1}
+\begin{tabular}{@{}llllll@{}}
+\toprule
+\textbf{Stage} & \textbf{Steps} & \textbf{Rows per table} & \textbf{Longest context} & \textbf{Tables per task} & \textbf{H100-hours} \\
+\midrule
+1 & 500,000 & 1,024 & 921 rows & 64 million & 2,785 \\
+2 & 40,000 & 400 to 10,240 & 8,293 & 5.1 million & 1,071 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The loss is the cross-entropy of the decoder's output or the mean pinball loss of the 999 quantiles. The optimizer is Muon with a decoupled weight decay of 0.01 on every parameter, so the temperatures \(a_h\) are decayed toward 0 like every other parameter. Training runs in bf16.
+
+\textbf{Inference.} An ensemble of 8 members reads the table, each with its own column order and one of four numeric transforms. For classification the members' probabilities are averaged. For regression the target is standardized with the training rows, each member's sorted quantiles become probabilities of 5,000 buckets, and the prediction is the mean, which stays within the range of the training targets. Two options for large tables were added after the release and are off by default: \code{max\_\allowbreak{}context\_\allowbreak{}rows} caps a member's context, and \code{context\_\allowbreak{}sampling=\allowbreak{}"per\_\allowbreak{}member"} gives each member its own rows instead of one shared subsample.
+
+\textbf{Cost.} Two things bind on large tables (\hyperref[app-B-3]{appendices B.3} and \hyperref[app-D-2]{D.2}). The row ICL is quadratic in the context, 0.24 ns per pair of rows on an H100: 300 s per member at a million rows, 40 minutes for the 8 members. And the cell state of the context is 157.9 GB for 200,000 rows of 771 columns. Above 16 GiB it is kept on the host and copied in and out for every block pair, so for wide tables memory binds before time.
+
+\section{Results}\label{sec-5}
+
+All results are for the released weights with the default inference: 8 members, no tuning, one fit per split. They are the project's evaluation records, given in full in \hyperref[app-C]{appendix C}. Elo is computed with each benchmark's method against the public results shipped with the \code{tabarena} package: 99 methods for TabArena and 41 for BeyondArena. These are harness numbers, not leaderboard entries: the official protocols bag every model, and on BeyondArena the harness caps the context at 200,000 rows. Two settings of TabSil are compared on the same splits by the ratio of their errors: per dataset the ratio of the split-mean errors, and over datasets the geometric mean \(G\) with a 95\% bootstrap interval. \(G\) below 1 means the first setting is better.
+
+\begin{table}[!htb]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{TabSil 1.5 in the repository's harness: Elo on TabArena and on BeyondArena, by subset.}\label{tab:2}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Benchmark, subset} & \textbf{TabSil 1.5} & \textbf{Place} & \textbf{TabPFN-3.5} \\
+\midrule
+\textbf{TabArena, 816 splits} & \textbf{1874} (+123/−74) & 4th of 99 & 1856 \\
+\textbf{BeyondArena, 2,000 splits} & \textbf{1297} (+48/−40) & 7th of 41 & 1372 \\
+Random splits & 1453 & 4th & 1499 \\
+Temporal splits & 920 & 26th & 1173 \\
+Grouped splits & 1120 & 19th & 1158 \\
+Medium tables & 1388 & 4th & 1456 \\
+Large tables & 820 & 23rd of 35 & 1166 \\
+Text columns & 1102 & 20th & 1454 \\
+High-cardinality columns & 1052 & 16th & 1280 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{TabArena.} In the harness's pool TabSil 1.5 stands between Kumo-Tabular-Medium (1895) and TabPFN-3.5 (1856). Against the public leaderboard of 2026-12-03 its Elo lies between Seldon (1908, 5th) and TabPFN-3.5 (1868, 6th). Regression is the stronger task: 2190 against 1854 for classification. The earlier weights read 1827 (v1.2) and 1759 (v1).
+
+\textbf{BeyondArena.} Kumo-Tabular leads the pool (1426), and RealMLP (tuned + ensembled) leads the large tables (1273). TabSil is 4th to 6th on random splits and on tables up to medium size, and far behind on temporal splits, on tables above 100,000 rows, and on text and high-cardinality columns. Two of these gaps are the large-table gap seen from another side. Without text columns, TabSil's error over TabPFN-3.5's on temporal splits is 1.006 below 100,000 training rows and 1.078 above; on tables with high-cardinality columns it is 1.001 and 1.048. The text gap is mostly the harness's input: TabSil read text columns as categorical codes, while every compared method read the text embeddings of the benchmark's pipeline. With TF-IDF features of its own the error on the 16 text tables falls by 10.5\%. The grouped-split values are not like for like either: TabSil, run as an external system, read each dataset's group column, whose test values never occur in the context, while the benchmark's shared preprocessing drops that column for the methods it prepares (\hyperref[app-C-3]{appendix C.3}). On the 12 of these datasets with a label per sample, TabSil's error without the column is 1.013 times its error with it (interval 0.986 to 1.047): at this resolution the column neither helps nor hurts it on average.
+
+\textbf{Other benchmarks and tasks} (\hyperref[app-C-4]{appendices C.4} and \hyperref[app-C-5]{C.5}). The model is 10th of 72 on RamanBench and 11th of 69 on ScoringBench. Zero-shot forecasting is the weak task: 5th of 10 on a 10-task suite of fev-bench, and behind the earlier v1.2 weights.
+
+\textbf{Training length.} On TabArena both stages contributed.
+
+\begin{table}[!htb]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{Training length: paired error ratios on TabArena.}\label{tab:3}
+\begin{tabularx}{\linewidth}{@{}>{\hsize=1.212\hsize\RaggedRight\arraybackslash}X >{\hsize=0.947\hsize\RaggedRight\arraybackslash}X >{\hsize=0.841\hsize\RaggedRight\arraybackslash}X l@{}}
+\toprule
+\textbf{Change} & \textbf{Read on} & \textbf{\(G\) (95\% interval)} & \textbf{Better} \\
+\midrule
+Stage 1: 500,000 steps against 250,000 & TabArena 3-split, context capped at 1,024 rows & 0.986 (0.975 to 0.994) & 37 of 51 \\[2pt]
+Stage 2: 40,000 steps against 10,000, with the longer stage 1 & TabArena, every split & 0.983 (0.968 to 0.993) & 45 of 51 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+What stage 2 buys shows against the stage-1 weights, which saw tables of 1,024 rows only. On TabArena's datasets with fewer than 2,000 training rows the two are level. Above 10,000 rows the error of the stage-1 weights is 1.36 times that of 1.5, and 1.86 times in regression. Beyond its trained length the model loses accuracy, most of all in regression.
+
+\textbf{Large tables.} BeyondArena has 22 datasets with at least 100,000 training rows. With one random context shared by the 8 members, their error against a 200,000-row context depends on the task.
+
+\begin{table}[!htb]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{Context length on the 22 large BeyondArena datasets: error against a 200,000-row context.}\label{tab:4}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Task} & \textbf{Datasets} & \textbf{10,000 rows} & \textbf{50,000 rows} \\
+\midrule
+Regression & 9 & 0.945 (0.890 to 0.992) & 0.939 (0.893 to 0.973) \\
+Binary classification & 11 & 1.146 (1.070 to 1.257) & 1.030 (0.991 to 1.086) \\
+Grouped splits, both tasks & 3 & 0.897 & 0.923 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Classification keeps gaining from rows up to 200,000: at 10,000 rows it is worse on 11 of 11 datasets. Regression does not: it is best near 50,000 rows, better there than at 200,000 on 9 of 9 datasets, and 6\% worse at 200,000. A context per member recovers part of the large-table gap at no cost. At 50,000 rows it is better than the shared context on 22 of 22 datasets (\(G\) 0.979), and with 50,000 rows for regression and 200,000 for classification the error on the 22 datasets falls by 3.4\% against the default. TabSil's error over TabPFN-3.5's on these datasets is then 1.040, from 1.077 with the default. \hyperref[sec-6]{Section 6} asks why regression loses on long contexts, and whether removing that loss closes the rest.
+
+\section{The context length and the attention temperature}\label{sec-6}
+
+This section derives what the temperature of \hyperref[sec-3-3]{section 3.3} does as the context grows, states the hypothesis that it causes the loss of regression accuracy, and tests it with inference-only experiments on the released weights. \hyperref[app-E]{Appendix E} gives the derivations, every arm with its results per dataset, and the decision rule of each experiment. It also holds the arms that were run on weights other than the released ones, which this section leaves out.
+
+\subsection{What the temperature does as the context grows}\label{sec-6-1}
+
+Write \(c_i = \cos(q, k_i)\). By \hyperref[sec-3-3]{section 3.3} the weight of key \(i\) before normalization is \(n^{\gamma_h c_i}\).
+
+\textbf{Dilution.} Let \(k\) keys be relevant with cosine \(c_r\) and the other \(n - k\) have cosine \(c_0\), with gap \(\Delta = c_r - c_0\). The attention mass on the relevant keys is
+\[
+m(n) = \frac{1}{1 + \frac{n - k}{k} n^{-\gamma_h \Delta}}
+\]
+
+For a fixed \(k\) it tends to 1 if \(\gamma_h \Delta > 1\) and to 0 if \(\gamma_h \Delta < 1\). With a temperature that does not grow with \(n\) it tends to 0 for every gap. This is the dilution that the factor \(\log n\) exists to prevent. With the learned values, the mean head of the row ICL keeps a fixed set of keys if the gap exceeds 0.63. The mean head of the first layer never does: it would need a gap of 2.2, and a gap is at most 2. That layer averages over the context whatever its length.
+
+\textbf{Sharpening.} If the rows near a query are a share \(\rho\) of the context, as they are when rows are drawn independently, then \(k = \rho n\) and
+\[
+m(n) = \frac{1}{1 + \frac{1 - \rho}{\rho} n^{-\gamma_h \Delta}} \to 1 \quad \text{for every } \gamma_h \Delta > 0
+\]
+
+For \(\rho = 1\%\) and \(\gamma_h \Delta = 0.3\) the mass is 0.07 at 1,000 keys, 0.13 at 8,293, 0.28 at 200,000 and 0.39 at a million. A temperature proportional to \(\log n\) makes every head with a positive \(a_h\) more selective as the context grows, without limit, also where no dilution threatened.
+
+\textbf{How many keys remain.} The effective number of keys of a head is \(n_{\text{eff}} = (\sum_i w_i)^2 / \sum_i w_i^2\). Two toy models bracket how it grows with the context. If the cosines of the keys were independent Gaussian scores, the share \(n_{\text{eff}}/n\) would fall faster than any power of \(n\), and beyond a critical length a handful of keys would carry the sum whatever \(n\) is. If the keys lie on a manifold of dimension \(p\) with the query on it, the kernel \(e^{\tau \cos}\) has width \(\tau^{-1/2}\) and \(n_{\text{eff}} \propto n \tau^{-p/2}\): it grows almost in proportion to \(n\), and nothing freezes. Which of the two a head resembles is an empirical matter (\hyperref[sec-6-4]{section 6.4}).
+
+\textbf{Two readouts.} The classification output is a convex combination of the context's labels (\hyperref[sec-3-2]{section 3.2}). If the attention is sharper than it was in training, the estimate is that of fewer neighbours: more variance, but still a nearest-neighbour estimate, and more rows put nearer neighbours within reach. The regression output is a linear map of the test row's final vector, fitted to the vectors that contexts of at most 8,293 rows produce. A shift in the sharpness of 24 layers shifts those vectors, and the head extrapolates. So the same shift should cost regression more than classification.
+
+\subsection{Hypotheses}\label{sec-6-2}
+
+The trained range of \(\log n\) ends at 9.02, for 8,293 rows. At 50,000 rows every temperature is 1.20 times its largest trained value, at 200,000 rows 1.35 times and at a million 1.53 times.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{H1, the temperature beyond its trained range.} There the attention is sharper than anything the rest of the network was trained with, and the regression readout pays for it. The development records pointed this way (\hyperref[app-E-5]{appendix E.5}). For earlier weights trained on 1,024-row tables, a context capped at that length improved regression (0.873) and worsened classification (1.357). And longer training made regression better on tables of at most 1,100 rows (0.96) and worse on tables above 2,500 rows (1.68).
+\item
+  \textbf{H2, precision.} bf16 rounding in an attention over 200,000 keys.
+\item
+  \textbf{H3, the code path.} At 200,000 rows the wider tables keep the cell state on the host, and the larger attentions may run on another kernel.
+\item
+  \textbf{H4, one temperature for two tasks.} Regression might want softer attention than classification at every length.
+\item
+  \textbf{H5, distribution shift.} On temporal and grouped splits the test rows differ from the training rows, and sharper attention fits the training rows more closely. Against it from the start: the two random-split tables also prefer 50,000 rows.
+\end{itemize}
+
+\textbf{An identity that separates the temperature from the rows.} If every context row appears \(k\) times, every softmax over the context has each key \(k\) times, and the copies of row \(i\) together get the weight
+\[
+\frac{k e^{s_i}}{\sum_j k e^{s_j}} = \frac{e^{s_i}}{\sum_j e^{s_j}}
+\]
+of the row taken once. So every attention output over the context is unchanged, and the cell statistics (mean, standard deviation, ranks) do not change under repetition either. The one thing that changes is the number of keys that the temperature reads, \(kn\) instead of \(n\). A context of \(n\) rows with the temperature of \(kn\) keys is therefore exactly a context of \(n\) rows repeated \(k\) times: the information of \(n\) rows at the sharpness of \(kn\).
+
+\subsection{Experiments}\label{sec-6-3}
+
+Every experiment of this section is inference with the released weights; nothing is trained. The expectation and the decision rule of each were written into the repository before it ran (\hyperref[app-E-8]{appendix E.8}). The first experiments use five of BeyondArena's nine large regression datasets (7 splits): two with temporal splits (\code{rossmann\_\allowbreak{}store\_\allowbreak{}sales}, \code{climate\_\allowbreak{}model\_\allowbreak{}weather\_\allowbreak{}forecasting\_\allowbreak{}1m}), one grouped (\code{electric\_\allowbreak{}motor\_\allowbreak{}temperature\_\allowbreak{}prediction}) and two random (\code{mercari\_\allowbreak{}price\_\allowbreak{}suggestion\_\allowbreak{}1m}, \code{allstate\_\allowbreak{}claims\_\allowbreak{}severity}). Each run uses one H100, seed 0 and one random context shared by the 8 members, so an arm draws the same context rows and the same member seeds as its reference and differs only in what it changes.
+
+The error is the RMSE, and the unit is \(G\) over the five datasets against the control, the 1.5 weights at 200,000 rows. A 50,000-row context reads 0.913, so the 200,000-row context is 9.5\% worse. The recovery of an arm at 200,000 rows is \(\ln G_{\mathrm{arm}} / \ln 0.913\): 1 means that it is as good as 50,000 rows, 0 that it changes nothing. A reseed moves \(G\) by 0.8\%, and a change is read as an effect above 1\%. The arms rescale or cap the key count that the temperatures of a group of attentions read, and a probe records the effective number of keys of every head (the diagnostic flags of \code{training/\allowbreak{}scripts/\allowbreak{}eval.\allowbreak{}py}). The whole study, with the arms that only \hyperref[app-E]{appendix E} reports, took 27 runs and 16.0 H100-hours, and no split failed.
+
+\begin{table}[!htb]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{The first experiments: error over the 200,000-row control of the 1.5 weights, as \(G\) over the five large regression datasets, over the four with ungrouped splits, and on the grouped one.}\label{tab:5}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Arm} & \textbf{Context} & \textbf{All five} & \textbf{Ungrouped} & \textbf{Grouped} \\
+\midrule
+A shorter context & 50,000 & 0.913 & 0.918 & 0.895 \\
+A shorter context & 10,000 & 0.918 & 0.959 & 0.767 \\
+(b) The temperatures of 200,000 rows & 50,000 & 1.080 & 1.109 & 0.972 \\
+(a3) Cap at 8,293 keys in both attentions & 200,000 & \textbf{0.9036} & 0.928 & 0.813 \\
+(a1) Cap at 8,293 keys in the row ICL only & 200,000 & 1.031 & 1.080 & 0.857 \\
+(a2) Cap at 8,293 keys in the column summaries only & 200,000 & 1.181 & 1.202 & 1.104 \\
+Cap at 20,000 keys in both & 200,000 & 0.9044 & 0.912 & 0.877 \\
+Cap at 50,000 keys in both & 200,000 & 0.9070 & 0.906 & 0.910 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The cause}\label{sec-6-4}
+
+\textbf{The temperature alone reproduces the loss, and more.} Arm (b) gives the unchanged 50,000-row context the temperatures of 200,000 rows, by the identity of \hyperref[sec-6-2]{section 6.2}. Its error is 1.182 times that of the 50,000-row context (interval 1.116 to 1.248), worse on 5 of 5 datasets. The loss at 200,000 rows is 9.5\%, so the temperature's share is 1.8 times the net loss. The rest is the rows: at the same temperature, 200,000 rows are 7.4\% better than 50,000. H1 is confirmed for regression.
+
+\textbf{The alternatives.} Arm (a3) runs through the control's code path in the control's precision and shows no loss, which closes H2 and H3. Inside the trained range the learned temperatures are where regression wants them: at 10,000 rows, every \(a_h\) times 0.8 gives \(G\) 1.074 and times 1.25 gives 1.273. H4 is refuted. The two arms also bracket the sensitivity: a temperature 25\% above the trained one costs 27\%, and one 20\% below it costs 7\%. H5 shows on the large grouped tables and comes on top of H1 (\hyperref[sec-6-7]{section 6.7}).
+
+\textbf{What the attention does.} The probe measures the effective number of keys of every head of the row ICL, for 64 test rows.
+
+\begin{table}[!htb]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{The probe: median over heads of \(n_{\text{eff}}/n\) by layers of the row ICL, on \code{rossmann\_store\_sales}.}\label{tab:6}
+\begin{tabular}{@{}llllll@{}}
+\toprule
+\textbf{Row ICL layers} & \textbf{10,000 rows} & \textbf{50,000} & \textbf{200,000} & \textbf{200,000, capped (a3)} & \textbf{50,000, arm (b)} \\
+\midrule
+0 & 0.94 & 0.92 & 0.91 & 0.94 & 0.91 \\
+1 to 5 & 0.62 & 0.53 & 0.48 & 0.61 & 0.47 \\
+6 to 11 & 0.29 & 0.22 & 0.16 & 0.34 & 0.17 \\
+12 to 17 & 0.22 & 0.13 & 0.079 & 0.22 & 0.092 \\
+18 to 23 & 0.22 & 0.17 & 0.12 & 0.23 & 0.19 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The first layer averages over the context, as its temperatures said it would. In the layers after it, the share of the context that a head attends to is set by the temperature, not by the rows: arm (b) has the shares of 200,000 rows in the first 18 layers, and 200,000 rows with the cap have those of 10,000. Nothing freezes: in layers 12 to 17 the median head attends to 2,169, 6,563 and 15,738 keys at the three lengths. The toy model of independent scores is wrong for this network, and the manifold model fits the middle layers with a dimension of 6 to 8.5. So the loss is not a shortage of keys. What moves is the share, and the regression readout is that sensitive to it: in arm (b) a drop from 0.13 to 0.09 costs 18\%.
+
+\subsection{A remedy without training}\label{sec-6-5}
+
+\textbf{A cap on the key count.} Arm (a3) holds the key count that the temperatures read at the trained maximum of 8,293, in the row ICL and the column summaries, while the model still reads all 200,000 rows. \(G\) is 0.9036 (interval 0.836 to 0.977), 5 of 5 better, a recovery of 1.12. The two attentions must be capped together. With the row ICL alone capped (a1), \code{rossmann\_\allowbreak{}store\_\allowbreak{}sales} is 53\% worse than the control. With the column summaries alone capped (a2), every dataset is worse. What breaks is the combination that no training table contains: column summaries at the temperature of one length feeding a row ICL at that of another.
+
+\textbf{Where the cap sits.} Caps at 20,000 and 50,000 keys equal the first within 0.4\% over the five datasets. A higher cap is better for the ungrouped tables and worse for the grouped one, and the value matters little: chosen per table on the test error, an upper bound for any calibration, the best of the three caps gives 0.886 against 0.904 for the best common cap, nearly all of it on the grouped table. At 50,000 keys the ungrouped tables are 1.3\% better than with a 50,000-row context: that is what four times the rows are worth at the same temperature. Over all nine large regression datasets the cap at 8,293 keys is level with a 50,000-row context (0.936 against 0.939).
+
+\subsection{What removing the loss is worth}\label{sec-6-6}
+
+\textbf{More rows under the cap.} With the cap at 50,000 keys the released weights read 500,000 rows and all rows of a table, up to a million, without the loss: \code{rossmann\_\allowbreak{}store\_\allowbreak{}sales} 0.992 and 0.986, \code{mercari\_\allowbreak{}price\_\allowbreak{}suggestion\_\allowbreak{}1m} 0.996 and 0.995 of their 200,000-row values. The rows beyond 200,000 add 0.5\% to 1.4\%, inside what one dataset resolves. One split of a million rows takes 2,537 s for the 8 members.
+
+\textbf{The cap as a setting.} The setting for large tables is a context of 50,000 rows per member (\hyperref[sec-5]{section 5}). Against it, a context of 200,000 rows per member with the cap at 50,000 keys gives \(G\) 1.004 (interval 0.998 to 1.013) on the nine large regression datasets. The eight ungrouped tables are level (1.000), the grouped one is 3.8\% worse, and the long context takes 3.5 times the time. The 8 members of the short setting already read 400,000 distinct rows between them. The 1.3\% that the cap gained over a short context when all members shared one context does not carry over.
+
+So removing the loss makes a long context safe, and it does not make it better. The gap that remains on large tables, an error 1.040 times TabPFN-3.5's on the 22 datasets, is not in the context length.
+
+\begin{table}[!htb]
+\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{The further experiments.}\label{tab:7}
+\begin{tabularx}{\linewidth}{@{}>{\hsize=1.583\hsize\RaggedRight\arraybackslash}X >{\hsize=0.634\hsize\RaggedRight\arraybackslash}X >{\hsize=0.783\hsize\RaggedRight\arraybackslash}X@{}}
+\toprule
+\textbf{Experiment, against its reference} & \textbf{Datasets} & \textbf{Error ratio} \\
+\midrule
+Cap at 8,293 keys, against no cap & 9 large regression & 0.936 (0.889 to 0.980) \\[2pt]
+Cap at 50,000 keys: 500,000 rows against 200,000 & rossmann, mercari & 0.992, 0.996 \\[2pt]
+Cap at 50,000 keys: all rows against 200,000 & rossmann, mercari & 0.986, 0.995 \\[2pt]
+A context per member: 200,000 rows with the cap at 50,000 keys, against 50,000 rows & 9 large regression & 1.004 (0.998 to 1.013) \\[2pt]
+Cap at 8,293 keys with the decoder, against no cap & 6 large classification & 1.008 (0.961 to 1.057) \\[2pt]
+The same on TabArena's datasets above 8,293 rows & 6 regression & 1.0103 (1.003 to 1.018) \\[2pt]
+The same on TabArena's datasets above 8,293 rows & 11 classification & 1.0704 (1.026 to 1.129) \\[2pt]
+Every temperature times 0.8, against the control & 14 smaller grouped & 0.968 (0.889 to 1.028) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Scope}\label{sec-6-7}
+
+\textbf{Classification needs the growing temperature.} On six large classification datasets (10 splits) at 200,000 rows, the cap at 8,293 keys, here also in the decoder, is level on average, and the average is two opposite effects: the two grouped tables gain 7\% and the four others lose 5\%. On TabArena's 17 datasets with more training rows than the cap, the cap costs regression 1\% and classification 7\% (\(G\) 1.0103 and 1.0704), and the loss grows with the table's rows. On these tables, of at most 35,960 training rows for regression, the temperatures above the trained range are the better ones. So the loss on long regression contexts is not the extrapolation as such. It begins near 1.2 times the trained \(\log n\), and below that the growth of the temperature with \(n\) still helps. Two points stand behind that factor: the stage-1 weights are level with 1.5 up to about 2,500 rows, 1.15 times their trained \(\log n\), and the 1.5 weights are best near 50,000 rows, 1.20 times theirs. A cap is therefore for regression only and belongs near 50,000 keys, which changes no TabArena table.
+
+\textbf{Grouped tables.} The three grouped tables among the 22 large datasets prefer softer attention than they get, in both tasks: the regression table is best at the lowest cap, and the two classification tables gain from the cap that costs the others 5\%. This was found after the fact on three tables, and an experiment on tables that played no part in the finding does not confirm it as a property of grouped tables in general. On BeyondArena's fourteen grouped datasets below 100,000 training rows, every temperature times 0.8 gives an interval that includes 1, with one dataset carrying the mean and the other thirteen level. Softer attention helps large grouped tables, not grouped tables as such. All of this is measured on the input that TabSil had in the harness, with the group column among the features (\hyperref[app-C-3]{appendix C.3}).
+
+\section{Limitations}\label{sec-7}
+
+\textbf{Of the model.} It never saw real data in training. Its prior has no table whose test rows lie beyond the context in time or in another group, no target beyond 4 standard deviations, and no table longer than 10,240 rows or wider than 100 features. On large tables the row attention is quadratic and the interleaved layout needs the cell state of the whole context (\hyperref[sec-4]{section 4}); with its defaults the model is 23rd of 35 on BeyondArena's large tables. The forecaster is 5th of 10 on a 10-task suite: a regression on features of time cannot use the memory of the residual, and the prior never asks for a prediction beyond the context's range (\hyperref[app-D-9]{appendix D.9}). The code of a regression target saturates beyond a few standard deviations, and predictions stay within the range of the context's targets (\hyperref[app-A-7]{appendices A.7} and \hyperref[app-D-4]{D.4}). The model has no text encoder. The recipe was run once, with one seed.
+
+\textbf{Of this report.} The numbers of \hyperref[sec-5]{section 5} come from the repository's harness and are not leaderboard entries. The experiments of \hyperref[sec-6]{section 6} use five regression datasets (7 splits) and six classification datasets (10 splits) with one seed. Effects of 10\% and more are safe; differences of 1\% to 2\% between two settings are at the edge of the resolution. The cap at 50,000 keys was chosen on the five datasets it is first judged on. For classification the cap was measured only at 8,293 keys and with the decoder capped as well. Statements about other models rest on the sections of their papers that \hyperref[app-G]{appendix G} names, and a paper's silence there is not reported as absence. On grouped splits TabSil read the group column and the methods prepared by the benchmark's preprocessing did not, so its grouped-split values in \hyperref[sec-5]{sections 5} and \hyperref[sec-6]{6} are for another input than the pool's.
+
+\section{Conclusion}\label{sec-8}
+
+TabSil 1.5 shows that the published components of current tabular foundation models compose. A Fourier and rank cell encoder, interleaved column and row attention, a deep in-context stage and a quantile head, trained as one model for both tasks on a public synthetic prior, reach the level of the leading models on TabArena for about 3,860 H100-hours. Both of its training stages contributed.
+
+On contexts far beyond the trained length the released weights lose regression accuracy, and the analysis traces the loss to a single design choice: an attention temperature exactly proportional to the logarithm of the context length, which keeps rising beyond the lengths the network was trained with. The loss disappears, without training, when the row count that the temperature reads is capped. For the next model this argues for a temperature that is bounded by construction. For the released one it gives a setting with which a long context no longer hurts. It does not give a better one: against a context of 50,000 rows per member, four times the rows per member change nothing (1.004) at 3.5 times the time, and from 200,000 rows to all rows of a table the gain is about 1\%. The remaining gap on large tables is not in the context length.
+
+What remains are the limits of \hyperref[sec-7]{section 7}: the cost of the quadratic row attention and of the interleaved state on large tables, test rows that are not exchangeable with the context, and forecasting. The companion document \code{training/\allowbreak{}docs/\allowbreak{}tabsil-1-5-directions.\allowbreak{}md} ranks candidate changes of the architecture and of the training for each.
+
+\par\zsaveposy{bodyend}\label{body-end}
+
+\section*{References}
+\addcontentsline{toc}{section}{References}
+
+Numbers in brackets refer to this list. The arXiv HTML of each paper was read on 2026-12-06 and 2026-12-07; \hyperref[app-G]{appendix G} names the sections.
+
+\begin{thebibliography}{99}
+\RaggedRight\setlength{\itemsep}{2pt}
+\bibitem{r1} TabPFN-3 technical report. \href{https://arxiv.org/abs/2605.13986}{arXiv:2605.13986}.
+\bibitem{r2} TabPFN-3.5: Technical Report. \href{https://arxiv.org/abs/2609.17895}{arXiv:2609.17895}.
+\bibitem{r3} TabICLv2: A Better, Faster, Scalable, and Open Tabular Foundation Model. \href{https://arxiv.org/abs/2602.11139}{arXiv:2602.11139}.
+\bibitem{r4} NVIDIA Kumo Tabular: Pushing the Accuracy--Efficiency Frontier for Tabular Prediction. \href{https://arxiv.org/abs/2611.23001}{arXiv:2611.23001}.
+\bibitem{r5} Mitra-v2. \href{https://arxiv.org/abs/2609.04540}{arXiv:2609.04540}.
+\bibitem{r6} LimiX-2: A Contextual Mechanism Network Towards General Structured-Data Intelligence. \href{https://arxiv.org/abs/2609.17488}{arXiv:2609.17488}.
+\bibitem{r7} Causilo Technical Report. \href{https://arxiv.org/abs/2609.22866}{arXiv:2609.22866}.
+\bibitem{r8} TabFM: A Zero-Shot Foundation Model for Tabular Data. \href{https://arxiv.org/abs/2609.37959}{arXiv:2609.37959}.
+\bibitem{r9} TabAbax. \href{https://arxiv.org/abs/2611.00562}{arXiv:2611.00562}.
+\bibitem{r10} InducedTFMs: A family of sub-quadratic tabular foundation models using induced attention. \href{https://arxiv.org/abs/2611.32504}{arXiv:2611.32504}.
+\bibitem{r11} Beyond IID: How General Are Tabular Foundation Models, Really? (BeyondArena). \href{https://arxiv.org/abs/2606.30410}{arXiv:2606.30410}.
+\bibitem{r12} From Tables to Time: Extending TabPFN-v2 to time-series forecasting (TabPFN-TS). \href{https://arxiv.org/abs/2501.02945}{arXiv:2501.02945}.
+\bibitem{r13} Chronos-2: From Univariate to Universal Forecasting. \href{https://arxiv.org/abs/2510.15821}{arXiv:2510.15821}.
+\bibitem{r14} Attention Temperature Confounds Zero-Shot Context Extension. \href{https://arxiv.org/abs/2611.31113}{arXiv:2611.31113}.
+\bibitem{r15} Test-Time Compute for Tabular Foundation Models: Mechanisms, Gains, and Limits. \href{https://arxiv.org/abs/2610.12005}{arXiv:2610.12005}.
+\bibitem{r16} TFM-Retouche: A Lightweight Input-Space Adapter for Tabular Foundation Models. \href{https://arxiv.org/abs/2605.06047}{arXiv:2605.06047}.
+\bibitem{r17} Time-Aware Prior Fitted Networks for Zero-Shot Forecasting with Exogenous Variables (ApolloPFN). \href{https://arxiv.org/abs/2603.15802}{arXiv:2603.15802}.
+\bibitem{r18} Tafsut: Temporal Abstractions for Forecasting through Syntheticity, Universality, and Transfer. \href{https://arxiv.org/abs/2611.38847}{arXiv:2611.38847}.
+\bibitem{r19} Baguan-TS: A Sequence-Native In-Context Learning Model for Time Series Forecasting with Covariates. \href{https://arxiv.org/abs/2603.17439}{arXiv:2603.17439}.
+\bibitem{r20} What a Forecasting Leaderboard Can Establish: Resolution Reporting for Zero-Shot Time-Series Models. \href{https://arxiv.org/abs/2611.31619}{arXiv:2611.31619}.
+\bibitem{r21} \code{tabpfn-\allowbreak{}time-series}, CHANGELOG. GitHub, PriorLabs.
+\bibitem{r22} \code{fev}, the repository of fev-bench with its result files. GitHub, autogluon.
+\end{thebibliography}
+
+\noindent Entries 1, 5 and 9 are named as the text refers to them; their full titles were not recorded.
+
+
+\clearpage
+\begin{appendices}
+\section{Model details}\label{app-A}
+
+This appendix is the specification behind \hyperref[sec-3]{section 3}: every component with the function that implements it, and the quantities read from the released weights.
+
+A table is \(n\) training rows with features and a target, and \(m\) test rows whose targets are hidden. A member of the ensemble sees the table after its own preprocessing, with \(c\) columns. One network serves classification and regression. Only the target encoders, a pre-head MLP and the output layer are per task (\code{column\_\allowbreak{}row\_\allowbreak{}transformer.\allowbreak{}py:\allowbreak{}Column\allowbreak{}Row\allowbreak{}Transformer.\allowbreak{}forward}).
+
+%NEED 71
+\Needspace{71pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=0.929\hsize\RaggedRight\arraybackslash}X >{\hsize=1.071\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Notation, and the values in TabSil 1.5.}\label{tab:8}\\*
+\toprule
+\textbf{Symbol} & \textbf{Meaning} & \textbf{Value in TabSil 1.5} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Symbol} & \textbf{Meaning} & \textbf{Value in TabSil 1.5} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\(n\), \(m\) & training rows (the context), test rows (the queries) & trained up to \(n = 8{,}293\) (\hyperref[app-B-1]{appendix B.1}) \\[2pt]
+\(c\) & columns one member reads & at most 768 original columns, plus count and identifier columns (\hyperref[app-B-2]{appendix B.2}) \\[2pt]
+\(E\) & width of a cell token & 256 \\[2pt]
+\(G\) & cells per token & 3 (columns \(j\), \(j+1\), \(j+3\), circular) \\[2pt]
+\(B\) & interleaved column/row block pairs & 6 \\[2pt]
+\(K\) & inducing points per column & 256 \\[2pt]
+\(S\) & CLS tokens per row & 4 \\[2pt]
+\(D = S E\) & width of a row vector & 1,024 \\[2pt]
+\(L\) & row ICL layers & 24 \\[2pt]
+\(H\), \(d\) & heads and head width in the row ICL & 16, 64 (column and row blocks: 4 heads of 64) \\[2pt]
+\(M\) & ensemble members & 8 \\*[2pt]
+\(a_h\) & learned temperature of head \(h\) (\code{Log\allowbreak{}Scale.\allowbreak{}head\_\allowbreak{}scale}) & \hyperref[app-A-6]{appendix A.6} \\
+\end{xltabular}
+}
+
+Sources: \code{src/\allowbreak{}tabsil/\allowbreak{}recipe.\allowbreak{}py:\allowbreak{}STRUCTURE}, \code{src/\allowbreak{}tabsil/\allowbreak{}models/\allowbreak{}column\_\allowbreak{}row\_\allowbreak{}transformer.\allowbreak{}py:\allowbreak{}Column\allowbreak{}Row\allowbreak{}Transformer\allowbreak{}Config}.
+
+\textbf{What is approximated.} TabSil is a prior-fitted network. Training draws tables from a prior over data-generating processes, splits each into context and query rows, and minimizes a proper loss of the query targets given the context. The minimizer is the conditional distribution of the hidden target given the query's features and the context, under the distribution of training tables: class probabilities for the cross-entropy, and the quantiles \(F^{-1}(k/1000)\), \(k = 1, \dots, 999\), for the pinball loss (\code{training/\allowbreak{}docs/\allowbreak{}v2-task-\allowbreak{}formulations.\allowbreak{}md}, Proposition 1, with the proof and its numerical check). Outside the tables the prior can produce, the loss constrains nothing (Proposition 3 there). Two facts about the training distribution matter throughout this report: no training table has more than 8,293 context rows, and every split is random, so no table has test rows that lie beyond the training rows in time or in a group.
+
+\subsection{Cell encoder}\label{app-A-1}
+
+Input \(x \in \mathbb{R}^{(n+m) \times c}\). Per column \(j\), with mean \(\mu_j\) and standard deviation \(\sigma_j\) of the training rows (\code{standardize\_\allowbreak{}cells}, \code{ecdf\_\allowbreak{}midrank}):
+\[
+z_{ij} = \mathrm{clip}\left(\frac{x_{ij} - \mu_j}{\sigma_j}, -100, 100\right), \qquad u_{ij} = \frac{\lvert\{i' \le n : x_{i'j} < x_{ij}\}\rvert + \tfrac12 \lvert\{i' \le n : x_{i'j} = x_{ij}\}\rvert}{n}
+\]
+
+A missing cell has \(z = 0\), \(u = 0.5\) and an indicator of \(-2\); a column that is constant on the training rows has \(z = 0\) and \(u = 0.5\) everywhere. The token of feature \(j\) holds the cells of columns \(j\), \(j+1\) and \(j+3\) (mod \(c\)). With 32 learned frequencies \(f\) and four harmonics (\code{Fourier\allowbreak{}Cell\allowbreak{}Encoder}):
+\[
+t_{ij} = \mathrm{LayerNorm}\Big( W_F \big[\sin(z f), \cos(z f)\big] + W_M \big[z, \text{indicator}, \sin(\pi k u), \cos(\pi k u)\big]_{k=1..4} \Big) \in \mathbb{R}^{E}
+\]
+
+Training rows also get the target: \(t_{ij} \leftarrow t_{ij} + \mathrm{LayerNorm}(e(y_i))\), the same vector on every column, where \(e\) is one vector per class (10 of them) or a linear map of \(y\) (\code{Target\allowbreak{}Encoder}).
+
+Two properties follow from the definitions. The rank \(u\) saturates at 0 or 1 outside the training rows' range, so two test values beyond the largest training value differ only in \(z\). And the target code of a regression row is bounded: \hyperref[app-A-7]{appendix A.7}.
+
+\subsection{Column block}\label{app-A-2}
+
+Each column is a set of \(n + m\) tokens. A column block (\code{Induced\allowbreak{}Block}) has \(K\) learned inducing points \(I \in \mathbb{R}^{K \times E}\) and two attentions:
+\[
+I' = I + \mathrm{Attn}^{\log}\big(\text{queries } I; \text{ keys, values } h_{1..n, j}\big), \qquad h_{ij} \leftarrow h_{ij} + \mathrm{Attn}\big(\text{query } h_{ij}; \text{ keys, values } I'\big)
+\]
+each followed by a residual MLP of width \(2E\), with pre-norm RMSNorms. The first attention (the summary) reads the training rows only and carries the temperature of \hyperref[app-A-6]{appendix A.6} with \(n\) keys. The second (the spread) has \(K\) keys and no temperature. Test rows read the summary and never each other.
+
+\subsection{Row block}\label{app-A-3}
+
+Each row is a sequence of \(S\) CLS tokens and \(c\) feature tokens. A row block (\code{Block} with \code{rope\_\allowbreak{}base}) is a self-attention over these \(S + c\) tokens with rotary positions (base \(10^5\)) and the gated temperature, then an MLP. The CLS tokens carry over between row blocks; the last row block computes only the CLS outputs. The row vector is their concatenation after an RMSNorm, \(r_i \in \mathbb{R}^{D}\).
+
+The six column blocks and six row blocks alternate: column block 1, row block 1, column block 2, and so on (\code{\_\allowbreak{}rows}). So the summary of column block \(b \ge 2\) depends on every column of every training row through row block \(b - 1\). \hyperref[app-D-2]{Appendix D.2} is about what this costs.
+
+\subsection{Row ICL}\label{app-A-4}
+
+Training rows get a second target embedding, \(r_i \leftarrow r_i + \mathrm{LayerNorm}(e'(y_i))\). Then \(L\) layers (\code{Block} with \code{n\_\allowbreak{}context}), each an attention and an MLP of width \(2D\):
+
+\begin{itemize}
+\tightlist
+\item
+  a training row attends to all training rows, with \(H = 16\) heads;
+\item
+  a test row attends to the training rows only, and all its 16 query heads read the keys and values of the first head (\code{Attention.\allowbreak{}forward}, ``multi-query''). So prediction needs, per layer and training row, one key and one value of width 64.
+\end{itemize}
+
+Both carry the temperature with \(n\) keys.
+
+\subsection{Outputs}\label{app-A-5}
+
+After an RMSNorm and a per-task residual MLP:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Classification} (\code{Retrieval\allowbreak{}Decoder}): with projections \(W_q\), \(W_k\) to 6 heads of width 64 (no normalization of \(q\) and \(k\) here) and attention weights \(w^h_{i}\) of a test row over the training rows,
+\end{itemize}
+\[
+p_{c} = \frac{1}{6} \sum_{h=1}^{6} \sum_{i=1}^{n} w^h_{i} \mathbf{1}[y_i = c], \qquad \ell_c = \log\big(\max(p_c, 10^{-5}) + 3 \cdot 10^{-5}\big)
+\]
+
+The decoder has no parameter per class. Its output is a convex combination of the training labels for every \(n\).
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Regression} (\code{\_\allowbreak{}quantile\_\allowbreak{}head}): one linear layer to 999 values \(\hat q_k\), trained with the mean pinball loss at the levels \(k/1000\) (\code{quantile\_\allowbreak{}distribution.\allowbreak{}pinball\_\allowbreak{}loss}). They are not constrained to be sorted; inference sorts them.
+\end{itemize}
+
+\subsection{Attention temperature}\label{app-A-6}
+
+In the column summaries, the row blocks and the row ICL, \(q\) and \(k\) pass an RMSNorm without gain, so \(\lVert q \rVert = \lVert k \rVert = \sqrt d\) per head, and the query is multiplied by \(a_h \log n_{\text{keys}}\) (\code{Log\allowbreak{}Scale}; the row blocks multiply also by the gate \(\tanh(\mathrm{MLP}(q)) + 1\)). With the kernel's \(1/\sqrt d\), the logit of key \(i\) is
+\[
+s_i = \frac{q \cdot k_i}{\sqrt d} a_h \log n = \tau \cos(q, k_i), \qquad \tau = a_h \sqrt d \log n = \gamma_h \log n
+\]
+so \(\lvert s_i \rvert \le \tau\) and \(e^{s_i} = n^{\gamma_h \cos(q, k_i)}\). The retrieval decoder scales its query by \(a_h \log n\) too, without the normalization.
+
+The learned values, read from the weight files without a forward pass (\code{training/\allowbreak{}scripts/\allowbreak{}report\_\allowbreak{}checks/\allowbreak{}weights\_\allowbreak{}facts.\allowbreak{}py}):
+
+%NEED 159
+\Needspace{159pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=1.055\hsize\RaggedRight\arraybackslash}X l l >{\hsize=1.297\hsize\RaggedRight\arraybackslash}X >{\hsize=0.648\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Learned attention temperatures \(a_h\) of the 1.5 weights, read from the weight file.}\label{tab:9}\\*
+\toprule
+\textbf{Attention} & \textbf{Heads} & \textbf{Mean \(a_h\)} & \textbf{Largest} & \textbf{\(\gamma_h = 8 a_h\) at the mean} \\*
+\midrule
+\endfirsthead
+\multicolumn{5}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Attention} & \textbf{Heads} & \textbf{Mean \(a_h\)} & \textbf{Largest} & \textbf{\(\gamma_h = 8 a_h\) at the mean} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Column summary (6 blocks) & 24 & 0.299 & 0.778 & 2.4 \\[2pt]
+Row block (6 blocks, gated) & 24 & 0.177 & 0.279 & 1.4 \\[2pt]
+Row ICL (24 layers) & 384 & 0.198 & 0.722 (6 heads are negative, the lowest \(-0.077\)) & 1.6 \\[2pt]
+Row ICL, first layer & 16 & 0.056 & 0.282 & 0.45 \\*[2pt]
+Retrieval decoder & 6 & 0.148 & 0.222 & (no norm) \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  The first row ICL layer has by far the lowest temperatures: 15 of its 16 heads are between 0.014 and 0.061. Its mean fell with the length of training: 0.189 in v1 (150K stage-1 steps), 0.107 in v1.2 (250K), 0.056 in 1.5 (500K) (read the same way; v1 and v1.2 from the Hub tags \code{v1.\allowbreak{}1} and \code{v1.\allowbreak{}2}).
+\item
+  Stage 2 moved no \(a_h\) by more than 0.020 (the 500K-step stage-1 end against 1.5), and the stage-3 trial by more than 0.0014 (mean absolute change 0.0002). Whatever stages 2 and 3 teach about long contexts is not in these scalars.
+\end{itemize}
+
+\subsection{The target code of a regression row}\label{app-A-7}
+
+The regression target enters twice as \(\mathrm{LayerNorm}(w y + b)\) with \(w, b \in \mathbb{R}^{E}\) or \(\mathbb{R}^{D}\). A LayerNorm removes the mean over the channels and the norm, so its output (before its gain and bias) is \(\sqrt{\text{width}}\) times the unit vector along \(\tilde w y + \tilde b\), where the tilde removes the channel mean. That vector moves on a half circle in the plane of \(\tilde w\) and the part of \(\tilde b\) orthogonal to it, at the angle
+\[
+\theta(y) = \arctan\frac{y - y_0}{\rho}, \qquad y_0 = -\frac{\langle \tilde b, \tilde w \rangle}{\lVert \tilde w \rVert^2}, \qquad \rho = \frac{\lVert \tilde b - \langle \tilde b, \hat w \rangle \hat w \rVert}{\lVert \tilde w \rVert}
+\]
+and the distance between the codes of two targets is the chord \(2 \lvert \sin((\theta_1 - \theta_2)/2) \rvert\) (checked against a LayerNorm in \code{training/\allowbreak{}tests/\allowbreak{}test\_\allowbreak{}report\_\allowbreak{}weights\_\allowbreak{}facts.\allowbreak{}py}). The resolution \(d\theta/dy = \rho^{-1} / (1 + ((y - y_0)/\rho)^2)\) falls with the square of the distance from \(y_0\). In the 1.5 weights (read the same way):
+
+%NEED 71
+\Needspace{71pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{longtable}{@{}llllllll@{}}
+\caption{The code of a regression target in the 1.5 weights: its centre \(y_0\), its scale \(\rho\), and the chord between the codes of two targets.}\label{tab:10}\\*
+\toprule
+\textbf{Encoder} & \textbf{\(y_0\)} & \textbf{\(\rho\)} & \textbf{Chord \(0 \to 1\)} & \textbf{\(1 \to 2\)} & \textbf{\(2 \to 4\)} & \textbf{\(4 \to 8\)} & \textbf{\(4 \to 40\)} \\*
+\midrule
+\endfirsthead
+\multicolumn{8}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Encoder} & \textbf{\(y_0\)} & \textbf{\(\rho\)} & \textbf{Chord \(0 \to 1\)} & \textbf{\(1 \to 2\)} & \textbf{\(2 \to 4\)} & \textbf{\(4 \to 8\)} & \textbf{\(4 \to 40\)} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Cell stage & \(-0.016\) & 0.55 & 1.00 & 0.23 & 0.13 & 0.067 & 0.12 \\*
+Row ICL & \(-0.017\) & 1.05 & 0.74 & 0.32 & 0.22 & 0.125 & 0.23 \\
+\end{longtable}
+}
+
+The largest possible chord is 2. A target at 4 standard deviations and one at 40 are closer in this code than targets at 0 and 0.2. Within the training prior this loses nothing: its targets are clipped at 4 standard deviations (\hyperref[app-B-1]{appendix B.1}). On a real table with a heavy-tailed target, the rows in the tail are nearly indistinguishable to the network by their targets. This is a property of the target LayerNorm, which TabPFN-3.5 also has (\hyperref[app-D-1]{appendix D.1}); what it costs on real tables is not measured.
+
+\subsection{Parameters}\label{app-A-8}
+
+221,548,733 in all (counted from the weight file; equal to \code{Column\allowbreak{}Row\allowbreak{}Transformer.\allowbreak{}num\_\allowbreak{}parameters\_\allowbreak{}by\_\allowbreak{}stage} in the test):
+
+%NEED 109
+\Needspace{109pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{longtable}{@{}lll@{}}
+\caption{Parameters by stage.}\label{tab:11}\\*
+\toprule
+\textbf{Stage} & \textbf{Parameters} & \textbf{Share} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Stage} & \textbf{Parameters} & \textbf{Share} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Cell encoder and its target encoders & 61,472 & 0.03\% \\
+Column blocks & 6,693,912 & 3.0\% \\
+Row blocks & 3,200,024 & 1.4\% \\
+Row ICL & 201,391,488 & 90.9\% \\*
+Pre-head MLPs and outputs & 10,201,837 & 4.6\% \\
+\end{longtable}
+}
+
+\section{Prior, training, inference and cost}\label{app-B}
+
+The details behind \hyperref[sec-4]{section 4}.
+
+\subsection{Synthetic prior and training}\label{app-B-1}
+
+\textbf{Prior} (\code{training/\allowbreak{}src/\allowbreak{}tabsil\_\allowbreak{}train/\allowbreak{}priors/\allowbreak{}graph\_\allowbreak{}scm/\allowbreak{}}). Tables come from the TabICLv2 graph SCM of the \code{tabicl} package: a random DAG with random node functions, converted to numeric and categorical columns. On top of it:
+
+\begin{itemize}
+\tightlist
+\item
+  classification tables have 2 classes with probability 0.5 and up to 10 otherwise; rows are reordered so that every class of the query rows also appears in the context (\code{Cover\allowbreak{}Classes});
+\item
+  graphs whose features share no ancestor with the target, and tables on which an ExtraTrees probe does not beat the mean, are drawn again (\code{filter\_\allowbreak{}unpredictable});
+\item
+  a regression target is clipped at 4 standard deviations and standardized over all rows of the table (\code{priors/\allowbreak{}transforms/\allowbreak{}target.\allowbreak{}py}); inference standardizes with the context rows;
+\item
+  in 30\% of the tables cells are erased at random (MCAR);
+\item
+  in stage 2 (\code{graph\_\allowbreak{}scm\_\allowbreak{}hicard\_\allowbreak{}missing}): in 10\% of the tables 1 to 3 columns become categorical columns with 21 to \(n\) categories, and value-dependent missingness in column groups (\code{training/\allowbreak{}hub/\allowbreak{}tabsil-1-5/\allowbreak{}README.\allowbreak{}md}, Training).
+\end{itemize}
+
+Rows are independent given the process, and the context is a random subset of the rows. The prior has no notion of time or of groups, no target beyond 4 standard deviations, and no table drawn from real data.
+
+\textbf{Sizes} (\code{priors/\allowbreak{}table\_\allowbreak{}size.\allowbreak{}py}). Stage 1: 1,024 rows, of which 30\% to 90\% are context. Stage 2: 400 to 10,240 rows, log-uniform, of which 79\% to 81\% are context, so at most 8,293 context rows. Features: uniform on 1 to 100.
+
+\textbf{Curriculum of the 1.5 weights} (\code{training/\allowbreak{}docs/\allowbreak{}v2-top5-\allowbreak{}results.\allowbreak{}md}, ``Recipe of the final weights''; the card):
+
+%NEED 106
+\Needspace{106pt}
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.802\hsize\RaggedRight\arraybackslash}X >{\hsize=0.872\hsize\RaggedRight\arraybackslash}X >{\hsize=0.683\hsize\RaggedRight\arraybackslash}X >{\hsize=0.829\hsize\RaggedRight\arraybackslash}X l >{\hsize=0.814\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Curriculum of the 1.5 weights, in full.}\label{tab:12}\\*
+\toprule
+\textbf{Stage} & \textbf{Steps} & \textbf{Rows per table} & \textbf{Tables per step} & \textbf{Tables per task} & \textbf{Peak lr} & \textbf{H100-h} \\*
+\midrule
+\endfirsthead
+\multicolumn{7}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Stage} & \textbf{Steps} & \textbf{Rows per table} & \textbf{Tables per step} & \textbf{Tables per task} & \textbf{Peak lr} & \textbf{H100-h} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+1 & 500,000, as two cosine schedules of 250,000 & 1,024 & 256 & 64 million & 8e-4 & 1,593 + 1,192 \\[2pt]
+2 & 40,000 & 400 to 10,240 & 256 & 5.1 million & 1e-4 & 1,071 \\*[2pt]
+3 & not used &  &  &  &  &  \\
+\end{xltabular}
+}
+
+A step is one task; the tasks alternate (\code{training/\allowbreak{}loop.\allowbreak{}py}). A stage-3 trial of 2,000 steps on tables of 400 to 60,000 rows (peak lr 2e-5, 512,000 tables, 334 H100-h with its reads) left TabArena level (G 0.9995) and was not adopted; its end weights are kept, unpublished, and are read again in \hyperref[app-E]{appendix E}.
+
+\textbf{Loss and optimizer.} Cross-entropy of the retrieval decoder's logits; mean pinball loss of the 999 quantiles (\code{training/\allowbreak{}losses.\allowbreak{}py}). Muon on every parameter, with parameters that are not matrices flattened to matrices, momentum 0.9, decoupled weight decay 0.01, 1\% warmup and a cosine to 0, gradient clipping at 10 (\code{training/\allowbreak{}muon.\allowbreak{}py}, \code{tabsil\_\allowbreak{}train/\allowbreak{}recipe.\allowbreak{}py}). So the temperatures \(a_h\) are trained by Muon and decayed toward 0 like every other parameter.
+
+\textbf{Precision.} bf16 autocast for both tasks, TF32 matrix products, no gradient scaler: a step with a non-finite gradient is skipped (\code{training/\allowbreak{}loop.\allowbreak{}py}). Tables above 2,048 rows use activation checkpointing, and then the retrieval decoder computes its scores in float32.
+
+\subsection{Inference}\label{app-B-2}
+
+\code{src/\allowbreak{}tabsil/\allowbreak{}inference/\allowbreak{}ensemble.\allowbreak{}py}, \code{preprocessing.\allowbreak{}py}; defaults in \code{recipe.\allowbreak{}py:\allowbreak{}INFERENCE}.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Members.} 8 members. Each shuffles the column order (and the class indices), appends an identifier column of noise, clips numeric values at 12 standard deviations, and applies one of four numeric transforms in turn (as they are, Yeo-Johnson, robust scaling squashed into ±3, rank-Gauss). Categorical columns with at most 20 categories are one-hot encoded while the table stays within 100 columns; larger ones stay codes and get a log-count column. A table with more than 768 columns gives each member 768 of them, spread evenly.
+\item
+  \textbf{Train context.} \code{fit} runs each member's training rows through the model once and keeps what the test rows read: the column summaries (\(B \cdot c \cdot K \cdot E\) float32), the row ICL keys and values of the first head (\(L \cdot 2 \cdot n \cdot d\) bf16) and, for classification, the decoder keys. Prediction then runs the test rows only (\code{train\_\allowbreak{}context}, \code{forward\_\allowbreak{}test}). When the contexts of all members exceed a budget (16 GiB, at most an eighth of the GPU), prediction runs training and test rows together.
+\item
+  \textbf{Classification.} The members' softmax at temperature 1.0, averaged.
+\item
+  \textbf{Regression.} The target is standardized with the training rows; half of the members also apply a Yeo-Johnson transform to it. Per member, the sorted quantiles become probabilities of 5,000 buckets, with the CDF taken as linear between quantiles and the mass outside \(\hat q_1\) and \(\hat q_{999}\) (0.001 each) put into the buckets that hold them (\code{quantiles\_\allowbreak{}to\_\allowbreak{}bucket\_\allowbreak{}probs}). The buckets' borders come from the prior's target distribution: 4,998 buckets between \(-4.34\) and \(4.22\) with a median width of 0.0005, and two outer buckets that reach \(\pm 22.6\) (read from the weights, as in \hyperref[app-A-6]{appendix A.6}). The prediction is the mean, per member in its own space, with the two outer buckets valued at the ends of the training targets' range, and the inverse of the target transform clipped to that range (\code{\_\allowbreak{}bucket\_\allowbreak{}values}, \code{\_\allowbreak{}clipped\_\allowbreak{}inverse}).
+\item
+  \textbf{Large tables} (two options added after the release, off by default). \code{max\_\allowbreak{}context\_\allowbreak{}rows} caps a member's context, and \code{context\_\allowbreak{}sampling=\allowbreak{}"per\_\allowbreak{}member"} gives each member its own rows (\hyperref[app-C-6]{appendix C.6}).
+\item
+  \textbf{Forecasting} (\code{tasks/\allowbreak{}forecast.\allowbreak{}py}). Each series is one table: a row per time step with a running index, calendar sines and cosines and up to 5 seasonal periods found by FFT; no lag of the target; the last 4,096 steps as context; quantiles 0.1 to 0.9 from the regressor's mixture distribution (\hyperref[app-C-5]{appendix C.5}).
+\item
+  \textbf{Other estimators.} Outlier scores and imputation use the regressor and the classifier column by column (\code{tasks/\allowbreak{}unsupervised.\allowbreak{}py}); treatment effects wrap the regressor (\code{tasks/\allowbreak{}causal.\allowbreak{}py}).
+\end{itemize}
+
+\subsection{Computational cost}\label{app-B-3}
+
+Per member, with \(c\) columns after preprocessing:
+
+%NEED 142
+\Needspace{142pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=0.757\hsize\RaggedRight\arraybackslash}X >{\hsize=0.880\hsize\RaggedRight\arraybackslash}X >{\hsize=1.362\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Time and memory per ensemble member, by part of the model.}\label{tab:13}\\*
+\toprule
+\textbf{Part} & \textbf{Time} & \textbf{Memory that grows with the table} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Part} & \textbf{Time} & \textbf{Memory that grows with the table} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Cell encoder, column and row blocks & \(O\big((n + m) c (K + S + c) E B\big)\) & the cell state, \((n + m) c E\) float32 while computed; for the context rows it must exist for all \(n\) at once (\hyperref[app-D-2]{appendix D.2}) \\[2pt]
+Row ICL, training rows & \(O(L n^2 D)\) & keys and values of one head: \(2 L n d\) bf16, 6.1 KB per row \\*[2pt]
+Row ICL and decoder, test rows & \(O(L m n D)\) &  \\
+\end{xltabular}
+}
+
+Measured constants for the 1.5 weights on one H100 (\code{training/\allowbreak{}docs/\allowbreak{}large-\allowbreak{}table-research.\allowbreak{}md} §2): 0.38 µs per context cell and 0.23 µs per test cell for the stages before the row ICL, 0.24 ns per pair of the row ICL, and for the 8 members' CPU preprocessing 2.6 µs per context cell at fit and 0.69 µs per test cell at prediction. A cell state above 16 GiB is kept on the host and copied in and out for every block pair, at about 1.0 s per GB of state on a \code{GPU\_\allowbreak{}1x\allowbreak{}H100} node and 2.8 s on a \code{GPU\_\allowbreak{}8x\allowbreak{}H100} node.
+
+What these give for one member (\code{training/\allowbreak{}scripts/\allowbreak{}report\_\allowbreak{}checks/\allowbreak{}c03\_\allowbreak{}state\_\allowbreak{}cost.\allowbreak{}py}):
+
+%NEED 172
+\Needspace{172pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=0.964\hsize\RaggedRight\arraybackslash}X l >{\hsize=0.757\hsize\RaggedRight\arraybackslash}X >{\hsize=1.404\hsize\RaggedRight\arraybackslash}X >{\hsize=0.875\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Cost of one ensemble member at five context sizes, from the measured constants.}\label{tab:14}\\*
+\toprule
+\textbf{Context} & \textbf{Cell state} & \textbf{Row ICL keys and values} & \textbf{Stages before the row ICL} & \textbf{Row ICL (with 250,000 test rows)} \\*
+\midrule
+\endfirsthead
+\multicolumn{5}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Context} & \textbf{Cell state} & \textbf{Row ICL keys and values} & \textbf{Stages before the row ICL} & \textbf{Row ICL (with 250,000 test rows)} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+50,000 rows × 771 columns & 39.5 GB & 0.31 GB & 15 s & 4 s \\[2pt]
+200,000 × 771 & 157.9 GB & 1.23 GB & 216 s with the host copies (measured: 219.6 s) & 22 s \\[2pt]
+1,000,000 × 771 & 789.5 GB & 6.14 GB & 1,081 s, if a host held the state & 300 s \\[2pt]
+1,000,000 × 100 & 102.4 GB & 6.14 GB & 140 s with the host copies & 300 s \\*[2pt]
+1,000,000 × 17 & 17.4 GB & 6.14 GB & 7 s & 300 s \\
+\end{xltabular}
+}
+
+So on a million rows two different things bind. For wide tables it is the cell state, which is memory before it is time. For every table it is the row ICL, 300 s per member and 40 minutes for 8 members, quadratic in \(n\).
+
+\section{Experiments in full}\label{app-C}
+
+Every result in this appendix is for the released 1.5 weights (Hub repository \code{aiden-\allowbreak{}jeon/\allowbreak{}tabsil-1-5}, tag \code{v1.\allowbreak{}5}) with the default inference of \hyperref[app-B-2]{appendix B.2}: 8 members, no tuning, one fit per split. Nothing here is measured anew. The numbers are the project's evaluation records, given in full in the model card (\code{training/\allowbreak{}hub/\allowbreak{}tabsil-1-5/\allowbreak{}README.\allowbreak{}md}), \code{docs/\allowbreak{}benchmark-\allowbreak{}results.\allowbreak{}md} and \code{docs/\allowbreak{}task-\allowbreak{}results.\allowbreak{}md}; the ablations of \hyperref[app-C-6]{appendix C.6} name their record.
+
+\subsection{Protocol}\label{app-C-1}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Harness.} \code{training/\allowbreak{}scripts/\allowbreak{}eval.\allowbreak{}py} fits each split once and scores it with the benchmark's metric. Elo is computed with the benchmark's method against the public methods shipped with the pinned \code{tabarena} package plus TabSil: 99 methods for TabArena with RandomForest (default) at 1000, and 41 for BeyondArena with XGBoost (default) at 1000.
+\item
+  \textbf{These are harness numbers, not leaderboard entries.} The official protocols bag every model; the harness does not. On BeyondArena the harness also caps the context at 200,000 rows (\hyperref[app-C-3]{appendix C.3}).
+\item
+  \textbf{Paired comparisons.} Two settings of TabSil are compared on the same splits by the ratio of their errors: per dataset the ratio of the split-mean errors, and over datasets the geometric mean \(G\), with a 95\% bootstrap interval over datasets (\code{tabsil\_\allowbreak{}train.\allowbreak{}benchmarks.\allowbreak{}tabular.\allowbreak{}paired}). \(G\) below 1 means the first setting is better.
+\item
+  \textbf{Hardware.} H100 GPUs. Times are for one H100 unless stated.
+\end{itemize}
+
+\subsection{TabArena}\label{app-C-2}
+
+TabArena is 51 datasets (38 classification, 13 regression) on 816 splits: 3-fold cross-validation, repeated 10 times on the 17 smaller datasets and 3 times on the other 34. The leaderboard's default view ranks methods by Elo over all splits.
+
+%NEED 77
+\Needspace{77pt}
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{longtable}{@{}lllllll@{}}
+\caption{TabArena, every split, in the repository's harness.}\label{tab:15}\\*
+\toprule
+\textbf{Weights} & \textbf{Elo, 816 splits} & \textbf{Place in the pool of 99} & \textbf{Classification} & \textbf{Regression} & \textbf{Binary} & \textbf{Multiclass} \\*
+\midrule
+\endfirsthead
+\multicolumn{7}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Weights} & \textbf{Elo, 816 splits} & \textbf{Place in the pool of 99} & \textbf{Classification} & \textbf{Regression} & \textbf{Binary} & \textbf{Multiclass} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\textbf{TabSil 1.5} & \textbf{1874} (+123/−74) & 4th & 1854 & 2190 & 1834 & 1991 \\
+TabSil v1.2 & 1827 (+90/−66) & 5th & 1812 & 2106 & 1797 & 1914 \\*
+TabSil v1 & 1759 (+80/−59) & 10th & 1748 & 2010 & 1726 & 1882 \\
+\end{longtable}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  In the harness's pool the neighbours of 1.5 are Kumo-Tabular-Medium (1895) above and TabPFN-3.5 (1856) below. Against the public leaderboard of 2026-12-03 its Elo lies between Seldon (1908, 5th) and TabPFN-3.5 (1868, 6th).
+\item
+  Regression is the stronger task: 2190 against 1854.
+\item
+  Against v1.2 on the same splits, 1.5 has the lower error on 45 of the 51 datasets: \(G\) 0.983 (0.968 to 0.993), classification 0.980, regression 0.992. No split is imputed.
+\item
+  On TabArena-Lite, the first split of each dataset, 1.5 reads 1905 (+134/−86), 3rd of 99; v1.2 1861 and v1 1768. Median times are 0.229 s per 1,000 training rows to fit and 0.169 s per 1,000 test rows to predict.
+\item
+  Where it is behind. On the first split, the error against the geometric mean of the top five methods is 1.019: 1.032 on the 18 datasets with fewer than 2,000 training rows, 1.008 from 2,000 to 10,000 and 1.015 above. Against Kumo-Tabular-Medium it is 1.001 over all datasets and 1.016 on regression.
+\item
+  The public leaderboard's entry \code{Tab\allowbreak{}Sil} is the v1 weights with an earlier inference. A run of 1.5 by the benchmark's maintainers was posted on its submission (autogluon/tabarena\#770) on 2026-12-06; its numbers are not used here.
+\end{itemize}
+
+\subsection{BeyondArena}\label{app-C-3}
+
+BeyondArena \cite{r11} extends TabArena to 142 datasets with temporal and grouped splits, text and high-cardinality columns and tables of up to a million rows. The harness runs its 2,000-split roster with one change: a split with more than 200,000 training rows uses 200,000 of them, drawn at random once per fit. 1,999 of the 2,000 splits ran; \code{amex\_\allowbreak{}non\_\allowbreak{}iid\_\allowbreak{}1m} has 1,000,350 training rows, above the supported size, and is filled with the RandomForest result, as the leaderboard does.
+
+%NEED 54
+\Needspace{54pt}
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{longtable}{@{}lllll@{}}
+\caption{BeyondArena (2,000 splits) in the repository's harness, by subset.}\label{tab:16}\\*
+\toprule
+\textbf{Subset} & \textbf{TabSil 1.5} & \textbf{Place} & \textbf{TabPFN-3.5} & \textbf{Best in the pool} \\*
+\midrule
+\endfirsthead
+\multicolumn{5}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Subset} & \textbf{TabSil 1.5} & \textbf{Place} & \textbf{TabPFN-3.5} & \textbf{Best in the pool} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\textbf{All 2,000 splits} & \textbf{1297} (+48/−40) & \textbf{7th of 41} & 1372 & Kumo-Tabular 1426 \\
+Random splits & 1453 & 4th & 1499 & Kumo-Tabular 1571 \\
+Temporal splits & 920 & 26th & 1173 & 1173 (three methods) \\
+Grouped splits & 1120 & 19th & 1158 & RealMLP (tuned + ensembled) 1247 \\
+Tiny tables & 1426 & 6th & 1446 & Kumo-Tabular 1498 \\
+Small tables & 1475 & 6th & 1490 & LimiX-2 1597 \\
+Medium tables & 1388 & 4th & 1456 & Kumo-Tabular 1539 \\
+Large tables & 820 & 23rd of 35 & 1166 & RealMLP (tuned + ensembled) 1273 \\
+Low-dimensional & 1391 & 5th & 1433 & Kumo-Tabular 1460 \\
+High-dimensional & 1159 & 8th & 1292 & Kumo-Tabular 1398 \\
+Text columns & 1102 & 20th & 1454 & Kumo-Tabular, TabPFN-3.5 1454 \\*
+High-cardinality columns & 1052 & 16th & 1280 & Kumo-Tabular 1296 \\
+\end{longtable}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  Each subset is its own Elo fit, so the subset values are not on one scale.
+\item
+  The pool's first eight: Kumo-Tabular 1426, Kumo-Tabular-Medium 1373, TabPFN-3.5 1372, Causilo (1.0) 1323, TabPFN-3.5-Fast 1317, Kumo-Tabular-Small 1316, TabSil 1.5 1297, LimiX-2 1288.
+\item
+  The pattern: 4th to 6th on random splits and on tables up to medium size; far behind on temporal splits, on tables above 100,000 rows, and on text and high-cardinality columns.
+\item
+  Two of these gaps are the large-table gap seen from another side. Without text columns, TabSil's error over TabPFN-3.5's on temporal splits is 1.006 below 100,000 training rows and 1.078 above; on tables with high-cardinality columns 1.001 and 1.048 (\code{training/\allowbreak{}docs/\allowbreak{}weakness-\allowbreak{}research-1-5.\allowbreak{}md} §4.1). 12 of the 22 large datasets have temporal splits.
+\item
+  The text gap is mostly the harness's input: here TabSil read text columns as categorical codes, while every compared method read the text embeddings of the benchmark's pipeline (\hyperref[app-C-6]{appendix C.6}).
+\item
+  \textbf{The group column.} On grouped splits TabSil and the pool are not scored on the same input. The benchmark package hands an external system the raw table (\code{External\allowbreak{}System\allowbreak{}Model}, \code{preprocess\_\allowbreak{}data =\allowbreak{} False}), and TabSil is run as one (\code{training/\allowbreak{}src/\allowbreak{}tabsil\_\allowbreak{}train/\allowbreak{}benchmarks/\allowbreak{}tabular/\allowbreak{}\_\allowbreak{}arena\_\allowbreak{}system.\allowbreak{}py}), without using the split metadata that names the group column. For the methods that the package prepares, its shared preprocessing drops the group column and, where a group has one label, adds per-group aggregates of the other features (\code{Group\allowbreak{}Aggregation\allowbreak{}Feature\allowbreak{}Generator}). A probe of the harness on the 17 grouped datasets that run confirms it: TabSil's estimator received the group column in all 17, as a categorical column in 16 and as a number in one, and in all 17 no test group occurs among the training rows. Every test row therefore carries a category that the context does not have, which TabSil's preprocessing encodes as missing. On the 6 datasets with one label per group the other methods read the aggregates, and TabSil only the raw column. Whether every entry of the pool was run through the shared preprocessing was not checked. What the column does for TabSil was measured for the companion document, with an arm that drops it before the model sees it on the 12 grouped datasets with a label per sample, at the setting of this run and paired with it per split. The error without the column is 1.013 times the error with it (interval 0.986 to 1.047; 4 datasets better without it, 8 worse). The three large grouped tables read 1.006 (\code{covertype}), 0.954 (\code{electric\_\allowbreak{}motor\_\allowbreak{}temperature\_\allowbreak{}prediction}) and 1.081 (\code{sepsis\_\allowbreak{}prediction\_\allowbreak{}1m}), 1.012 together. The interval includes 1: at this resolution the column neither gains nor costs TabSil on average, and the direction differs from table to table. The 6 datasets with one label per group were left as they are.
+\item
+  The TabPFN-3.5 report scores its own models with the group identifier passed as a categorical feature on grouped tasks whose labels vary within a group. It states that ``no other model gains from passing the group id in any encoding'' and that it tried this ``for the default model, not the tuned and ensembled version'' (\cite{r2} App. C.2.3). Whether the TabPFN-3.5 results of the harness's pool were scored that way was not checked. Its grouped-split Elo in the pool (1158) is nearer the value its report gives without the identifier (1187) than with it (1267), in another pool.
+\item
+  The run took 3 h 37 min on 8 H100. Per 1,000 rows it is among the fastest of the pool (fit 0.41 s, the fastest of 41; prediction 0.374 s, 11th), and slow only above 100,000 rows: the 39 splits of the 22 large datasets take 81\% of the time, 76 minutes for the one split of \code{maps\_\allowbreak{}router\_\allowbreak{}eta\_\allowbreak{}1m}.
+\end{itemize}
+
+\subsection{Other tabular benchmarks}\label{app-C-4}
+
+Each with the benchmark's own protocol and ranking code, TabSil added alone to the published results; none is a submission (\code{docs/\allowbreak{}benchmark-\allowbreak{}results.\allowbreak{}md}).
+
+%NEED 66
+\Needspace{66pt}
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=1.118\hsize\RaggedRight\arraybackslash}X >{\hsize=1.488\hsize\RaggedRight\arraybackslash}X >{\hsize=0.926\hsize\RaggedRight\arraybackslash}X >{\hsize=0.663\hsize\RaggedRight\arraybackslash}X l >{\hsize=0.805\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Other tabular benchmarks.}\label{tab:17}\\*
+\toprule
+\textbf{Benchmark} & \textbf{What it tests} & \textbf{TabSil 1.5} & \textbf{Place} & \textbf{TabPFN-3.5} & \textbf{Best entry} \\*
+\midrule
+\endfirsthead
+\multicolumn{6}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Benchmark} & \textbf{What it tests} & \textbf{TabSil 1.5} & \textbf{Place} & \textbf{TabPFN-3.5} & \textbf{Best entry} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+RamanBench v1 & 135 tasks on Raman spectra, up to 11,700 columns & Elo 1436 (+30/−28) & 10th of 72 & 1404 & Kumo-Tabular 1519 \\[2pt]
+STRABLE, TF-IDF board & 108 tables with string columns & median score 0.804 & 2nd to 4th of 18 & 0.790 & Kumo-Tabular 0.807 \\[2pt]
+MulTaBench text, Frozen-S & 40 tables with text columns & Elo 1602 (1521 to 1684) & 10th of 25 & 1630 & Causilo 1.5 1822 \\[2pt]
+MulTaBench image, Frozen-S & 40 tables with images & Elo 1743 (1677 to 1817) & 6th of 25 & 1739 & Causilo 1.5 1873 \\*[2pt]
+ScoringBench, 64 of 98 datasets & probabilistic regression (CRPS) & mean rank 14.6 & 11th of 69 & 12.2 & TabPFN-4 (API) 4.1 \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  Wide inputs are within reach of the 768-column members: on RamanBench the model is 10th of 72, ahead of TabPFN-3.5.
+\item
+  On ScoringBench, which scores the predictive distribution and not the point prediction, the model is 11th of 69, two places behind TabPFN-3.5.
+\end{itemize}
+
+\subsection{Other tasks with the same weights}\label{app-C-5}
+
+Zero-shot, with wrappers around the classifier and the regressor (\code{docs/\allowbreak{}task-\allowbreak{}results.\allowbreak{}md}).
+
+%NEED 97
+\Needspace{97pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.057\hsize\RaggedRight\arraybackslash}X >{\hsize=0.822\hsize\RaggedRight\arraybackslash}X >{\hsize=1.121\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Other tasks with the same weights, zero-shot.}\label{tab:18}\\*
+\toprule
+\textbf{Task} & \textbf{Benchmark} & \textbf{TabSil 1.5} & \textbf{Reference points} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Task} & \textbf{Benchmark} & \textbf{TabSil 1.5} & \textbf{Reference points} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Forecasting & fev-bench, 10 univariate tasks, 129 windows, SQL Elo & 1507 (+202/−157), 5th of 10 & Chronos-2 1841, TabPFN-TS-3 1752, TimesFM-2.5 1707, TabPFN-TS on TabPFN v2 1604, Chronos-Bolt 1458 \\[2pt]
+Outlier detection & ADBench, 12 tables, 3 seeds, mean AUROC & 0.665 & IsolationForest 0.722, TabPFN v2 extension 0.704; with a clean context TabSil 0.820, TabPFN v2 extension 0.847, IsolationForest 0.767 \\[2pt]
+Treatment effects & IHDP, 100 realizations, out-of-sample \(\sqrt{\text{PEHE}}\) & 0.53 ± 0.09 (S-learner) & EconML T-learner with gradient boosting 2.08 ± 0.33 \\*[2pt]
+Imputation & 10 OpenML tables, cells missing completely at random at 10\%, 30\%, 50\%, NRMSE & 0.542, 0.640, 0.741 & MissForest 0.616, 0.744, 0.863 \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  Forecasting is the weak task. The v1.2 weights read 1583 on the same windows, so the longer training of 1.5 made the forecaster worse (the ratio of the scaled quantile loss, 1.5 over v1.2, is 1.030 over the 10 tasks). \hyperref[app-D-9]{Appendix D.9} says why the formulation limits it and what the prior lacks.
+\item
+  Outlier detection is limited by the contaminated context, not by the density model: with only normal rows as context the model is within 0.01 of the best classical method, or above it, on 8 of 12 tables.
+\end{itemize}
+
+\subsection{Ablations along the development of the weights}\label{app-C-6}
+
+\textbf{Training length} (model card, ``Why these changes''; \code{training/\allowbreak{}docs/\allowbreak{}v2-top5-\allowbreak{}results.\allowbreak{}md}).
+
+%NEED 155
+\Needspace{155pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=1.472\hsize\RaggedRight\arraybackslash}X >{\hsize=1.036\hsize\RaggedRight\arraybackslash}X >{\hsize=1.067\hsize\RaggedRight\arraybackslash}X >{\hsize=0.425\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Training length: paired error ratios of the changes that led to the 1.5 weights.}\label{tab:19}\\*
+\toprule
+\textbf{Change} & \textbf{Read on} & \textbf{Error ratio \(G\) (95\% interval)} & \textbf{Datasets better} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Change} & \textbf{Read on} & \textbf{Error ratio \(G\) (95\% interval)} & \textbf{Datasets better} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Stage 1: 500,000 steps against 250,000 & TabArena 3-split, context capped at 1,024 rows & 0.986 (0.975 to 0.994) & 37 of 51 \\[2pt]
+Stage 2: 40,000 steps against v1.2's 10,000, with the longer stage 1 & TabArena, every split & 0.983 (0.968 to 0.993) & 45 of 51 \\*[2pt]
+Stage 3: 2,000 steps on tables of up to 60,000 rows & TabArena, every split & 0.9995 (0.998 to 1.000) & 25 of 51 \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  Stage 2's gain was complete after 30,000 steps: the last 10,000 changed nothing measurable (1.000, interval 0.999 to 1.001).
+\item
+  Stage 3 left TabArena level, also on its 15 datasets above 10,000 training rows (0.9987, interval 0.9966 to 1.0003), and its weights were not published. \hyperref[app-E]{Appendix E} reads them again on contexts of 200,000 rows, where they differ.
+\item
+  The recipe was run once, with one seed.
+\end{itemize}
+
+\textbf{What stage 2 buys.} The stage-1 weights, which saw tables of 1,024 rows only, against the 1.5 weights on every TabArena split (model card, ``Versions''):
+
+%NEED 84
+\Needspace{84pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{longtable}{@{}lllll@{}}
+\caption{Error of the stage-1 weights over that of the 1.5 weights on TabArena, by table size.}\label{tab:20}\\*
+\toprule
+\textbf{Training rows} & \textbf{Datasets} & \textbf{Error ratio, stage 1 over 1.5} & \textbf{Classification} & \textbf{Regression} \\*
+\midrule
+\endfirsthead
+\multicolumn{5}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Training rows} & \textbf{Datasets} & \textbf{Error ratio, stage 1 over 1.5} & \textbf{Classification} & \textbf{Regression} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Fewer than 2,000 & 18 & 1.00 & 1.00 & 1.00 \\
+2,000 to 10,000 & 18 & 1.20 & 1.13 & 1.65 \\*
+More than 10,000 & 15 & 1.36 & 1.16 & 1.86 \\
+\end{longtable}
+}
+
+Up to about 2,500 training rows the two are level; beyond, the stage-1 weights fall behind, most of all in regression. This is the first sign of the effect that \hyperref[app-E]{appendix E} analyses.
+
+\textbf{Ensemble size.} With the v1 weights on TabArena-Lite, 4 members cost 11 Elo and 1 member 81, and the prediction time falls from 0.81 to 0.49 and 0.19 s per 1,000 rows (evaluation runs \code{tabsil-\allowbreak{}main-arena-\allowbreak{}time-n\{4,2,1\}}).
+
+\textbf{Context length on large tables} (\code{training/\allowbreak{}docs/\allowbreak{}large-\allowbreak{}table-research.\allowbreak{}md} §3). The 22 BeyondArena datasets with at least 100,000 training rows, one random context shared by the 8 members, error against a 200,000-row context:
+
+%NEED 129
+\Needspace{129pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=0.869\hsize\RaggedRight\arraybackslash}X l >{\hsize=1.074\hsize\RaggedRight\arraybackslash}X >{\hsize=1.056\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Context length on the 22 large BeyondArena datasets, with the intervals.}\label{tab:21}\\*
+\toprule
+\textbf{Task} & \textbf{Datasets} & \textbf{10,000 rows} & \textbf{50,000 rows} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Task} & \textbf{Datasets} & \textbf{10,000 rows} & \textbf{50,000 rows} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Regression & 9 & 0.945 (0.890 to 0.992) & 0.939 (0.893 to 0.973), 9 of 9 better \\[2pt]
+Binary classification & 11 & 1.146 (1.070 to 1.257), 11 of 11 worse & 1.030 (0.991 to 1.086) \\*[2pt]
+Grouped splits, both tasks & 3 & 0.897 & 0.923 \\
+\end{xltabular}
+}
+
+Classification keeps gaining from rows up to 200,000. Regression does not: it is best near 50,000 rows and 6\% worse at 200,000. \hyperref[app-E]{Appendix E} traces this to the attention temperature.
+
+\textbf{Two inference options for large tables and text} (\code{training/\allowbreak{}docs/\allowbreak{}weakness-\allowbreak{}research-1-5.\allowbreak{}md} §3), both off by default:
+
+\begin{itemize}
+\tightlist
+\item
+  \emph{A context per member.} Above a cap, each member reads its own rows instead of one shared subsample. At 50,000 rows it is better than the shared context on 22 of 22 large datasets at the same cost (\(G\) 0.979, interval 0.962 to 0.990). With 50,000 rows for regression and 200,000 for classification the error on the 22 datasets falls by 3.4\% against the default (\(G\) 0.966, interval 0.939 to 0.986). With 50,000 rows for both tasks the 22 datasets take 6.7 times less time than with the default.
+\item
+  \emph{TF-IDF features for text columns.} In the BeyondArena run TabSil read text columns as categorical codes, while every compared method read the embeddings of the benchmark's pipeline. With TF-IDF features of its own the error on the 16 text tables falls by 10.5\% (\(G\) 0.895, interval 0.810 to 0.966).
+\item
+  \emph{Together.} The two compose. BeyondArena Elo goes from 1297 to 1331, 7th to 4th of 41; large tables 820 to 948, temporal splits 920 to 1059, text 1102 to 1280, high-cardinality columns 1052 to 1148. Temporal splits and high-cardinality columns move with the large-table option alone (920 to 978 and 1052 to 1108).
+\end{itemize}
+
+\textbf{The remaining gap on large tables.} TabSil's error over TabPFN-3.5's on the 22 large datasets is 1.077 with the default (1.123 on the 9 regression datasets), 1.040 with a context per member, and 1.020 with TF-IDF features as well. \hyperref[app-D-2]{Appendices D.2} and \hyperref[app-E]{E} are about the rest.
+
+\section{Comparison with other tabular foundation models}\label{app-D}
+
+Every statement about another model names the section of its paper where it was read for this report (the arXiv HTML of the listed version, read on 2026-12-06; \hyperref[app-G]{appendix G} lists the sections read and what was not read). A paper's silence in those sections is reported as ``not given in the sections read'', not as absence. Each axis ends with four lines: the difference, what it predicts, how that meets our measurements, and what is not known.
+
+\Needspace{111pt}
+\subsection{Tokens and the cell encoder}\label{app-D-1}
+
+%NEED 71
+\Needspace{71pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.455\hsize\RaggedRight\arraybackslash}X >{\hsize=0.545\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Cell tokens.}\label{tab:22}\\*
+\toprule
+\textbf{Model} & \textbf{Cell token} & \textbf{Source} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Model} & \textbf{Cell token} & \textbf{Source} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+TabPFN-3 & standardized value and NaN/Inf mask of 3 columns (circular shifts 0, 1, 3) through one linear layer & \cite{r1}, Figure 5 \\[2pt]
+TabPFN-3.5 & adds 32 learned Fourier frequencies of the value (``inspired by TabFM'') and the in-context ECDF rank in 4 harmonics; width 128; a bucketed ECDF so that its cache does not grow with the rows & \cite{r2} §3.1, Figure 8, §2.6 \\[2pt]
+TabFM & learned Fourier frequency banks, columns paired at offsets 0, 1, 3 & \cite{r8} §1 \\[2pt]
+TabICLv2 & repeated feature grouping by circular shifts, and the target added to the cells from the start & \cite{r3} §3, Figure 2 \\[2pt]
+LimiX-2 & an MLP per cell, one learned vector for a missing cell, the target in 4 slots & \cite{r6} Figure 2 \\*[2pt]
+TabSil 1.5 & TabPFN-3.5's encoder at width 256, with the target added to the training rows' cells & \hyperref[app-A-1]{appendix A.1} \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Difference.} None in kind from TabPFN-3.5. TabSil's cell tokens are twice as wide (256 with 4 CLS tokens, against 128 with 8), so a cell of the state costs twice the memory.
+\item
+  \textbf{Prediction.} The rank feature saturates outside the context's range, so the encoder separates out-of-range test values by the standardized value alone. This matters where test rows lie beyond the training rows: a running index in forecasting, a timestamp on a temporal split.
+\item
+  \textbf{Measurement.} On D1 (synthetic series with a trend) the forecast falls back toward the context instead of continuing (\code{forecast-\allowbreak{}research.\allowbreak{}md} §1.3). That agrees with the prediction but does not isolate the encoder: the prior's random splits predict the same (\hyperref[app-D-9]{appendix D.9}).
+\item
+  \textbf{Not known.} The effect of the ECDF features by themselves on any benchmark; TabPFN-3.5 reports no ablation of them in the sections read.
+\end{itemize}
+
+\Needspace{149pt}
+\subsection{Columns, rows and what must be held in memory}\label{app-D-2}
+
+%NEED 109
+\Needspace{109pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.074\hsize\RaggedRight\arraybackslash}X >{\hsize=1.349\hsize\RaggedRight\arraybackslash}X >{\hsize=0.577\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{The layout before the row ICL, and what each report says about large tables.}\label{tab:23}\\*
+\toprule
+\textbf{Model} & \textbf{Layout before the row ICL} & \textbf{What it says about large tables} & \textbf{Source} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Model} & \textbf{Layout before the row ICL} & \textbf{What it says about large tables} & \textbf{Source} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+TabICLv2 & column stage, then row stage (``chains'') & activations offloaded to CPU or disk; 1M × 500 in 450 s under 24 GB CPU and 50 GB GPU with disk offload; ``datasets with millions of samples remain challenging'' & \cite{r3} §3, §4.2, §8 \\[2pt]
+TabPFN-3 & 3 column layers (128 inducing points), then 3 row layers & row chunking: ``the inducing states are computed once over the full training set, chunked along the (independent) column dimension'', then rows are streamed in chunks; exact; it calls TabICLv2's offload a 250 GB or 4-times-slower alternative & \cite{r1} §2.4.1 \\[2pt]
+TabPFN-3.5 & the same family at row width 1,024 & ``All scale quadratically in the number of training rows for datasets larger than 128k rows'' & \cite{r2} §3.1, §2.6 \\[2pt]
+Kumo-Tabular & column and row attention alternate 4 (S) or 6 (M, L) times & ``Interleaving \ldots{} makes memory optimizations such as row chunking more expensive''; fitting memory is ``the table encoder, which holds one token per train cell in memory at once''; above 200K rows each estimator subsamples to 200K & \cite{r4} §2, §5, §8 \\*[2pt]
+TabSil 1.5 & 6 alternations, as Kumo-Tabular M and L & the cell state of the context rows on the GPU up to 16 GiB, on the host above & \hyperref[app-B-3]{appendix B.3} \\
+\end{xltabular}
+}
+
+Kumo-Tabular calls the interleaved encoder ``the most significant architectural improvement'' of its ablation (\cite{r4} §7), so the layout is not an accident to undo lightly. What it costs follows from one dependency. In a staged model, the summary of column \(j\) in column layer \(b\) depends on the cells of column \(j\) alone, because columns do not mix before the row stage. All summaries of a few columns can therefore be computed from all rows of those columns, and the memory is \(n \times (\text{columns in the chunk}) \times E\). In an interleaved model, the summary of column \(j\) in block \(b \ge 2\) depends on every column of every training row through row block \(b - 1\). Either the whole state of the training rows is kept between block pairs, or it is recomputed.
+
+Three exact ways to compute the summaries of \(B\) block pairs, and one approximation, with \(T_g\) the GPU time of one pass of the context rows through all pairs and \(S = 4 n c E\) bytes the state (\code{training/\allowbreak{}scripts/\allowbreak{}report\_\allowbreak{}checks/\allowbreak{}c03\_\allowbreak{}state\_\allowbreak{}cost.\allowbreak{}py}):
+
+%NEED 84
+\Needspace{84pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=1.074\hsize\RaggedRight\arraybackslash}X >{\hsize=1.074\hsize\RaggedRight\arraybackslash}X >{\hsize=0.853\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Ways to compute the column summaries of \(B\) interleaved block pairs.}\label{tab:24}\\*
+\toprule
+\textbf{Way} & \textbf{Time for the context rows} & \textbf{Memory for the state} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Way} & \textbf{Time for the context rows} & \textbf{Memory for the state} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+State on the GPU & \(T_g\) & \(S\) on the GPU (fits up to about 48 GB on an H100: 50,000 rows × 771 columns) \\[2pt]
+State on the host (today above 16 GiB) & \(T_g + r S\), with \(r\) the seconds of all \(2(B-1)\) copies per GB: 1.0 on a \code{GPU\_\allowbreak{}1x\allowbreak{}H100} node, 2.8 on a \code{GPU\_\allowbreak{}8x\allowbreak{}H100} node & \(S\) on the host \\[2pt]
+Recompute: for block \(b\), run the context rows again through pairs \(1..b-1\) in chunks and keep only the summaries & \(T_g (B + 1) / 2\), 3.5 passes for \(B = 6\) & one chunk \\*[2pt]
+Approximation: summaries from a subset of \(n_s\) rows, every row streamed once & \(T_g + T_g (n_s / n)(B - 1)/2\) & one chunk \\
+\end{xltabular}
+}
+
+With the measured constants, recomputing costs 0.92 s per GB of state against 1.0 or 2.8 s for the copies:
+
+%NEED 129
+\Needspace{129pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.632\hsize\RaggedRight\arraybackslash}X >{\hsize=0.666\hsize\RaggedRight\arraybackslash}X >{\hsize=0.702\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Time and host memory for the context rows of one member, by way.}\label{tab:25}\\*
+\toprule
+\textbf{Context (one member)} & \textbf{Host state} & \textbf{Recompute} & \textbf{Subset summaries (50,000 rows)} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Context (one member)} & \textbf{Host state} & \textbf{Recompute} & \textbf{Subset summaries (50,000 rows)} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+200,000 × 771 & 216 s on a 1x node, 500 s on an 8x node, 158 GB of host memory & 204 s, no host memory & 95 s \\[2pt]
+1,000,000 × 771 & 1,081 s and 790 GB of host memory (a 1x node has 266 GB) & 1,019 s & 327 s \\*[2pt]
+1,000,000 × 100 & 140 s, 102 GB & 132 s & 42 s \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Difference.} TabSil and Kumo-Tabular hold or recompute the full cell state of the context; the TabPFN-3 line and TabICLv2 can summarize a column from that column alone.
+\item
+  \textbf{Prediction.} For wide tables the context length is limited by memory before time, and the time above the GPU's capacity is copies, not computation.
+\item
+  \textbf{Measurement.} Agrees: on the widest table the host copies are 73\% of the context rows' wall time at 200,000 rows (\code{large-\allowbreak{}table-research.\allowbreak{}md} §2), and a million rows of 771 columns do not fit a node.
+\item
+  \textbf{Not known.} The recompute path is derived, not built: its 3.5 passes use the measured per-cell time, and whether chunked recomputation reaches that time is not measured. The error of summaries taken from a subset of rows is not measured either; it is the one approximation here, and it can be read against the exact path by inference alone.
+\end{itemize}
+
+\subsection{Attention temperature and the context length}\label{app-D-3}
+
+Every model of this family scales its attention logits with the number of keys, so that a query can still single out a few rows when the context grows (\hyperref[app-E-2]{appendix E.2}). The forms differ.
+
+%NEED 71
+\Needspace{71pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.546\hsize\RaggedRight\arraybackslash}X >{\hsize=0.916\hsize\RaggedRight\arraybackslash}X >{\hsize=0.538\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{How the attention logits are scaled with the number of keys.}\label{tab:26}\\*
+\toprule
+\textbf{Model} & \textbf{Scaling of the query} & \textbf{Where} & \textbf{Source} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Model} & \textbf{Scaling of the query} & \textbf{Where} & \textbf{Source} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+SSMax & \(q s_h \log n\) &  & as given in \cite{r3} §3 \\[2pt]
+TabICLv2 & \(q_{hi} \cdot b_{hi}(\log n) \cdot (1 + \tanh g_i(q_h))\) with two small MLPs \(b\) and \(g\) (QASSMax) & the column stage's summary and the row ICL & \cite{r3} §3, Figure 2 \\[2pt]
+TabPFN-3 & QASSMax & ``Stages 1 and 3, and in the many-class decoder'' & \cite{r1} §2 \\[2pt]
+Kumo-Tabular & QK-norm and learned scales under weight decay, which ``pulls the temperature coefficients \(\alpha_{h}\) toward zero''; its ablation ``replaces QASSMax with SSMax'' and adds ``bounded QASSMax along the row attention axis'' & row ICL; row attention & \cite{r4} §4, §7 \\[2pt]
+LimiX-2 & \(s_h = (1 + w_h \log n) \beta_h\) after QK normalization, \(w_h\) and \(\beta_h\) ``softly truncated by the tanh function'' & its attention over samples & \cite{r6} §2 \\[2pt]
+Causilo & QASSMax with both factors bounded and positive (``the output of \(f\) is unconstrained \ldots{} can therefore be negative or arbitrarily large'') &  & \cite{r7} §2.3 \\[2pt]
+Mitra-v2 & tried and dropped: ``Scaling the logit temperature with support length gave no reliable gain'' &  & \cite{r5}, appendix \\*[2pt]
+TabSil 1.5 & \(q a_h \log n\) after QK RMSNorm; the row blocks also gate by the query & column summary, row blocks, row ICL, decoder & \hyperref[app-A-6]{appendix A.6} \\
+\end{xltabular}
+}
+
+TabSil's form is the plainest: exactly proportional to \(\log n\), with no constant term and no bound. Two consequences. First, between the longest trained context and a test context the temperature of every head changes by the same factor, \(\log n_{\text{test}} / \log n_{\text{train}}\); a form with a constant term, \((1 + w \log n)\beta\), can learn a weaker dependence, and a bounded form caps it. Second, an MLP of \(\log n\) is not constrained outside the trained range of \(\log n\) at all, which is the weakness Causilo's bound addresses. None of the papers read reports regression error against context length beyond the trained length for its form, so which form extrapolates best is not known from the literature.
+
+On precision: Kumo-Tabular trains its regressors in FP16 in stage 1 because ``BF16 caused the first ICL layer's mean temperature coefficient to grow to about 30 times its FP16 value'' (\cite{r4} §4). In TabSil, trained in bf16 throughout, the same coefficient fell with training (\hyperref[app-A-6]{appendix A.6}). The growth is not present here.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Difference.} TabSil's temperature is exactly proportional to \(\log n\), with no constant term and no bound. The QASSMax forms are small MLPs of \(\log n\); LimiX-2 and Causilo bound theirs.
+\item
+  \textbf{Prediction.} From the longest trained context to a longer one, every head's temperature rises by the same factor, \(\log n_{\text{test}} / \log n_{\text{train}}\), and nothing limits it. The layers downstream then see attention sharper than any they were trained with.
+\item
+  \textbf{Measurement.} \hyperref[app-E]{Appendix E}. Giving a 50,000-row context the temperatures of 200,000 rows raises the regression error by 18\%, and capping the key count that the temperatures read removes the loss on long contexts without training.
+\item
+  \textbf{Not known.} How the other forms behave beyond their trained lengths. None of the papers read reports regression error against context length beyond the trained length.
+\end{itemize}
+
+\Needspace{111pt}
+\subsection{Output heads}\label{app-D-4}
+
+%NEED 71
+\Needspace{71pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.506\hsize\RaggedRight\arraybackslash}X >{\hsize=0.494\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Regression outputs.}\label{tab:27}\\*
+\toprule
+\textbf{Model} & \textbf{Regression output} & \textbf{Source} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Model} & \textbf{Regression output} & \textbf{Source} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+TabPFN-3 & a bar distribution; ``arbitrary quantiles are decoded at inference by inverting the predicted CDF'' & \cite{r1} §3 \\[2pt]
+TabPFN-3.5 & ``a predicted distribution over fixed bins''; classification ``by attention over the one-hot training labels'' & \cite{r2} §3.1 \\[2pt]
+TabICLv2 & 999 quantiles at the levels 0.001 to 0.999, pinball loss; the point estimate is the average of the quantiles; a distribution by sorting or isotonic regression & \cite{r3} §3 \\[2pt]
+Kumo-Tabular & 999 quantiles per estimator; per level the highest and lowest 20\% of the estimators are dropped; heavy-tailed targets in the prior from stage 3; ``trails density-native methods on ScoringBench rules that score the predicted density itself'' & \cite{r4} §5, §3, §9 \\[2pt]
+LimiX-2 & 5,000 ordered bins & \cite{r6} §2 \\[2pt]
+Mitra-v2 & the target discretized into 1,000 bins, each context target embedded by its bin & \cite{r5} §2 \\*[2pt]
+TabSil 1.5 & 999 quantiles, turned into 5,000 buckets on borders from the prior, mean per member & \hyperref[app-A-5]{appendices A.5} and \hyperref[app-B-2]{B.2} \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Difference.} TabSil trains Kumo-Tabular's and TabICLv2's head and reads it like a bar distribution. Four properties of that reading bound what it can predict: (i) the buckets are fine only between \(-4.34\) and \(4.22\) standard deviations of the context target, with one bucket of width 18 on each side; (ii) the distribution has no mass beyond \(\hat q_1\) and \(\hat q_{999}\); (iii) half of the members map their distribution back through an inverse that is clipped to the context's target range, so the mixture's median cannot exceed the context's largest target by more than a bucket (\code{v2-task-\allowbreak{}formulations.\allowbreak{}md} §3, step 7); (iv) the target code saturates (\hyperref[app-A-7]{appendix A.7}) and the prior clips targets at 4 standard deviations.
+\item
+  \textbf{Prediction.} Predictions stay within the context's target range; the mean of a heavy-tailed target is low by \(E[(Y - q_{999})^+]\), which is 0.5\% of the mean for a lognormal target with \(\sigma = 1\) and 7\% for \(\sigma = 2\) (\code{c04\_\allowbreak{}quantile\_\allowbreak{}tails.\allowbreak{}py}); the training loss cannot see the difference, since its quadrature of the CRPS over the 999 levels is within 0.1\% of the exact CRPS for a normal target (the same script).
+\item
+  \textbf{Measurement.} The range bound is measured: on D1 no forecast of the default recipe exceeds the context maximum by more than 0.14 where the truth is 14.1 above it (\code{v2-task-\allowbreak{}formulations.\allowbreak{}md} §3; \code{forecast-\allowbreak{}research.\allowbreak{}md} §3). The head is not a general weakness: regression is TabSil's stronger task on TabArena (Elo 2190 against 1854).
+\item
+  \textbf{Not known.} Whether heavy-tailed targets in the prior and an unclipped target code change the error on real tables with skewed targets (prices, durations). An opt-in prior with heavy-tailed targets exists in the repository and was never run.
+\end{itemize}
+
+\Needspace{175pt}
+\subsection{What the prior covers}\label{app-D-5}
+
+%NEED 135
+\Needspace{135pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=0.578\hsize\RaggedRight\arraybackslash}X >{\hsize=1.350\hsize\RaggedRight\arraybackslash}X >{\hsize=1.406\hsize\RaggedRight\arraybackslash}X >{\hsize=0.667\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{What the priors cover.}\label{tab:28}\\*
+\toprule
+ & \textbf{TabSil 1.5} & \textbf{Others} & \textbf{Source} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+ & \textbf{TabSil 1.5} & \textbf{Others} & \textbf{Source} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Generator & TabICLv2's graph SCM & Kumo-Tabular builds on the same generator and adds noisy measurements, correlated feature blocks, target relabeling, coarsened features, codes with more than 200 categories, missingness patterns & \cite{r4} §3, App. A \\[2pt]
+Too-hard and too-easy tables & graphs without a path and tables an ExtraTrees probe cannot predict are redrawn; too-easy tables are kept & TabICLv2: the same two filters. Kumo-Tabular: the same probe, and ``tables with at most 5\% of the baseline error are considered too easy'' & \cite{r3} §5; \cite{r4} A.6 \\[2pt]
+Target distribution & clipped at 4 standard deviations & Kumo-Tabular: heavy-tailed regression targets from stage 3 & \cite{r4} §3 \\[2pt]
+Time & none & TabPFN-3: ``we extend the SCM into a discrete-time Dynamic Structural Causal Model'', and out-of-distribution tasks ``moving from pure interpolation to extrapolation'' & \cite{r1} §2.5 \\[2pt]
+Groups & none & TabPFN-3.5: ``grouped data, where the test set is from a different group than the train set'' & \cite{r2} §3.3 \\[2pt]
+Rows & independent, split at random & Kumo-Tabular: ``Pretraining uses i.i.d. tables with at most 60K rows and therefore does not cover grouped or temporal dependencies, or longer contexts'' & \cite{r4} §9 \\*[2pt]
+What the prior is worth &  & TabAbax: ``improved prior alone yields +228 Elo for regression'' over TabICLv2 on TabArena & \cite{r9} §1 \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Difference.} TabSil's prior has no table whose test rows are not exchangeable with its context rows. TabPFN-3 and 3.5 train on such tables.
+\item
+  \textbf{Prediction.} Weakness where test rows lie beyond the context in time or in another group: temporal and grouped splits, and forecasting.
+\item
+  \textbf{Measurement.} Mixed, and the three cases differ.
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Temporal splits:} without text columns, TabSil is level with TabPFN-3.5 on BeyondArena's temporal tables under 100,000 rows (1.006) and behind above (1.078) (\code{weakness-\allowbreak{}research-1-5.\allowbreak{}md} §4.1). So that gap is size, not time.
+  \item
+    \emph{Grouped splits:} the three large grouped tables prefer short contexts and soft attention, in both tasks and whatever the weights (\hyperref[app-E-7]{appendix E.7}), measured with the group column among TabSil's features (\hyperref[app-C-3]{appendix C.3}). The BeyondArena paper reports the weakness for the field: ``only two properties are significant: more than 100k training rows \ldots{} and grouped splits'' (\cite{r11} App. D.4).
+  \item
+    \emph{Forecasting:} the prediction holds. Neither weights continue a trend, and 2,000 steps on tables split in the order of a column repair it (\code{forecast-\allowbreak{}research.\allowbreak{}md} §3).
+  \end{itemize}
+\item
+  \textbf{Not known.} What tables with temporal or grouped splits do to the error on ordinary tables when mixed into training. The mixed fine-tune was never run.
+\end{itemize}
+
+\Needspace{128pt}
+\subsection{Curriculum and compute}\label{app-D-6}
+
+%NEED 88
+\Needspace{88pt}
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.308\hsize\RaggedRight\arraybackslash}X >{\hsize=0.581\hsize\RaggedRight\arraybackslash}X >{\hsize=0.961\hsize\RaggedRight\arraybackslash}X >{\hsize=1.279\hsize\RaggedRight\arraybackslash}X >{\hsize=0.872\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Curricula and compute.}\label{tab:29}\\*
+\toprule
+\textbf{Model} & \textbf{Stage 1 (steps × tables, rows)} & \textbf{Stage 2} & \textbf{Stage 3} & \textbf{H100-h} & \textbf{Source} \\*
+\midrule
+\endfirsthead
+\multicolumn{6}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Model} & \textbf{Stage 1 (steps × tables, rows)} & \textbf{Stage 2} & \textbf{Stage 3} & \textbf{H100-h} & \textbf{Source} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+TabICLv2 & 500K × 64, 1,024 & 40K × 64, 400 to 10,240 & 10K × 64, 400 to 60K & about 588 per model (24.5 GPU-days) & \cite{r3} §4.1 \\[2pt]
+Kumo-Tabular-M & 500K × 128, 1,024 & 40K × 128, 400 to 10,240 & 12K × 128, 200 to 60K with fewer features on the longest tables & 1,935 + 946 + 749 (classifier) & \cite{r4} §4, Table 2 \\[2pt]
+Kumo-Tabular-L & 1M × 128 & 60K × 128 & 18K × 128 & 7,212 + 2,285 + 2,120 & the same \\[2pt]
+TabFM & four stages from 2,048 to 16,384 rows at constant tokens per step &  &  & not given & \cite{r8} Figure 3 \\[2pt]
+Mitra-v2 & context 160 to 5,120 rows; then fine-tuned per dataset at up to 8,192 or 20,480 rows &  &  &  & \cite{r5} §2.4, §3.5 \\[2pt]
+TabPFN-3, 3.5 & rows per stage not given in the sections read &  &  &  &  \\*[2pt]
+TabSil 1.5 & 500K × 256 (both tasks), 1,024 & 40K × 256, 400 to 10,240 & trial only: 2K × 256, 400 to 60K & 2,785 + 1,071 (+ 334 for the trial) & \hyperref[app-B-1]{appendix B.1} \\
+\end{xltabular}
+}
+
+Per task, TabSil saw as many stage-1 and stage-2 tables as Kumo-Tabular-M (64 million and 5.1 million). Stage 3 is the difference: none in the released weights, and 0.26 million tables per task in the trial, against 0.64 million for TabICLv2 and 1.5 million for Kumo-Tabular-M.
+
+What a stage is reported to be worth: for Kumo-Tabular, ``stage 2 adds 65 to 170 points, and stage 3 adds at most 23'' on TabArena and BeyondArena (\cite{r4} §7); for TabICLv2 on TALENT the average rank goes 9.94, 5.69, 5.41 over the stages, and on datasets above 10,000 samples 14.91, 5.50, 4.71 (\cite{r3} App. B). Both boards have few tables beyond the stage's own 60,000 rows, so neither number says what stage 3 does there. Kumo-Tabular's own remark is that ``larger context does not yet show a clear lift, potentially due to the global pretraining limit of 60K rows'' (§8).
+
+Mitra-v2's support sweep is the one published context-length curve read here: on its six largest regression tables (9,200 to 36,000 rows) error falls monotonically from a cap of 512 to 32,768 rows, 21\% in all, with checkpoints fine-tuned per dataset at up to 8,192 rows (\cite{r5} §3.6). That is at most 4 times the tuned length, a factor 1.15 in \(\log n\), where TabSil 1.5 does not lose either (50,000 rows are 1.20). It does not show that regression survives a factor of 24.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Difference.} The longest context in training: 8,293 rows for TabSil 1.5, 48,000 for TabICLv2 and Kumo-Tabular.
+\item
+  \textbf{Prediction} (H1, \hyperref[app-E-5]{appendix E.5}). TabSil 1.5 loses beyond about 50,000 rows; a stage 3 moves that point out by its longer contexts, whatever it does to TabArena.
+\item
+  \textbf{Measurement.} Agrees: the 2,000-step trial is level on TabArena (G 0.9995) and at 50,000-row contexts (1.007), removes the loss at 200,000 rows (G 0.9145 against 1.5 at 200,000), and loses again at 500,000 rows (\hyperref[app-E-7]{appendix E.7}).
+\item
+  \textbf{Not known.} How many steps a finished stage needs (the trial's halfway checkpoint already shows no loss at 200,000 rows), and what training rows beyond 60,000 add.
+\end{itemize}
+
+\Needspace{137pt}
+\subsection{Ensembles and the choice of context rows}\label{app-D-7}
+
+%NEED 97
+\Needspace{97pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.530\hsize\RaggedRight\arraybackslash}X >{\hsize=0.470\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Ensemble members and their contexts.}\label{tab:30}\\*
+\toprule
+\textbf{Model} & \textbf{Members and their contexts} & \textbf{Source} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Model} & \textbf{Members and their contexts} & \textbf{Source} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Kumo-Tabular & 8 estimators (S, M) or 16 (L); ``on datasets with more than 200K rows, each estimator subsamples its training set to 200K rows''; four monotone feature maps in turn, sign flips, column orders from a Latin square & \cite{r4} §5 \\[2pt]
+TabPFN-3.5 & 8 estimators ``that operate on distinct permutations of the dataset'', no other transformation & \cite{r2} §3.2 \\[2pt]
+Mitra-v2 & a prediction-time cap of 32,768 rows; ``picking the support rows by stratified or clustering-based selection did not help and sometimes hurt'' & \cite{r5} §3.5, appendix \\*[2pt]
+TabSil 1.5 & 8 members with four numeric transforms; one shared random subsample by default, or one context per member (\hyperref[app-C-6]{appendix C.6}) & \hyperref[app-B-2]{appendix B.2} \\
+\end{xltabular}
+}
+
+For an ensemble of \(M\) members with \(m\) of \(N\) rows each: a shared subsample leaves the subsample's variance unaveraged; disjoint contexts give the variance of \(Mm\) rows and the bias of \(m\) rows (\code{c02\_\allowbreak{}context\_\allowbreak{}sampling.\allowbreak{}py}: for a sample mean with 8 members and 50,000 of 1,000,000 rows the variance ratio is 0.079; for a local estimator the squared bias is unchanged and the variance falls to an eighth, while one context of \(Mm\) rows also lowers the bias).
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Prediction.} Per-member contexts are better than a shared one at equal cost wherever the subsample's variance matters, and cannot replace a longer context where the error is bias, that is, where rows near the query are scarce.
+\item
+  \textbf{Measurement.} Agrees on both counts: per-member contexts are better on 22 of 22 large datasets at equal cost (G 0.979), and classification still needs the long context (per member 200,000 rows beats 50,000 on the tables that gain from rows) (\code{large-\allowbreak{}table-research.\allowbreak{}md} §4).
+\item
+  \textbf{Not known.} Selection of context rows by similarity for these weights (not built). For a frozen TabPFN-3 with rows ranked by query-to-context attention, one study reports this: against the full context the log loss falls on four of five large classification tables, by 0.9\% to 87\%, and rises about 25-fold on the fifth; against the same number of random rows the selected rows are better by 65\%, 91\% and 3\% to 4\% on three of the tables; and on 15 TabArena datasets under the default ensemble two improve and two worsen, from −8.9\% on \code{wine\_\allowbreak{}quality} to +5.4\% on \code{SDSS17} (\cite{r15} §7, Tables 15 and 18). The selection and compression papers of the survey (CRUMB arXiv:2606.11473, TabDivER arXiv:2611.37302, QCOC arXiv:2610.11784) were not read for this report. Per-member contexts with the stage-3 weights at 200,000 rows are not measured.
+\end{itemize}
+
+\Needspace{175pt}
+\subsection{One model for two tasks, and the precision of training}\label{app-D-8}
+
+%NEED 135
+\Needspace{135pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=1.250\hsize\RaggedRight\arraybackslash}X >{\hsize=1.250\hsize\RaggedRight\arraybackslash}X >{\hsize=0.500\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Tasks per model, and the precision of training.}\label{tab:31}\\*
+\toprule
+\textbf{Model} & \textbf{Tasks} & \textbf{Precision} & \textbf{Source} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Model} & \textbf{Tasks} & \textbf{Precision} & \textbf{Source} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+TabPFN-3.5 & one checkpoint, ``trained jointly on classification and regression, with the task type supplied as an input''; to keep that stable it added QK-norm, a LayerNorm after the input encoding and an RMSNorm before the head & not given in the sections read & \cite{r2} §3.1 \\[2pt]
+Kumo-Tabular & a classifier and a regressor per size & ``Classifiers train in BF16 throughout; regressors use FP16 with dynamic loss scaling in the first stage and BF16 in later stages'' & \cite{r4} §4, Table 2 \\*[2pt]
+TabSil 1.5 & one model, the tasks alternating per step, sharing every temperature & bf16 throughout & \hyperref[app-B-1]{appendix B.1} \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Difference.} Like TabPFN-3.5 and unlike Kumo-Tabular, TabSil shares the trunk and the temperatures between the tasks.
+\item
+  \textbf{Prediction} (H4, \hyperref[app-E-6]{appendix E.6}). If regression wanted softer attention than classification, a shared \(a_h\) would be a compromise, and regression would gain from a lower temperature also within the trained length.
+\item
+  \textbf{Measurement.} Refuted. At 10,000 rows, inside the trained length, both a softer and a sharper temperature make regression worse (1.074 and 1.273, \hyperref[app-E-7]{appendix E.7}). On precision: the growth Kumo-Tabular guards against is absent (\hyperref[app-A-6]{appendix A.6}), also with AdamW on the scales (\code{v2-experiment-\allowbreak{}results.\allowbreak{}md}, ``Attention temperatures under OPTK'').
+\item
+  \textbf{Not known.} What separate models would be worth at equal compute; never run.
+\end{itemize}
+
+\subsection{Forecasting as regression on time features}\label{app-D-9}
+
+\code{Tab\allowbreak{}Sil\allowbreak{}Forecaster} follows TabPFN-TS: a row per time step, features of time, the target as the regression target, the horizon as test rows (\cite{r12} §3: ``we do not rely on lagged or auto-regressive features''). What this form can and cannot represent:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{The residual's memory is out of reach.} Write \(y_t = g(\varphi(t)) + r_t\) with a stationary residual of autocorrelation \(\rho_h\) at lag \(h\). A regression on \(\varphi(t)\) predicts 0 for \(r_{T+h}\) and leaves its whole variance; a forecaster that conditions on the last residual leaves \(1 - \rho_h^2\) of it. For an AR(1) residual with coefficient 0.9 that is 19\% of the variance at one step and 65\% at five. Features of time cannot recover this, whatever the prior; lags of the target, or attention over the series itself, can.
+\item
+  \textbf{A trend beyond the context's range} is representable (the index is a feature, and its standardized value keeps growing), but the answer there is set by training, and the prior never asks for it: under a random split a query lies beyond the context's largest value of a feature by a share \(\delta\) of its range with probability \((1-\delta)^{n+1}/(n+1)\), which is \(10^{-29}\) for D1's last step (\code{v2-task-\allowbreak{}formulations.\allowbreak{}md} §3). The head's reading then caps it (\hyperref[app-D-4]{appendix D.4}).
+\item
+  \textbf{No joint distribution over the horizon}: test rows do not see each other.
+\item
+  \textbf{One series per fit}: other series help only as rows of the same table.
+\end{itemize}
+
+The time-series models differ in exactly these points. Chronos-2 standardizes each series and applies \(\sinh^{-1}\), cuts it into patches, and lets a ``group attention'' layer share information across the series of a group (\cite{r13} §3). TabPFN-TS states its own limit: it ``does not extrapolate trends when future values fall outside the range of the conditioning set'' (\cite{r12} §6.1).
+
+The wrapper of TabPFN-TS has moved since TabSil's forecaster copied it (\code{tabpfn-\allowbreak{}time-series} CHANGELOG, read 2026-12-06):
+
+%NEED 84
+\Needspace{84pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=0.748\hsize\RaggedRight\arraybackslash}X >{\hsize=0.516\hsize\RaggedRight\arraybackslash}X >{\hsize=1.735\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{TabSil's forecaster and the current TabPFN-TS wrapper.}\label{tab:32}\\*
+\toprule
+ & \textbf{TabSil forecaster} & \textbf{TabPFN-TS 1.4.0} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+ & \textbf{TabSil forecaster} & \textbf{TabPFN-TS 1.4.0} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Default model & the TabSil weights & the general TabPFN-3.5 checkpoint (since 1.3.0); the fine-tuned TabPFN-TS-3 checkpoint only by \code{model\_\allowbreak{}path} \\[2pt]
+Context & last 4,096 steps & 32,768 (since 1.1.0) \\[2pt]
+Seasonal periods from the FFT & 5 & 12 (since 1.1.0) \\[2pt]
+Known covariates & as columns & also their lags (1 and one season) and a trailing mean (\code{Known\allowbreak{}Covariate\allowbreak{}Lag\allowbreak{}Feature}, added in 1.4.0 ``as the first default TabPFN-TS feature'') \\*[2pt]
+Lags of the target & none & none \\
+\end{xltabular}
+}
+
+The longer context was measured for TabSil and gave nothing (0.996 on the suite; \code{forecast-\allowbreak{}research.\allowbreak{}md}). The 12 periods and the covariate lags are not measured.
+
+Where the tabular line stands on fev-bench (100 tasks, skill over Seasonal Naive). In the TabPFN-3 report, as of 2026-05, the SQL skill is 39.6 for TabPFN-TS on TabPFN v2, 43.1 for TabPFN-TS-3 and 47.3 for Chronos-2 (\cite{r1} Table 1). ``TabPFN-TS'' names the wrapper, and each of these values belongs to the model that the wrapper loaded. TabPFN-TS-3 is the wrapper with a checkpoint ``fine-tuned on synthetic time-series data'' (§3.3; its recipe is not published). The general TabPFN-3.5 checkpoint in the same wrapper, run with the settings of the TabPFN-TS-3 entry (a context of 32,768 steps and 12 seasonal periods), ``places sixth, 1.1 points above TabPFN-TS-3 \ldots{} with no time-series finetuning'' among 29 methods (\cite{r2} App. C.6). Its Figure 21 gives both skills: 44.2 (SQL) and 31.8 (MASE), against 43.1 and 30.6 for TabPFN-TS-3 and 48.7 and 37.4 for TimesFM-3, the first of that field. The wrapper's default has followed: ``Default model is now TabPFN-3.5 in both \code{LOCAL} and \code{CLIENT} mode. \code{LOCAL} mode previously pinned the finetuned TabPFN-TS-3 checkpoint'' (CHANGELOG, 1.3.0 of 2026-09-16). So the TabPFN-TS of today runs a general tabular checkpoint by default, as TabSil's forecaster does, and not the fine-tuned one that the 43.1 belongs to.
+
+The board has moved since. The benchmark's repository \cite{r22} holds the result files of 67 methods and of Seasonal Naive (commit of 2026-12-05). Recomputed from them in the way of the repository's \code{leaderboard} function (per task the error over that of Seasonal Naive, clipped to 0.01 and 100, a missing task counted as Seasonal Naive, and one minus the geometric mean over the tasks), the SQL and MASE skills are 53.5 and 43.0 for Chronos-3 (Large), the first of the 67; 49.0 and 37.8 for TimesFM-3 (25th); 47.3 and 35.5 for Chronos-2 (33rd); 43.1 and 30.6 for TabPFN-TS-3 (45th); and 41.5 and 29.8 for TabPFN-TS on TabPFN v2 (50th, on 99 of the 100 tasks), which differs from the 39.6 of 2026-05. The recomputation leaves out the leaderboard's treatment of models that were trained on a task's dataset; none of the five methods named here is marked as such on any task. The leaderboard page itself was not read.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Difference.} TabSil's general weights have no temporal structure in their prior; TabPFN-3.5's have, and need no forecasting fine-tune to match the one TabPFN-3 needed.
+\item
+  \textbf{Prediction.} The gap to the TabPFN-TS line closes with temporal splits in training; the gap from that line to the time-series models (4 skill points from TabPFN-TS-3 to Chronos-2, and 10 to Chronos-3 (Large) in the current files) is the formulation's and does not.
+\item
+  \textbf{Measurement.} The first half agrees: the sorted-split pilot gives SQL ratios of 0.943 and 0.936 against 1.5 and reaches TabPFN-TS (v2)'s Elo on the 10-task suite (1584 and 1605 against 1604) (\code{forecast-\allowbreak{}research.\allowbreak{}md} §3, §4.1). The second half is not tested.
+\item
+  \textbf{Not known.} Whether one set of weights can hold both (the mixed fine-tune); what lags of the target or the 12 periods add in TabSil's wrapper; anything beyond the 10 tasks, whose Elo interval is ±150 to ±230.
+\end{itemize}
+
+\Needspace{117pt}
+\subsection{The axes in one table}\label{app-D-10}
+
+%NEED 77
+\Needspace{77pt}
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=0.899\hsize\RaggedRight\arraybackslash}X >{\hsize=1.062\hsize\RaggedRight\arraybackslash}X >{\hsize=1.090\hsize\RaggedRight\arraybackslash}X >{\hsize=0.949\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{The comparison in one table.}\label{tab:33}\\*
+\toprule
+\textbf{Axis} & \textbf{Difference} & \textbf{What it predicts} & \textbf{Measurement} & \textbf{Open} \\*
+\midrule
+\endfirsthead
+\multicolumn{5}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Axis} & \textbf{Difference} & \textbf{What it predicts} & \textbf{Measurement} & \textbf{Open} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Cell encoder & none in kind (TabPFN-3.5's, twice as wide) & rank features saturate beyond the context's range & D1 agrees, not isolated & effect of ECDF features alone \\[2pt]
+Column/row layout & interleaved: the whole context state is needed between block pairs & wide large tables are bound by memory and copies & 73\% of the time is copies; 1M × 771 does not fit & the recompute path and subset summaries are not built \\[2pt]
+Temperature and length & \(a_h \log n\), no constant, no bound; trained to 8,293 rows & regression loses far beyond the trained range; classification degrades gracefully & the temperature alone costs 18\%; a cap of the key count, or the stage-3 weights, remove the loss; classification needs its temperature & the other forms beyond their trained lengths; why grouped tables want softer attention \\[2pt]
+Output head & quantiles read as buckets, clipped inverse, saturating target code & predictions stay in the context's target range & D1's cap measured; TabArena regression is strong & heavy-tailed targets \\[2pt]
+Prior & no time, no groups, targets within 4 sd & weak where test rows are not exchangeable & forecasting yes; temporal splits are mostly size; grouped splits are their own effect & mixed training \\[2pt]
+Curriculum & no stage 3 & the loss point moves with the trained length & agrees: gone at 200,000 rows, back at 500,000 & steps and rows needed \\[2pt]
+Ensemble & shared or per-member subsamples & per-member recovers variance, not bias & 22 of 22; classification still needs rows & similarity selection \\[2pt]
+Tasks and precision & one model, shared temperatures, bf16 & regression may want its own temperature & refuted at 10,000 rows & separate models \\*[2pt]
+Forecasting & time features only, one series, no lags & the gap to TabPFN-TS closes with temporal splits; the gap to series models does not & the first half measured & the second half \\
+\end{xltabular}
+}
+
+\section{The context-length study in full}\label{app-E}
+
+\hyperref[app-C-6]{Appendix C.6} shows that regression gets worse on long contexts where classification keeps improving. This appendix is the full study behind \hyperref[sec-6]{section 6}. It derives what the temperature of \hyperref[app-A-6]{appendix A.6} does as the context grows (E.1 to E.4), states the hypothesis that it causes the loss (E.5), tests it against four alternatives with inference-only experiments on existing weights (E.6 and E.7), and restates the decision rule that was fixed for each experiment before it ran (E.8). \hyperref[sec-6]{Section 6} reports the arms on the released weights. The arms on the weights of the stage-3 trial of \hyperref[app-B-1]{appendix B.1}, which are not part of the model, are reported here only: arm (c) of the first experiments and the further experiments that use those weights.
+
+\subsection{The logit}\label{app-E-1}
+
+From \hyperref[app-A-6]{appendix A.6}: the logit of key \(i\) is \(s_i = \tau c_i\) with \(c_i = \cos(q, k_i) \in [-1, 1]\) and \(\tau = \gamma_h \log n\), \(\gamma_h = 8 a_h\). So \(e^{s_i} = n^{\gamma_h c_i}\): a key's unnormalized weight is a power of the number of keys.
+
+\subsection{A fixed set of relevant keys: dilution}\label{app-E-2}
+
+Let \(k\) keys be relevant with cosine \(c_r\) and the other \(n - k\) have cosine \(c_0\), with gap \(\Delta = c_r - c_0\). The attention mass on the relevant keys is
+\[
+m(n) = \frac{k n^{\gamma_h c_r}}{k n^{\gamma_h c_r} + (n - k) n^{\gamma_h c_0}} = \frac{1}{1 + \frac{n - k}{k} n^{-\gamma_h \Delta}}
+\]
+
+For fixed \(k\), \(m(n) \to 1\) if \(\gamma_h \Delta > 1\) and \(m(n) \to 0\) if \(\gamma_h \Delta < 1\). With a temperature that does not grow with \(n\), the mass is \(1 / (1 + (n-k) e^{-\tau \Delta} / k) \to 0\) for every gap. This is the dilution that a factor \(\log n\) exists to prevent (SSMax, as quoted in \cite{r3} §3: the factor ``counteracts the linear growth of the softmax denominator''). With the learned values (\code{c01\_\allowbreak{}attention\_\allowbreak{}length.\allowbreak{}py}):
+
+%NEED 97
+\Needspace{97pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=0.978\hsize\RaggedRight\arraybackslash}X l l >{\hsize=1.022\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{The cosine gap above which a head keeps a fixed set of relevant keys as the context grows.}\label{tab:34}\\*
+\toprule
+\textbf{Head} & \textbf{\(a_h\)} & \textbf{\(\gamma_h\)} & \textbf{Keeps a fixed set of keys if the cosine gap exceeds} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Head} & \textbf{\(a_h\)} & \textbf{\(\gamma_h\)} & \textbf{Keeps a fixed set of keys if the cosine gap exceeds} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Mean row ICL head & 0.198 & 1.58 & 0.63 \\
+Largest row ICL head & 0.722 & 5.8 & 0.17 \\*
+Mean head of the first row ICL layer & 0.056 & 0.45 & 2.2 (never: a gap is at most 2) \\
+\end{xltabular}
+}
+
+So the first row ICL layer averages over the context whatever its length, and only the sharper heads of later layers can hold on to a fixed handful of rows.
+
+\subsection{A relevant set that grows with the context: sharpening}\label{app-E-3}
+
+If the rows near a query are a share \(\rho\) of the context (rows drawn independently, as in the prior), \(k = \rho n\) and
+\[
+m(n) = \frac{1}{1 + \frac{1 - \rho}{\rho} n^{-\gamma_h \Delta}} \to 1 \quad \text{for every } \gamma_h \Delta > 0
+\]
+
+For \(\rho = 1\%\) and \(\gamma_h \Delta = 0.3\) the mass is 0.07 at 1,000 keys, 0.13 at 8,293, 0.28 at 200,000 and 0.39 at a million. A temperature proportional to \(\log n\) makes every head with a positive \(a_h\) more selective as the context grows, without limit, also where no dilution threatened.
+
+How many keys remain is the effective number \(n_{\text{eff}} = (\sum_i w_i)^2 / \sum_i w_i^2\). Two toy models bracket it (\code{c01\_\allowbreak{}attention\_\allowbreak{}length.\allowbreak{}py}; both are assumptions about how the cosines are spread, not properties of the model):
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Independent Gaussian scores}, \(c_i \sim N(0, s^2)\): \(n_{\text{eff}} = n e^{-(\gamma_h s \log n)^2}\) while \(\gamma_h s \log n\) is small against \(\sqrt{\log n}\); the share \(n_{\text{eff}}/n\) falls faster than any power of \(n\), and beyond \(\log n_c = 2/(\gamma_h s)^2\) a handful of keys carry the sum whatever \(n\) is (the freezing of a random-energy model). For \(\gamma_h s = 0.12\): \(n_{\text{eff}}/n\) = 0.50, 0.30, 0.15, 0.06 at \(10^3\) to \(10^6\) keys. With the temperature fixed at its value for 8,293 keys instead, \(n_{\text{eff}}/n\) stays at 0.31.
+\item
+  \textbf{Keys on a manifold of dimension \(p\)} (uniform on a sphere, the query on it): the kernel \(e^{\tau \cos}\) has width \(\tau^{-1/2}\) and \(n_{\text{eff}} \propto n \tau^{-p/2}\): it grows almost in proportion to \(n\), and nothing freezes.
+\end{itemize}
+
+Which of the two a head resembles is an empirical matter. \hyperref[app-E-7]{Appendix E.7} measures \(n_{\text{eff}}\) per layer and head at 10,000, 50,000 and 200,000 rows.
+
+\subsection{Why classification and regression can differ}\label{app-E-4}
+
+The two outputs read the attention differently.
+
+\begin{itemize}
+\tightlist
+\item
+  The classification output is a convex combination of the context's labels (\hyperref[app-A-5]{appendix A.5}). Whatever the attention weights are, at any \(n\), it is a probability vector made of observed labels. If the attention is sharper than it was in training, the estimate is that of fewer neighbours: more variance, but still a nearest-neighbour estimate, and more rows put nearer neighbours within reach.
+\item
+  The regression output is a linear map of the test row's final vector. That vector is the result of 24 layers of attention-weighted sums of values, and nothing constrains the quantiles to lie among the context's targets. The linear head was fitted to the distribution of final vectors that contexts of at most 8,293 rows produce. A shift in the sharpness of 24 layers shifts that distribution, and the head extrapolates.
+\end{itemize}
+
+So the same shift should cost regression more than classification, and classification should keep its gain from more rows. The records agree in sign for both: on the large tables regression is 6\% worse at 200,000 rows than at 50,000, and classification improves from 10,000 to 50,000 to 200,000 rows (\hyperref[app-C-6]{appendix C.6}). \hyperref[app-E-7]{Appendix E.7} tests the mechanism for both tasks.
+
+\subsection{The temperature beyond its trained range}\label{app-E-5}
+
+The parametrization contains \(n\) explicitly in one place, the temperature, in the column summaries, the row ICL and the decoder. Everything else sees \(n\) only through the set of keys. The trained range of \(\log n\) ends at 9.02:
+
+%NEED 84
+\Needspace{84pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{longtable}{@{}llllll@{}}
+\caption{Context lengths against the trained range of three sets of weights.}\label{tab:35}\\*
+\toprule
+\textbf{Weights} & \textbf{Longest trained context} & \textbf{50,000 rows} & \textbf{200,000} & \textbf{500,000} & \textbf{1,000,000} \\*
+\midrule
+\endfirsthead
+\multicolumn{6}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Weights} & \textbf{Longest trained context} & \textbf{50,000 rows} & \textbf{200,000} & \textbf{500,000} & \textbf{1,000,000} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Stage 1 only & 921 rows (\(\log n\) = 6.83) & 1.58 & 1.79 & 1.92 & 2.02 \\
+1.5 (stage 2) & 8,293 (9.02) & 1.20 & 1.35 & 1.45 & 1.53 \\*
+Stage-3 trial & 48,600 (10.79) & 1.00 & 1.13 & 1.22 & 1.28 \\
+\end{longtable}
+}
+
+(the factor by which \(\log n\), and with it every temperature, exceeds its largest trained value).
+
+\textbf{The hypothesis (H1).} Beyond the trained range the attention is sharper than anything the rest of the network was trained with, and the regression readout pays for it. What the development records showed before the experiments of this appendix:
+
+\begin{itemize}
+\tightlist
+\item
+  The same weights with and without a cap. The stage-1 weights of v1 read with the context capped at 1,024 rows against the full context: regression error 0.873 (the full context is worse), classification 1.357 (the full context is better), pooled over 99 datasets (\code{v2-experiment-\allowbreak{}results.\allowbreak{}md}, phase 0.2).
+\item
+  More training makes it worse beyond the trained length. Within stage 1, from 25,000 to 250,000 steps, regression improves on tables of at most 1,100 rows (0.96) and gets worse on tables above 2,500 rows (1.68) (\code{v2-experiment-\allowbreak{}plan.\allowbreak{}md} §1.2). The better the network is fitted to its length, the more it loses beyond it.
+\item
+  The 1.5 weights: regression is best near 50,000 rows (\hyperref[app-C-6]{appendix C.6}).
+\item
+  Where the loss sets in. The stage-1 weights are level with 1.5 up to about 2,500 rows, a factor 1.15 in \(\log n\) (\code{v2-top5-\allowbreak{}results.\allowbreak{}md}, ``the stage-1 end with the full context''; this compares two sets of weights, so the lengths are mixed with the training); the 1.5 weights are best near 50,000 rows, 1.20. These are two points. Read as a rule (``the loss begins near 1.2 times the trained \(\log n\)''), they would put the stage-3 weights' best context near 420,000 rows. That is a guess with two points behind it.
+\end{itemize}
+
+\textbf{An identity that separates the temperature from the information.} If every context row appears \(k\) times, every softmax over the context has each key \(k\) times, and
+\[
+\frac{\sum_{\text{copies}} e^{s_i}}{\sum_j k e^{s_j}} = \frac{e^{s_i}}{\sum_j e^{s_j}}
+\]
+so every attention output over the context is that of the rows taken once: in the column summaries, in the row ICL (copies of a row have equal vectors, by induction over the layers) and in the decoder. The cell statistics (mean, standard deviation, midranks) do not change under repetition either. The one thing that changes is the number of keys the temperature reads, \(kn\) instead of \(n\). So a context of \(n\) rows with the temperature of \(kn\) keys is exactly a context of \(n\) rows repeated \(k\) times: the information of \(n\) rows at the sharpness of \(kn\) (tested in float64 on a small model for \(k = 2, 3\), both tasks: \code{training/\allowbreak{}tests/\allowbreak{}test\_\allowbreak{}report\_\allowbreak{}diagnostics.\allowbreak{}py}). Arm (b) of \hyperref[app-E-6]{appendix E.6} uses it to change the temperature of a context without changing its rows.
+
+\subsection{Experimental design}\label{app-E-6}
+
+Every experiment of this appendix is inference with existing weights; nothing is trained. The expectation and the decision rule of each were written down before it ran. \hyperref[app-E-8]{Appendix E.8} lists them with their outcomes, including the two cases where a result missed its rule's threshold by a hair.
+
+\textbf{Setting.} BeyondArena, five of its nine large regression datasets: \code{rossmann\_\allowbreak{}store\_\allowbreak{}sales} (3 splits), \code{electric\_\allowbreak{}motor\_\allowbreak{}temperature\_\allowbreak{}prediction}, \code{climate\_\allowbreak{}model\_\allowbreak{}weather\_\allowbreak{}forecasting\_\allowbreak{}1m}, \code{mercari\_\allowbreak{}price\_\allowbreak{}suggestion\_\allowbreak{}1m} and \code{allstate\_\allowbreak{}claims\_\allowbreak{}severity} (1 split each); 7 splits. One H100 per run, seed 0, one random context per fit shared by the 8 members, the 1.5 weights unless stated. With the same seed an arm draws the same context rows and the same member seeds as its reference, so the two differ only in what the arm changes. The other four large regression datasets were left out of the first experiments, three for their cost or because the context length hardly moves them and one because its contexts are shorter than 200,000 rows; \hyperref[app-E-7]{appendix E.7} adds them.
+
+\textbf{References.} The error is the RMSE, and the unit is \(G\) of \hyperref[app-C-1]{appendix C.1} over the five datasets.
+
+%NEED 131
+\Needspace{131pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=0.862\hsize\RaggedRight\arraybackslash}X >{\hsize=1.138\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{The reference contexts of the 1.5 weights on the five datasets.}\label{tab:36}\\*
+\toprule
+\textbf{Context of the 1.5 weights} & \textbf{Error against the 200,000-row control} \\*
+\midrule
+\endfirsthead
+\multicolumn{2}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Context of the 1.5 weights} & \textbf{Error against the 200,000-row control} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+200,000 rows (the control: the BeyondArena run of \hyperref[app-C-3]{appendix C.3}) & 1 \\[2pt]
+50,000 rows & \textbf{0.913}: rossmann 0.784, \code{electric\_\allowbreak{}motor} 0.895, climate 0.960, mercari 0.960, allstate 0.982 \\[2pt]
+10,000 rows & 0.918: 0.855, 0.767, 1.000, 0.994, 0.998 \\*[2pt]
+50,000 rows, seed 1 against seed 0 & 1.008 (rossmann 1.050, the others within 0.5\%) \\
+\end{xltabular}
+}
+
+So on these five the 200,000-row context is 9.5\% worse than the 50,000-row one. The \textbf{recovery} of an arm read at 200,000 rows is \(\rho = \ln G_{\mathrm{arm}} / \ln 0.913\): 1 means the arm at 200,000 rows is as good as 50,000 rows, 0 that it changes nothing.
+
+\textbf{Resolution.} Same-seed pairs have no seed noise, but any change of the computation moves every dataset a little, and a reseed moves \(G\) by 0.8\% (rossmann by 5\%). A change is read as an effect when \(G\) moves by more than 1\%, and a single dataset when it moves by more than 3\% (5\% for rossmann). The effect to explain is 9.5\%.
+
+\textbf{Hypotheses.}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{H1, the temperature beyond its trained range} (\hyperref[app-E-5]{appendix E.5}). The trained range ends at 8,293 context rows; 200,000 rows put every temperature at 1.35 times its largest trained value.
+\item
+  \textbf{H2, precision.} bf16 rounding in an attention over 200,000 keys.
+\item
+  \textbf{H3, the code path.} At 200,000 rows the wider tables keep the cell state on the host and the larger attentions may run on another kernel than at 50,000 rows.
+\item
+  \textbf{H4, one temperature for two tasks.} The row ICL's \(a_h\) is shared by classification and regression; regression might want softer attention at every length.
+\item
+  \textbf{H5, distribution shift.} On temporal and grouped splits the test rows differ from the training rows, and sharper attention fits the training rows' local structure more closely. Against it from the start: the two random-split tables also prefer 50,000 rows.
+\end{itemize}
+
+\textbf{Arms and what each hypothesis predicts} (``recovers'' means \(\rho\) clearly above 0, ``worse'' a \(G\) clearly above 1 against the arm's reference).
+
+%NEED 111
+\Needspace{111pt}
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=1.169\hsize\RaggedRight\arraybackslash}X >{\hsize=1.499\hsize\RaggedRight\arraybackslash}X >{\hsize=0.832\hsize\RaggedRight\arraybackslash}X l l >{\hsize=0.875\hsize\RaggedRight\arraybackslash}X >{\hsize=0.625\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{The arms of the first experiments, and what each hypothesis predicts.}\label{tab:37}\\*
+\toprule
+\textbf{Arm} & \textbf{Context} & \textbf{H1} & \textbf{H2} & \textbf{H3} & \textbf{H4} & \textbf{H5} \\*
+\midrule
+\endfirsthead
+\multicolumn{7}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Arm} & \textbf{Context} & \textbf{H1} & \textbf{H2} & \textbf{H3} & \textbf{H4} & \textbf{H5} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+(a3) the key count that the temperatures read is capped at 8,293 in the row ICL and the column summaries & 200,000 & recovers & no change & no change & recovers & recovers on temporal and grouped tables only \\[2pt]
+(a1) the cap in the row ICL only & 200,000 & part of (a3) & no change & no change & as (a3) & as (a3) \\[2pt]
+(a2) the cap in the column summaries only & 200,000 & the rest of (a3) & no change & no change & small & as (a3) \\[2pt]
+(b) a 50,000-row context with the temperatures of 200,000 rows (by the identity of \hyperref[app-E-5]{appendix E.5}, each context row repeated 4 times) & 50,000 & worse, toward the control & no change & no change & worse & worse on temporal and grouped tables \\[2pt]
+(c) the stage-3 trial's weights, trained to 48,600 context rows & 200,000 & recovers: 200,000 rows are 1.13 times their trained \(\log n\), not 1.35 & no change & no change & no change & no change \\[2pt]
+every \(a_h\) times 0.8, and times 1.25 & 10,000 & no gain at either & no change & no change & 0.8 is better & no gain \\*[2pt]
+a probe of the row ICL: the effective number of keys per layer and head for 64 test rows & 10,000, 50,000, 200,000 & \(n_{\mathrm{eff}} / n\) falls with \(n\) &  &  &  &  \\
+\end{xltabular}
+}
+
+Checks of H2 (the whole forward pass in float32) and H3 (the state on the GPU, another attention kernel) were planned and not run: arms (a3) and (c) go through the same code path in the same precision as the control and show no loss, which closes both.
+
+\textbf{Further experiments}, added as the first results came in, each with its rule in \hyperref[app-E-8]{appendix E.8}: the cap at 20,000 and at 50,000 keys; the stage-3 weights at 50,000 and at 500,000 rows, at 500,000 rows with a cap, and at the trial's halfway checkpoint; the probe with the stage-3 weights; both remedies on six large classification datasets; the cap on the four regression datasets left out; the cap on TabArena; the capped model at 500,000 rows and at all rows; a context of 200,000 rows per member with the cap against one of 50,000 rows per member; and softer attention on BeyondArena's grouped datasets.
+
+\textbf{Implementation.} \code{training/\allowbreak{}scripts/\allowbreak{}eval.\allowbreak{}py --log-n} rescales or caps the key count that the temperatures of a group of attentions read (row ICL, column summaries, decoder, row blocks), and \code{--attention-\allowbreak{}stats} records the probe (\code{training/\allowbreak{}scripts/\allowbreak{}report\_\allowbreak{}checks/\allowbreak{}diagnostics.\allowbreak{}py}). Both are off by default and leave the default evaluation's fingerprint unchanged. That a cap equals a repetition of the context is tested in float64 on a small model (\code{training/\allowbreak{}tests/\allowbreak{}test\_\allowbreak{}report\_\allowbreak{}diagnostics.\allowbreak{}py}).
+
+\textbf{Compute.} 27 runs on one H100 each, 16.0 H100-hours in all by the job records.
+
+\subsection{Results}\label{app-E-7}
+
+Every split ran in every experiment; none failed or was imputed. A run with the control's setting reproduces the control's errors bit for bit on another node type.
+
+Error over the 200,000-row control of the 1.5 weights:
+
+%NEED 79
+\Needspace{79pt}
+{\scriptsize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=1.777\hsize\RaggedRight\arraybackslash}X >{\hsize=0.780\hsize\RaggedRight\arraybackslash}X >{\hsize=1.145\hsize\RaggedRight\arraybackslash}X >{\hsize=1.268\hsize\RaggedRight\arraybackslash}X >{\hsize=0.732\hsize\RaggedRight\arraybackslash}X >{\hsize=0.805\hsize\RaggedRight\arraybackslash}X >{\hsize=0.855\hsize\RaggedRight\arraybackslash}X >{\hsize=0.883\hsize\RaggedRight\arraybackslash}X >{\hsize=0.754\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Error over the 200,000-row control of the 1.5 weights, by arm and dataset.}\label{tab:38}\\*
+\toprule
+\textbf{Dataset} & \textbf{1.5 at 50,000 rows} & \textbf{1.5 at 10,000} & \textbf{(b) 50,000 rows, temperature of 200,000} & \textbf{(a3) both capped} & \textbf{(a1) row ICL capped} & \textbf{(a2) summaries capped} & \textbf{(c) stage 3 at 200,000} & \textbf{Stage 3 at 50,000} \\*
+\midrule
+\endfirsthead
+\multicolumn{9}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Dataset} & \textbf{1.5 at 50,000 rows} & \textbf{1.5 at 10,000} & \textbf{(b) 50,000 rows, temperature of 200,000} & \textbf{(a3) both capped} & \textbf{(a1) row ICL capped} & \textbf{(a2) summaries capped} & \textbf{(c) stage 3 at 200,000} & \textbf{Stage 3 at 50,000} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\code{rossmann\_\allowbreak{}store\_\allowbreak{}sales} (temporal) & 0.784 & 0.855 & 0.979 & 0.805 & \textbf{1.526} & 1.223 & 0.769 & 0.788 \\[2pt]
+\code{electric\_\allowbreak{}motor\_\allowbreak{}temperature} (grouped) & 0.895 & 0.767 & 0.972 & 0.813 & 0.857 & 1.104 & 0.988 & 0.922 \\[2pt]
+\code{climate\_\allowbreak{}model\_\allowbreak{}weather\_\allowbreak{}1m} (temporal) & 0.960 & 1.000 & 1.238 & 0.972 & 0.945 & 1.324 & 0.920 & 0.964 \\[2pt]
+\code{mercari\_\allowbreak{}price\_\allowbreak{}suggestion\_\allowbreak{}1m} (random) & 0.960 & 0.994 & 1.068 & 0.952 & 0.959 & 1.107 & 0.939 & 0.960 \\[2pt]
+\code{allstate\_\allowbreak{}claims\_\allowbreak{}severity} (random) & 0.982 & 0.998 & 1.167 & 0.994 & 0.985 & 1.163 & 0.976 & 0.981 \\[2pt]
+\textbf{G, five datasets} & 0.913 & 0.918 & 1.080 & \textbf{0.9036} & 1.031 & 1.181 & \textbf{0.9145} & 0.920 \\*[2pt]
+G, the four ungrouped & 0.918 & 0.959 & 1.109 & 0.928 & 1.080 & 1.202 & 0.897 & 0.919 \\
+\end{xltabular}
+}
+
+\textbf{The temperature alone reproduces the loss, and more (arm b).} With the same 50,000 rows and the temperatures of 200,000, the error is 1.182 times that of the 50,000-row context (interval 1.116 to 1.248), worse on 5 of 5 tables: climate 1.289, rossmann 1.249, allstate 1.188, mercari 1.112, \code{electric\_\allowbreak{}motor} 1.086. The loss at 200,000 rows is 9.5\%, so the temperature's share is \(\ln 1.182 / \ln 1.095 = 1.8\) times the net loss. The rest is the rows: at the same temperature, 200,000 rows are 7.4\% better than 50,000. H1 is confirmed for regression.
+
+\textbf{Holding the temperatures at a trained value removes the loss, with no training (arm a3).} \(G\) 0.9036 (interval 0.836 to 0.977), 5 of 5 better; recovery 1.12. The 1.5 weights at 200,000 rows with the cap are 1.1\% better than at 50,000 rows without it.
+
+\textbf{The two attentions must be capped together (arms a1, a2).} With the row ICL alone capped, four tables recover and \code{rossmann\_\allowbreak{}store\_\allowbreak{}sales} is 53\% worse. With the column summaries alone capped, every table is worse (\(G\) 1.181, interval 1.117 to 1.257). With both capped rossmann is 0.805. So what breaks is the combination that no training table contains: column summaries at the temperature of one length feeding a row ICL at that of another.
+
+\textbf{Where the cap sits.} Both temperatures capped, 200,000 rows:
+
+%NEED 118
+\Needspace{118pt}
+{\scriptsize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=1.602\hsize\RaggedRight\arraybackslash}X >{\hsize=0.737\hsize\RaggedRight\arraybackslash}X >{\hsize=0.732\hsize\RaggedRight\arraybackslash}X >{\hsize=0.930\hsize\RaggedRight\arraybackslash}X l l l l@{}}
+\caption{The cap at three key counts (both temperatures capped, 200,000 rows): error over the control.}\label{tab:39}\\*
+\toprule
+\textbf{Setting} & \textbf{G, five datasets} & \textbf{Four ungrouped} & \textbf{\code{electric\_\allowbreak{}motor} (grouped)} & \textbf{rossmann} & \textbf{climate} & \textbf{mercari} & \textbf{allstate} \\*
+\midrule
+\endfirsthead
+\multicolumn{8}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Setting} & \textbf{G, five datasets} & \textbf{Four ungrouped} & \textbf{\code{electric\_\allowbreak{}motor} (grouped)} & \textbf{rossmann} & \textbf{climate} & \textbf{mercari} & \textbf{allstate} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Cap at 8,293 keys (a3) & 0.9036 & 0.928 & 0.813 & 0.805 & 0.972 & 0.952 & 0.994 \\[2pt]
+Cap at 20,000 & 0.9044 & 0.912 & 0.877 & 0.784 & 0.948 & 0.942 & 0.986 \\[2pt]
+Cap at 50,000 & 0.9070 & 0.906 & 0.910 & 0.787 & 0.931 & 0.939 & 0.981 \\[2pt]
+No cap, a 50,000-row context & 0.9133 & 0.918 & 0.895 & 0.784 & 0.960 & 0.960 & 0.982 \\*[2pt]
+No cap, stage-3 weights at 200,000 rows & 0.9145 & 0.897 & 0.988 & 0.769 & 0.920 & 0.939 & 0.976 \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  Over the five datasets the three caps are equal (within 0.4\%), and equal to the short context.
+\item
+  A higher cap is better for the ungrouped tables and worse for the grouped one, monotonically. At 50,000 keys the ungrouped tables are 1.3\% better than with a 50,000-row context: that is what four times the rows are worth at the same temperature.
+\item
+  The cap at 50,000 keys is the value used in the experiments below. It was chosen after these five tables were seen, so its 1.3\% is an optimistic figure; the experiments on other tables follow.
+\item
+  One cap has to serve both kinds of split, since the kind is not known at inference. The value that is best for the ungrouped tables costs the grouped one 12\% against the cap at 8,293.
+\item
+  Chosen per table on the test error, an upper bound for any per-table calibration, the best of the three caps gives \(G\) 0.886 against 0.904 for the best common cap. Nearly all of that is the grouped table; on the four ungrouped ones the choice adds 0.1\%.
+\end{itemize}
+
+\textbf{All nine large regression datasets.} With the four datasets left out (\code{maps\_\allowbreak{}router\_\allowbreak{}eta\_\allowbreak{}1m} 0.948, \code{cooking\_\allowbreak{}time\_\allowbreak{}1m} 0.977, \code{delivery\_\allowbreak{}eta\_\allowbreak{}1m} 0.993, \code{sf\_\allowbreak{}permit\_\allowbreak{}time} 0.993 against the control), the cap at 8,293 keys gives \(G\) 0.936 over the nine (interval 0.889 to 0.980), 9 of 9 better than the control, against 0.939 for a 50,000-row context. Capped long context over short context: 0.997 (interval 0.972 to 1.013). The eight ungrouped tables are 0.8\% worse with the cap at 8,293 and the grouped one 9\% better.
+
+\textbf{Training on longer tables removes the loss by another route (arm c).}
+
+\begin{itemize}
+\tightlist
+\item
+  The stage-3 weights at 200,000 rows: \(G\) 0.9145 (interval 0.836 to 0.973), 5 of 5 better; recovery 0.985. At 50,000 rows they are level with 1.5 (1.007, interval 1.000 to 1.019), which is why the trial showed nothing on TabArena.
+\item
+  Their \(a_h\) differ from 1.5's by at most 0.0014 (\hyperref[app-A-6]{appendix A.6}), and the probe below finds the same attention shares in both sets of weights. So stage 3 did not soften the attention. It changed what the network does with attention this sharp.
+\item
+  The loss is already gone at the trial's step 1,000, the halfway point of its 2,000-step cosine: \(G\) 0.9175 (interval 0.840 to 0.975), each table within 1\% of the end weights. The stage-3 weights are one run, and their halfway checkpoint is not the end of a stage of half the length.
+\item
+  On the four ungrouped tables the stage-3 weights are 2.3\% better than a 50,000-row context of the 1.5 weights, and 1.0\% better than the capped 1.5 weights. On the grouped table they are the worst arm measured (0.988).
+\item
+  \textbf{The loss returns one level up.} At 500,000 rows, 1.22 times the stage-3 weights' trained \(\log n\), \code{rossmann\_\allowbreak{}store\_\allowbreak{}sales} is 1.162 against their own 200,000-row result and \code{mercari\_\allowbreak{}price\_\allowbreak{}suggestion\_\allowbreak{}1m} 1.009. Training to 60,000 rows moved the loss from between 50,000 and 200,000 rows to between 200,000 and 500,000. A stage buys contexts up to a few times its own length and no further.
+\item
+  \textbf{The cap carries these weights further too.} With both temperatures capped at the stage-3 weights' trained maximum (48,600 keys), rossmann at 500,000 rows is 1.022 against their 200,000-row result, where the uncapped one was 1.162. The cap is the general device: each set of weights is capped at a length it was trained to.
+\end{itemize}
+
+\textbf{Inside the trained range the learned temperatures are where regression wants them (H4).} At 10,000 rows, against the 10,000-row context: every temperature of the row ICL and the column summaries times 0.8 gives \(G\) 1.074 (only the grouped table is better, 0.904; rossmann 1.412, climate 1.064, mercari 1.030, allstate 1.020); times 1.25 it gives 1.273 (climate 1.510, rossmann 1.385, allstate 1.266, \code{electric\_\allowbreak{}motor} 1.160, mercari 1.091). H4 is refuted: a temperature of its own for regression is not a remedy. The two arms also bracket the sensitivity: 25\% above the trained temperature costs 27\%, 20\% below costs 7\%.
+
+\textbf{What the attention does.} The probe: median over heads of \(n_{\text{eff}}/n\) by layers, for the first 64 test rows of every prediction, on \code{rossmann\_\allowbreak{}store\_\allowbreak{}sales} / \code{climate\_\allowbreak{}model\_\allowbreak{}weather\_\allowbreak{}forecasting\_\allowbreak{}1m}.
+
+%NEED 122
+\Needspace{122pt}
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}l >{\hsize=0.857\hsize\RaggedRight\arraybackslash}X >{\hsize=0.857\hsize\RaggedRight\arraybackslash}X >{\hsize=1.000\hsize\RaggedRight\arraybackslash}X >{\hsize=0.988\hsize\RaggedRight\arraybackslash}X >{\hsize=1.290\hsize\RaggedRight\arraybackslash}X >{\hsize=1.008\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{The probe: median over heads of \(n_{\text{eff}}/n\) by layers of the row ICL, on \code{rossmann\_store\_sales} / \code{climate\_model\_weather\_forecasting\_1m}.}\label{tab:40}\\*
+\toprule
+\textbf{Row ICL layers} & \textbf{10,000 rows} & \textbf{50,000} & \textbf{200,000} & \textbf{200,000, both capped (a3)} & \textbf{50,000 at the temperature of 200,000 (b)} & \textbf{200,000, stage-3 weights} \\*
+\midrule
+\endfirsthead
+\multicolumn{7}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Row ICL layers} & \textbf{10,000 rows} & \textbf{50,000} & \textbf{200,000} & \textbf{200,000, both capped (a3)} & \textbf{50,000 at the temperature of 200,000 (b)} & \textbf{200,000, stage-3 weights} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+0 & 0.94 / 0.95 & 0.92 / 0.93 & 0.91 / 0.91 & 0.94 / 0.94 & 0.91 / 0.91 & 0.913 / 0.915 \\
+1 to 5 & 0.62 / 0.65 & 0.53 / 0.55 & 0.48 / 0.47 & 0.61 / 0.67 & 0.47 / 0.45 & 0.481 / 0.469 \\
+6 to 11 & 0.29 / 0.30 & 0.22 / 0.22 & 0.16 / 0.15 & 0.34 / 0.34 & 0.17 / 0.15 & 0.158 / 0.145 \\
+12 to 17 & 0.22 / 0.24 & 0.13 / 0.14 & 0.079 / 0.099 & 0.22 / 0.26 & 0.092 / 0.099 & 0.077 / 0.095 \\*
+18 to 23 & 0.22 / 0.24 & 0.17 / 0.16 & 0.12 / 0.13 & 0.23 / 0.25 & 0.19 / 0.17 & 0.127 / 0.128 \\
+\end{xltabular}
+}
+
+\begin{itemize}
+\tightlist
+\item
+  The first layer averages over the context, as its temperatures said it would (\hyperref[app-E-2]{appendix E.2}).
+\item
+  The share of the context a head attends to is set by the temperature, not by the rows: 200,000 rows and 50,000 rows at the temperature of 200,000 have the same shares in the first 18 layers, and 200,000 rows with the cap have the shares of 10,000 rows.
+\item
+  Nothing freezes. In layers 12 to 17 the median head attends to 2,169, 6,563 and 15,738 keys at 10,000, 50,000 and 200,000 rows on rossmann; heads with fewer than 10 keys are 1\% to 3\% of a layer group at 200,000 rows. The toy model of independent scores (\hyperref[app-E-3]{appendix E.3}) is wrong for this network; the manifold model fits the middle layers with a dimension of 6 to 8.5.
+\item
+  So the loss is not a shortage of keys. What moves is the share, from 0.22 at the longest trained context to 0.08, and the regression readout is that sensitive to it: in arm (b) a drop from 0.13 to 0.09 costs 18\%.
+\end{itemize}
+
+\textbf{Longer contexts under the cap.} The 1.5 weights with the cap at 50,000 keys, against the same setting at 200,000 rows:
+
+%NEED 71
+\Needspace{71pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{longtable}{@{}lll@{}}
+\caption{The 1.5 weights with the cap at 50,000 keys at longer contexts: error against the same setting at 200,000 rows.}\label{tab:41}\\*
+\toprule
+\textbf{Context} & \textbf{\code{rossmann\_\allowbreak{}store\_\allowbreak{}sales}} & \textbf{\code{mercari\_\allowbreak{}price\_\allowbreak{}suggestion\_\allowbreak{}1m}} \\*
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Context} & \textbf{\code{rossmann\_\allowbreak{}store\_\allowbreak{}sales}} & \textbf{\code{mercari\_\allowbreak{}price\_\allowbreak{}suggestion\_\allowbreak{}1m}} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+500,000 rows & 0.992 & 0.996 \\*
+All rows (728,478 to 802,996; 1,000,000) & 0.986 & 0.995 \\
+\end{longtable}
+}
+
+With the cap the released weights read up to a million rows without the loss. The rows beyond 200,000 add 0.5\% to 1.4\%, inside what one dataset resolves. One split of a million rows takes 2,537 s for the 8 members, as the cost model of \hyperref[app-B-3]{appendix B.3} says.
+
+\textbf{The cap as a setting, against the short context.} A context of 200,000 rows per member with the cap at 50,000 keys, against one of 50,000 rows per member without it (the setting of \hyperref[app-C-6]{appendix C.6}), on the nine large regression datasets: \(G\) 1.004 (interval 0.998 to 1.013), 2 better and 7 worse. The eight ungrouped tables are level (1.000) and the grouped one is 3.8\% worse. The long capped context takes 3.5 times the time (6,291 s against 1,815 s of fit and predict). So with a context per member, four times the rows per member add nothing to regression: the 8 members of the short setting already read 400,000 distinct rows between them. The 1.3\% that the cap at 50,000 keys gained over a short context when all members shared one context does not carry over.
+
+\textbf{Classification.} On six large classification datasets (10 splits) at 200,000 rows, against the control:
+
+%NEED 140
+\Needspace{140pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{xltabular}{\linewidth}{@{}>{\hsize=1.088\hsize\RaggedRight\arraybackslash}X >{\hsize=0.807\hsize\RaggedRight\arraybackslash}X >{\hsize=0.905\hsize\RaggedRight\arraybackslash}X >{\hsize=1.200\hsize\RaggedRight\arraybackslash}X@{}}
+\caption{Both remedies on six large classification datasets at 200,000 rows: error against the control.}\label{tab:42}\\*
+\toprule
+\textbf{Arm} & \textbf{G (interval)} & \textbf{The two grouped tables} & \textbf{The four others} \\*
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Arm} & \textbf{G (interval)} & \textbf{The two grouped tables} & \textbf{The four others} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Stage-3 weights & 0.9902 (0.982 to 0.997), 6 of 6 better & covertype 0.973, \code{sepsis\_\allowbreak{}prediction\_\allowbreak{}1m} 0.982 & 0.995, 0.995, 0.998, 0.998 \\*[2pt]
+Cap at 8,293 keys in the row ICL, the column summaries and the decoder & 1.008 (0.961 to 1.057), 2 of 6 better & covertype 0.913, \code{sepsis\_\allowbreak{}prediction\_\allowbreak{}1m} 0.947 & 1.023, 1.033, 1.070, 1.074 \\
+\end{xltabular}
+}
+
+Training on longer tables helps classification by about 1\%, most of it on the grouped tables. The cap is level on average, and the average is two opposite effects: the grouped tables gain 7\% and the four others lose 5\%. Classification needs its temperature. For classification the temperature was changed only with the cap at 8,293 keys and with the decoder capped as well: a cap at 50,000 keys, and a cap that leaves the decoder alone, are not measured.
+
+\textbf{TabArena.} The cap at the trained maximum (8,293 keys, in all three attentions) on TabArena's 17 datasets with more training rows than that, all 153 splits, against the every-split run of \hyperref[app-C-2]{appendix C.2}:
+
+%NEED 71
+\Needspace{71pt}
+{\small\setlength{\tabcolsep}{4.5pt}\setlength{\LTcapwidth}{\linewidth}
+\begin{longtable}{@{}lllll@{}}
+\caption{The cap at 8,293 keys on the 17 TabArena datasets with more training rows than that: error against the uncapped run.}\label{tab:43}\\*
+\toprule
+\textbf{Task} & \textbf{Datasets} & \textbf{G} & \textbf{Interval} & \textbf{Better / worse} \\*
+\midrule
+\endfirsthead
+\multicolumn{5}{@{}l@{}}{\emph{Table \thetable, continued}}\\*
+\toprule
+\textbf{Task} & \textbf{Datasets} & \textbf{G} & \textbf{Interval} & \textbf{Better / worse} \\*
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Regression & 6 & 1.0103 & 1.003 to 1.018 & 1 / 5 \\*
+Classification & 11 & 1.0704 & 1.026 to 1.129 & 0 / 11 \\
+\end{longtable}
+}
+
+In both tasks the loss grows with the table's rows (rank correlation 0.89 and 0.65): \code{physiochemical\_\allowbreak{}protein} 1.027 and \code{diamonds} 1.019 among the regression tables, \code{customer\_\allowbreak{}satisfaction\_\allowbreak{}in\_\allowbreak{}airline} 1.298 and \code{APSFailure} 1.210 among the classification ones. On these tables, 8,456 to 35,960 rows for regression and up to 100,000 for classification, the temperatures above the trained range are the better ones. So the loss on long regression contexts is not the extrapolation as such. It begins near 1.2 times the trained \(\log n\), and below that the growth of the temperature with \(n\) still helps. A cap for regression therefore belongs above TabArena's tables: 50,000 keys change none of them (the largest has 35,960 training rows).
+
+\textbf{Grouped tables.} The three grouped tables among the 22 large datasets prefer softer attention than they get, in both tasks: \code{electric\_\allowbreak{}motor\_\allowbreak{}temperature\_\allowbreak{}prediction} is best at the lowest cap (0.813, 0.877, 0.910 as the cap rises) and gains 10\% from temperatures times 0.8 at 10,000 rows, where every ungrouped table loses; \code{covertype} and \code{sepsis\_\allowbreak{}prediction\_\allowbreak{}1m} gain 9\% and 5\% from the cap that costs the ungrouped classification tables 5\%. This was found after the fact on three tables. An experiment on tables that played no part in the finding does not confirm it as a property of grouped tables in general. On BeyondArena's fourteen grouped datasets below 100,000 training rows, every temperature times 0.8 gives \(G\) 0.968 against the control (interval 0.889 to 1.028; 9 better, 5 worse). One dataset carries it (\code{video\_\allowbreak{}game\_\allowbreak{}fps\_\allowbreak{}prediction}, 0.601); the other thirteen are level (1.004). The three large grouped tables gain again with this form of softening (0.870, 0.901 and 0.967). So softer attention helps large grouped tables, not grouped tables as such. Every reading of this paragraph is for the input that TabSil has in the harness: the group column is among the features, a category in the context and an unseen one, encoded as missing, in every test row (\hyperref[app-C-3]{appendix C.3}). Whether the preference holds without that column is not measured.
+
+\subsection{Decision rules}\label{app-E-8}
+
+Each experiment's expectation and decision rule were written into this repository before the experiment ran. They are restated here with the outcome. Two outcomes missed a threshold narrowly; the rule's verdict as written and the observation are both given, and no rule was changed afterwards.
+
+\textbf{The first experiments} (arms of \hyperref[app-E-6]{appendix E.6}).
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{(c), the stage-3 weights at 200,000 rows.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Rule.} Recovery of at least 0.3 with \(G\) below 0.99: a longer training length moves the loss, and a long-context stage is a candidate. \(G\) within 1\% of 1: stage 3 as trained gives no support at 200,000 rows either.
+  \item
+    \emph{Outcome.} \(G\) 0.9145, recovery 0.985: the first.
+  \end{itemize}
+\item
+  \textbf{(a1) to (a3), the cap.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Rule.} Recovery of (a3) of at least 0.3: the extrapolated temperature is a cause, and the split between (a1) and (a2) says where. Within ±0.11: H1 is not the cause as stated.
+  \item
+    \emph{Outcome.} Recovery 1.12: a cause. Neither attention alone: (a1) and (a2) are each worse than no cap.
+  \end{itemize}
+\item
+  \textbf{(b), the temperature of 200,000 rows on 50,000 rows.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Rule.} Worse than the 50,000-row context by more than 1\%: the temperature alone, with the information of 50,000 rows, reproduces part of the loss. Within 1\%: the loss needs the extra keys, not the temperature.
+  \item
+    \emph{Outcome.} 1.182: the temperature alone reproduces 1.8 times the net loss.
+  \end{itemize}
+\item
+  \textbf{The check of H3} (the cell state on the GPU and another attention kernel) \textbf{and of H2} (the forward pass in float32).
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Rule.} H3: any dataset beyond 1\% means the large-table path changes values. H2: rossmann below 0.97 against the control means precision is a cause.
+  \item
+    \emph{Outcome.} Not run. Arms (a3) and (c) use the control's path and precision and show no loss.
+  \end{itemize}
+\item
+  \textbf{H4, every \(a_h\) times 0.8 and times 1.25 at 10,000 rows.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Rule.} Times 0.8 better than the reference by more than 1\%: regression wants a softer temperature inside the trained length. Otherwise H4 is closed.
+  \item
+    \emph{Outcome.} 1.074 and 1.273: closed.
+  \end{itemize}
+\item
+  \textbf{The probe.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Rule} (descriptive). If \(n_{\text{eff}}\) grows in proportion to \(n\) in every layer, the sharpening that H1 rests on is absent.
+  \item
+    \emph{Outcome.} The share \(n_{\text{eff}}/n\) falls with \(n\), from 0.22 to 0.08 in the middle layers.
+  \end{itemize}
+\end{itemize}
+
+\textbf{The further experiments.}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{The stage-3 trial at step 1,000, 200,000 rows.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} Between the 1.5 weights (1) and the end weights (0.9145).
+  \item
+    \emph{Rule.} Recovery of at least 0.7 (\(G\) at most 0.939): half the trial was enough, and a stage of 500 to 1,000 steps is the next training candidate. Below 0.3 (\(G\) at least 0.973): the second thousand steps did the work. In between: reported only.
+  \item
+    \emph{Outcome.} \(G\) 0.9175, recovery 0.95: the first.
+  \end{itemize}
+\item
+  \textbf{The stage-3 weights on six large classification datasets.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} Within 1\% of the control.
+  \item
+    \emph{Rule.} \(G\) at most 0.99 with its interval below 1: training at length helps classification on long contexts too. Within 1\%: no such claim.
+  \item
+    \emph{Outcome.} \(G\) 0.9902 (interval 0.982 to 0.997). By the rule as written this is ``within 1\%''. The observation is a gain of about 1\% on 6 of 6 tables with an interval that excludes 1.
+  \end{itemize}
+\item
+  \textbf{The cap at 50,000 and at 20,000 keys.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} For 50,000 keys, \(G\) against the control between 0.85 and 0.91.
+  \item
+    \emph{Rule.} At most 0.895 with every ungrouped table at or below its 50,000-row value: the cap is the setting for long regression contexts, ahead of the short context. Between 0.895 and 0.92: the cap removes the loss and adds nothing over a 50,000-row context; an equal alternative. Above 0.92: the loss returns between 8,293 and 50,000 keys, and the cap belongs at the trained maximum.
+  \item
+    \emph{Outcome.} 0.9070 and 0.9044: an equal alternative. The rule names no value inside that band.
+  \end{itemize}
+\item
+  \textbf{The stage-3 weights with both temperatures capped at 48,600 keys, 500,000 rows, \code{rossmann\_\allowbreak{}store\_\allowbreak{}sales}.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} The loss against their 200,000-row result (1.162) disappears: at most 1.03.
+  \item
+    \emph{Rule.} At most 1.03: the cap is the general device. Above 1.10: something else binds at 500,000 rows.
+  \item
+    \emph{Outcome.} 1.022: the general device.
+  \end{itemize}
+\item
+  \textbf{The probe with the stage-3 weights.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} The same shares as the 1.5 weights, within a tenth of their value.
+  \item
+    \emph{Rule} (descriptive). The same shares: stage 3 did not soften the attention. Shares larger by a fifth or more in layers 6 to 17: stage 3 learned through its queries and keys what a cap imposes.
+  \item
+    \emph{Outcome.} The same shares.
+  \end{itemize}
+\item
+  \textbf{The cap at 8,293 keys on six large classification datasets} (row ICL, column summaries and decoder).
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} Worse than the control, \(G\) between 1.00 and 1.05.
+  \item
+    \emph{Rule.} \(G\) at least 1.01 with its interval above 1: the cap is for regression only. Within 1\%: one rule can serve both tasks. At most 0.99: classification has a loss from the temperature that its gain from rows hides.
+  \item
+    \emph{Outcome.} \(G\) 1.008 (interval 0.961 to 1.057). By the rule as written this is ``within 1\%''. The observation is two opposite effects, 0.930 on the two grouped tables and 1.050 on the four others, and with the result on TabArena below the cap is not used for classification.
+  \end{itemize}
+\item
+  \textbf{The cap at 8,293 keys on the four regression datasets left out.}
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} \(G\) against the control between 0.96 and 0.98.
+  \item
+    \emph{Rule.} Over all nine, within 1\% of the shared 50,000-row context (0.939) or better: the cap is an equal of the short context on every large regression table measured. Worse by more than 1\%: it is not a substitute on the tables left out.
+  \item
+    \emph{Outcome.} 0.977 on the four; 0.936 over the nine: an equal.
+  \end{itemize}
+\item
+  \textbf{More rows under the cap} (50,000 keys; 500,000 rows and all rows; \code{rossmann\_\allowbreak{}store\_\allowbreak{}sales}, \code{mercari\_\allowbreak{}price\_\allowbreak{}suggestion\_\allowbreak{}1m}).
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} No loss from 200,000 rows to all rows; a gain of 0\% to 3\% per step.
+  \item
+    \emph{Rule.} Both tables within 2\% of their 200,000-row value, or better, at all rows: with the cap the released weights read a million rows without loss. A rise of more than 5\% on either: the cap does not hold beyond 200,000 rows.
+  \item
+    \emph{Outcome.} 500,000 rows: rossmann 0.992, mercari 0.996 of their 200,000-row values. All rows: rossmann 0.986, mercari 0.995. Both are within 2\%, and better: with the cap the released weights read a million rows without loss.
+  \end{itemize}
+\item
+  \textbf{The cap as a setting} (a context of 200,000 rows per member with the cap at 50,000 keys, against one of 50,000 rows per member without it, nine regression datasets).
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} Between level and 3\% better.
+  \item
+    \emph{Rule.} At most 0.99 with its interval below 1: the capped long context replaces the short one as the regression setting for large tables. Within 1\%: an equal alternative, and the short context stays for its speed. Worse: the short context stays.
+  \item
+    \emph{Outcome.} \(G\) 1.004 (interval 0.998 to 1.013): an equal alternative, and the short context stays for its speed (the long one takes 3.5 times the time).
+  \end{itemize}
+\item
+  \textbf{The cap at 8,293 keys on TabArena} (17 datasets, row ICL, column summaries and decoder).
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} Slightly worse: \(G\) between 1.00 and 1.04 for each task.
+  \item
+    \emph{Rule.} \(G\) at most 1.005 on the changed datasets of a task: a cap at the trained maximum is safe for that task on TabArena. Worse: the cap must sit above TabArena's tables for that task.
+  \item
+    \emph{Outcome.} Regression 1.0103, classification 1.0704: above TabArena's tables.
+  \end{itemize}
+\item
+  \textbf{Softer attention on grouped tables} (BeyondArena's 17 grouped datasets that run, every temperature times 0.8).
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \emph{Expected.} If the preference is general, \(G\) at most 0.97 on the fourteen datasets below 100,000 rows, which played no part in the finding. If it belongs to long contexts, level or worse.
+  \item
+    \emph{Rule.} \(G\) at most 0.98 with its interval below 1 on the fourteen: an option for tables declared grouped is worth building. Level or worse: the preference belongs to long contexts.
+  \item
+    \emph{Outcome.} On the fourteen: \(G\) 0.968 (interval 0.889 to 1.028), 9 better and 5 worse. The interval includes 1, so the condition for building the option is not met; one dataset (\code{video\_\allowbreak{}game\_\allowbreak{}fps\_\allowbreak{}prediction}, 0.601) carries the mean, and the other thirteen are level (1.004). On the three large tables: 0.912, 3 of 3 better. The preference belongs to long contexts.
+  \end{itemize}
+\end{itemize}
+
+\section{Reproducibility}\label{app-F}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Model and inference.} \code{src/\allowbreak{}tabsil/\allowbreak{}models/\allowbreak{}column\_\allowbreak{}row\_\allowbreak{}transformer.\allowbreak{}py}, \code{src/\allowbreak{}tabsil/\allowbreak{}inference/\allowbreak{}}, \code{src/\allowbreak{}tabsil/\allowbreak{}recipe.\allowbreak{}py}. The released weights load with \code{from\_\allowbreak{}pretrained("aiden-\allowbreak{}jeon/\allowbreak{}tabsil-1-5@\allowbreak{}v1.\allowbreak{}5")}.
+\item
+  \textbf{Prior and training.} \code{training/\allowbreak{}src/\allowbreak{}tabsil\_\allowbreak{}train/\allowbreak{}priors/\allowbreak{}}, \code{training/\allowbreak{}src/\allowbreak{}tabsil\_\allowbreak{}train/\allowbreak{}training/\allowbreak{}}, \code{training/\allowbreak{}src/\allowbreak{}tabsil\_\allowbreak{}train/\allowbreak{}recipe.\allowbreak{}py}.
+\item
+  \textbf{Evaluation.} \code{training/\allowbreak{}scripts/\allowbreak{}eval.\allowbreak{}py} (\code{--suite tabarena}, \code{tabarena-\allowbreak{}lite}, \code{beyondarena}, \code{fev}, and the task suites); the model card gives the commands of \hyperref[app-C]{appendix C}.
+\item
+  \textbf{Quantities read from the weights} (\hyperref[app-A-6]{appendices A.6} to \hyperref[app-A-8]{A.8} and \hyperref[app-B-2]{B.2}). \code{training/\allowbreak{}scripts/\allowbreak{}report\_\allowbreak{}checks/\allowbreak{}weights\_\allowbreak{}facts.\allowbreak{}py} opens weight files and runs no model; \code{weights\_\allowbreak{}facts\_\allowbreak{}job.\allowbreak{}json} is its job specification.
+\item
+  \textbf{Derivations.} \code{training/\allowbreak{}scripts/\allowbreak{}report\_\allowbreak{}checks/\allowbreak{}c01\_\allowbreak{}attention\_\allowbreak{}length.\allowbreak{}py} (\hyperref[app-E-2]{appendices E.2} and \hyperref[app-E-3]{E.3}), \code{c02\_\allowbreak{}context\_\allowbreak{}sampling.\allowbreak{}py} (\hyperref[app-D-7]{appendix D.7}), \code{c03\_\allowbreak{}state\_\allowbreak{}cost.\allowbreak{}py} (\hyperref[app-B-3]{appendices B.3} and \hyperref[app-D-2]{D.2}), \code{c04\_\allowbreak{}quantile\_\allowbreak{}tails.\allowbreak{}py} (\hyperref[app-D-4]{appendix D.4}). Each runs in seconds on a CPU and ends in assertions.
+\item
+  \textbf{Experiments of \hyperref[sec-6]{section 6} and \hyperref[app-E]{appendix E}.} \code{training/\allowbreak{}scripts/\allowbreak{}eval.\allowbreak{}py --log-n} and \code{--attention-\allowbreak{}stats} with \code{training/\allowbreak{}scripts/\allowbreak{}report\_\allowbreak{}checks/\allowbreak{}diagnostics.\allowbreak{}py}; job specifications \code{eval\_\allowbreak{}report.\allowbreak{}yaml} (BeyondArena) and \code{eval\_\allowbreak{}report\_\allowbreak{}tabarena.\allowbreak{}yaml} (TabArena); \code{paired\_\allowbreak{}large.\allowbreak{}py} in \code{training/\allowbreak{}scripts/\allowbreak{}large\_\allowbreak{}tables/\allowbreak{}} pairs two runs; \code{attention\_\allowbreak{}summary.\allowbreak{}py} summarizes the probe.
+\item
+  \textbf{Tests.} \code{training/\allowbreak{}tests/\allowbreak{}test\_\allowbreak{}report\_\allowbreak{}diagnostics.\allowbreak{}py}, \code{training/\allowbreak{}tests/\allowbreak{}test\_\allowbreak{}report\_\allowbreak{}weights\_\allowbreak{}facts.\allowbreak{}py}.
+\end{itemize}
+
+\section{Sources}\label{app-G}
+
+\textbf{Read for this report} (arXiv HTML unless stated, on 2026-12-06; Figure 21 of \cite{r2}, §7 and the tables of \cite{r15}, and \cite{r22} on 2026-12-07): \cite{r1} §2, §2.4.1, §2.5, §3.3, Table 1, Figure 5; \cite{r2} §1, §2.2, §2.6, §3, App. C.2.3, App. C.6 with Figure 21; \cite{r3} §3, §4, §5, §8, App. B; \cite{r4} §2, §4, §5, §7, §8, §9, App. A.6, Table 2; \cite{r5} §2.4, §3.5, §3.6, one appendix paragraph; \cite{r6} §2, Figure 2; \cite{r7} §2.3; \cite{r8} §1, Figure 3; \cite{r9} §1; \cite{r10} results and limitations; \cite{r11} §5, App. D.4, App. F.5; \cite{r12} §3, §6.1; \cite{r13} §3; \cite{r14} abstract, §1; \cite{r15} §1, §7, Tables 15 and 18; \cite{r16} §1, §3; \cite{r17} §1 and section titles; \cite{r18} section titles; \cite{r19} abstract; \cite{r20} §1; \cite{r21}; \cite{r22} the result files of \code{benchmarks/\allowbreak{}fev\_\allowbreak{}bench/\allowbreak{}results}, the model folders of the two TabPFN-TS entries and \code{fev.\allowbreak{}analysis.\allowbreak{}leaderboard}.
+
+\textbf{Not read.} TabPFN-4's pages; the Causilo 1.5 card; the papers of Chronos-3, TimesFM-2.5 and TimesFM-3; the fev-bench leaderboard page; the appendices of \cite{r1} beyond the passages above (its training rows per stage were not found); App. H of \cite{r3}; the papers on context selection and compression (arXiv:2606.11473, arXiv:2611.37302, arXiv:2610.11784); the other tables of \cite{r15}; the numbers of \cite{r16} (its App. F), \cite{r17}, \cite{r18} and \cite{r19}; arXiv:2510.25502; arXiv:2610.08118 (opened, the cited numbers not found); arXiv:2610.25558; FirePFN; Seldon; the code of \cite{r4}. No statement about another model in this report comes from a source that is not in the list above.
+\end{appendices}
+
+\end{document}
