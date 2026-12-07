@@ -1,5 +1,5 @@
 # The cap of the attention temperatures on TabArena (training/docs/tabsil-technical-report.md,
-# section 10.7 and appendix A): TabArena's every split on the datasets whose training rows exceed the cap, with the
+# appendices E.7 and E.8): TabArena's every split on the datasets whose training rows exceed the cap, with the
 # key count the temperatures read capped (eval.py --log-n), on one H100. Every other TabArena dataset
 # is unchanged by a cap, so only these are run (the rest is imputed here and the run's Elo means
 # nothing): the per-split errors are paired with the 1.5 weights' every-split run (the same

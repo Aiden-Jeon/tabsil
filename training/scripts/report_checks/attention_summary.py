@@ -1,4 +1,4 @@
-"""Summary of the attention statistics that `eval.py --attention-stats` records (section 10.7 of
+"""Summary of the attention statistics that `eval.py --attention-stats` records (appendix E.7 of
 the technical report): per run, how many keys the row ICL heads attend to.
 
 A run's file (`eval/attention_<suite>.jsonl` of its MLflow run, or a local copy) has one line per

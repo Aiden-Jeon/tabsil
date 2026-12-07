@@ -1,5 +1,5 @@
-"""Sections 7 and 9.2 of the technical report: memory and time of the train-row stages on a large
-table, from the model's sizes and the measured constants of `large-table-research.md` §2.
+"""Appendices B.3 and D.2 of the technical report: memory and time of the train-row stages on a
+large table, from the model's sizes and the measured constants of `large-table-research.md` §2.
 
 - The interleaved stages need the cell state of every train row after each block pair
   (rows x columns x E float32), because block i + 1's column summaries read it. The row ICL needs

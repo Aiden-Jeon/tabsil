@@ -1,4 +1,4 @@
-"""Section 9.7 of the technical report: an ensemble of M members whose contexts are m of N rows.
+"""Appendix D.7 of the technical report: an ensemble of M members whose contexts are m of N rows.
 
 Each member's prediction is f(S_i) + e_i: S_i its context rows, e_i what the member adds itself
 (column order, transforms). Two ways to draw the contexts:

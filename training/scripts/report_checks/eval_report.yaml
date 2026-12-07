@@ -1,5 +1,5 @@
 # Context-length experiments of the technical report (training/docs/tabsil-technical-report.md,
-# section 10): one BeyondArena arm on chosen core2k regression datasets, on one H100. The default
+# section 6 and appendix E): one BeyondArena arm on chosen core2k regression datasets, on one H100. The default
 # is the setting of the 2026-12-04 BeyondArena run, the control (one random 200,000-row context per
 # fit, shared by the 8 members, seed 0, the cell state up to the default 16 GiB on the GPU), with
 # the 1.5 weights, on five of the nine large regression datasets (rossmann_store_sales, 3 splits;
