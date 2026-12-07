@@ -247,3 +247,77 @@ def test_drop_group_only_for_label_per_sample_tasks():
     finally:
         sys.path.remove(str(SCRIPTS / "directions_reads"))
         sys.modules.pop("drop_group", None)
+
+
+# --- row_selection.py ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def rs():
+    sys.path.insert(0, str(SCRIPTS / "directions_reads"))
+    try:
+        yield importlib.import_module("row_selection")
+    finally:
+        sys.path.remove(str(SCRIPTS / "directions_reads"))
+        sys.modules.pop("row_selection", None)
+
+
+def _regression_table(n: int, m: int, seed: int = 0):
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(n + m, 4))
+    y = np.sin(X[:, 0]) + 0.5 * X[:, 1] + 0.1 * rng.normal(size=n + m)
+    return pd.DataFrame(X[:n]), y[:n], pd.DataFrame(X[n:]), y[n:]
+
+
+def test_top_keys_match_the_attention_and_restore_it(rs):
+    import torch
+    import train_helpers as helpers
+    from tabsil.inference.ensemble import EnsembleRegressor
+
+    model = helpers.tiny_model()
+    borders = torch.linspace(-4, 4, 33)
+    X, y, Xt, _ = _regression_table(50, 7)
+    attention = model.icl_layers[-1].attention
+    est = EnsembleRegressor(model, borders, n_estimators=1, device="cpu", random_state=0).fit(X, y)
+    with rs.TopKeys(attention, keep=5, chunk=3) as top:
+        est.predict(Xt)
+    idx, w = top.result()
+    assert idx.shape == (7, 5) and w.shape == (7, 5)
+    assert ((idx >= 0) & (idx < 50)).all()
+    assert (np.diff(w.astype(float), axis=1) <= 1e-3).all()  # largest first
+    assert "forward" not in attention.__dict__ and "forward_queries" not in attention.__dict__
+    # the same keys with the context forwarded jointly (no stored train context)
+    est2 = EnsembleRegressor(model, borders, n_estimators=1, device="cpu", random_state=0, train_context=False).fit(X, y)
+    with rs.TopKeys(attention, keep=5) as top2:
+        est2.predict(Xt)
+    idx2, _ = top2.result()
+    assert (np.sort(idx2, axis=1) == np.sort(idx, axis=1)).mean() > 0.9
+
+
+def test_selected_and_random_arms_predict_with_matched_contexts(rs, tmp_path):
+    import json
+
+    import torch
+    import train_helpers as helpers
+    from tabsil.inference.ensemble import EnsembleRegressor
+
+    model = helpers.tiny_model()
+    borders = torch.linspace(-4, 4, 33)
+    X, y, Xt, _ = _regression_table(120, 40)
+
+    def make():
+        return EnsembleRegressor(model, borders, n_estimators=2, device="cpu", random_state=0)
+
+    out = {}
+    for arm in ("selected", "random"):
+        log = tmp_path / f"{arm}.jsonl"
+        est = rs.SelectedRows(make, model, arm=arm, pool_rows=100, keep=10, max_context=30, cap_keys=64, log=log)
+        out[arm] = est.fit(X, y).predict(Xt)
+        assert np.isfinite(out[arm]).all() and out[arm].shape == (40,)
+        stats = json.loads(log.read_text().splitlines()[-1])
+        assert stats["pool"] == 100 and sum(c["queries"] for c in stats["clusters"]) == 40
+        assert all(c["context"] <= 30 for c in stats["clusters"])
+        out[arm + "_sizes"] = [c["context"] for c in stats["clusters"]]
+    assert out["selected_sizes"] == out["random_sizes"]  # same clusters, same context sizes
+    assert not np.allclose(out["selected"], out["random"])
+    assert all(m.__dict__.get("forward") is None for m in [l.attention.log_scale for l in model.icl_layers])

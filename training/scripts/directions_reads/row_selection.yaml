@@ -1,0 +1,59 @@
+# Read 2 of training/docs/tabsil-1-5-directions.md section 5.2 (candidate A9): context rows chosen
+# per cluster of test rows by attention (RS_ARM=selected) or drawn at random in the same numbers
+# (RS_ARM=random), on BeyondArena's large regression datasets, through row_selection.py around
+# training/scripts/eval.py. The inner estimator has A0's regression setting (50,000 rows per
+# member); the pool is 200,000 rows, 500 kept per test row, contexts of at most 50,000 rows, the
+# scoring pass with temperatures capped at 50,000 keys. One H100. The default dataset is the cost
+# measurement on one table (allstate_claims_severity); TABSIL_DATASETS names the others. Not
+# submitted: jobs wait for the user's approval. From the repository root (a frozen copy of the
+# commit), at least 5 minutes from another BeyondArena job:
+#   databricks air run -f training/scripts/directions_reads/row_selection.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR
+experiment_name: tabsil
+mlflow_run_name: tabsil-directions-row-selection
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/eval_arena.yaml
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/eval.py
+      - training/scripts/directions_reads
+env_variables:
+  TABSIL_CHECKPOINTS: >-
+    --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5
+    --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5
+  # A0's regression setting for the per-cluster fits
+  TABSIL_SETTING: "--max-context-rows 50000 --context-sampling per_member"
+  TABSIL_METHOD: tabsil-directions-row-selection
+  TABSIL_DATASETS: allstate_claims_severity-ac12f04f54e8
+  RS_ARM: selected
+  RS_POOL_ROWS: "200000"
+  RS_KEEP: "500"
+  RS_MAX_CONTEXT: "50000"
+  RS_CAP_KEYS: "50000"
+  RS_LOG: /tmp/row_selection/clusters.jsonl
+  PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+max_retries: 0
+timeout_minutes: 120
+command: >-
+  cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  && python training/scripts/directions_reads/row_selection.py --suite beyondarena $TABSIL_CHECKPOINTS
+  --datasets $TABSIL_DATASETS $TABSIL_SETTING --method-name $TABSIL_METHOD
