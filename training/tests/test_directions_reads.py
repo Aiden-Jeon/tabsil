@@ -1,0 +1,111 @@
+"""The directions reads' scripts (`scripts/directions_reads`): the recalibration arms of
+`forecast_calibration.py` on synthetic kept forecasts. No model, no fev, no MLflow."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.stats import norm
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+LEVELS = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9])
+
+
+@pytest.fixture(scope="module")
+def fc():
+    paths = [str(SCRIPTS / "directions_reads"), str(SCRIPTS / "forecast_research")]
+    sys.path[:0] = paths
+    try:
+        yield SimpleNamespace(
+            calib=importlib.import_module("forecast_calibration"),
+            analyze=importlib.import_module("analyze"),
+        )
+    finally:
+        for p in paths:
+            sys.path.remove(p)
+        for name in ("forecast_calibration", "analyze"):
+            sys.modules.pop(name, None)
+
+
+def _run_folder(tmp_path: Path, sigma: float, n_windows: int = 10, series: int = 40, horizon: int = 6):
+    """A run folder as `analyze.fetch` writes it: truths N(0, 1), forecasts the quantiles of
+    N(0, sigma^2), scale 1, and fev's window SQL computed from the arrays."""
+    rng = np.random.default_rng(0)
+    q_row = norm.ppf(LEVELS) * sigma
+    windows, rows = {}, []
+    for i in range(n_windows):
+        y = rng.normal(size=(series, horizon))
+        q = np.broadcast_to(q_row, (series, horizon, 9)).copy()
+        w = {"ids": np.array([f"s{j}" for j in range(series)]), "y": y, "point": np.zeros_like(y),
+             "q": q, "scale": np.ones(series)}  # fmt: skip
+        windows[i] = w
+        rows.append({"method": "TabSil", "task": "t", "window": i, "cutoff": str(i), "SQL": 0.0, "MASE": 0.0})
+    (tmp_path / "arrays").mkdir(parents=True)
+    np.savez_compressed(
+        tmp_path / "arrays" / "t.npz", **{f"w{i}_{k}": v for i, w in windows.items() for k, v in w.items()}
+    )
+    frame = pd.DataFrame(rows)
+    return tmp_path, windows, frame
+
+
+def _write_windows(folder: Path, frame: pd.DataFrame, calib, windows) -> None:
+    frame = frame.copy()
+    frame["SQL"] = [calib.score(windows[i], windows[i]["q"])["SQL"] for i in frame.window]
+    frame["MASE"] = [calib.score(windows[i], windows[i]["q"])["MASE"] for i in frame.window]
+    (folder / "fev").mkdir(parents=True, exist_ok=True)
+    frame.to_csv(folder / "fev" / "windows.csv", index=False)
+
+
+def test_quantile_function_reads_the_levels_and_extends_linearly(fc):
+    q = np.arange(9, dtype=float)[None, None, :] * 2.0  # q(level) = 20 * (level - 0.1)
+    assert np.allclose(fc.calib.quantile_at(q, LEVELS), q)
+    out = fc.calib.quantile_at(q, np.array([0.05, 0.15, 0.95]))
+    assert np.allclose(out, [[[-1.0, 1.0, 17.0]]])
+
+
+def test_isotonic_and_the_level_map(fc):
+    assert np.allclose(fc.calib.isotonic(np.array([0.1, 0.3, 0.2, 0.4])), [0.1, 0.25, 0.25, 0.4])
+    assert np.allclose(fc.calib.level_map(LEVELS), LEVELS)  # calibrated: nothing moves
+    wide = norm.cdf(norm.ppf(LEVELS) * 2.0)  # coverage of a forecast twice as wide
+    u = fc.calib.level_map(wide)
+    assert u[0] > 0.1 and u[-1] < 0.9 and u[4] == pytest.approx(0.5)  # read nearer the median
+    assert np.isnan(fc.calib.level_map(np.full(9, np.nan))).sum() == 0
+
+
+def test_arms_narrow_an_over_wide_forecast(fc, tmp_path):
+    folder, windows, frame = _run_folder(tmp_path, sigma=1.8)
+    _write_windows(folder, frame, fc.calib, windows)
+    out = fc.calib.read(folder, ["t"])
+    s = out["summary"]
+    assert s["windows_scored"] == 8  # 10 windows, the first 2 fit the maps
+    assert s["arms"]["own"]["coverage80"] > 0.9
+    for arm in ("map_horizon", "map_global", "online"):
+        entry = s["arms"][arm]
+        assert entry["SQL"]["geomean"] < 0.98, arm
+        assert abs(entry["coverage80"] - 0.8) < abs(s["arms"]["own"]["coverage80"] - 0.8), arm
+        assert entry["width80"] < s["arms"]["own"]["width80"], arm
+    assert s["arms"]["map_global"]["candidate"]
+
+
+def test_a_calibrated_forecast_is_left_alone(fc, tmp_path):
+    folder, windows, frame = _run_folder(tmp_path, sigma=1.0)
+    _write_windows(folder, frame, fc.calib, windows)
+    s = fc.calib.read(folder, ["t"])["summary"]
+    for arm in ("map_horizon", "map_global", "online"):
+        assert s["arms"][arm]["SQL"]["geomean"] == pytest.approx(1.0, abs=0.03), arm
+        assert not s["arms"][arm]["candidate"]
+
+
+def test_the_arrays_must_be_the_scored_forecasts(fc, tmp_path):
+    folder, windows, frame = _run_folder(tmp_path, sigma=1.0)
+    frame["SQL"] = 9.0  # not what the arrays give
+    (folder / "fev").mkdir(parents=True, exist_ok=True)
+    frame.to_csv(folder / "fev" / "windows.csv", index=False)
+    with pytest.raises(RuntimeError, match="from the arrays"):
+        fc.calib.read(folder, ["t"])

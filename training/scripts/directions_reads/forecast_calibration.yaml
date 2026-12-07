@@ -1,0 +1,34 @@
+# Read 1 of training/docs/tabsil-1-5-directions.md section 5.3 (candidates B7 and B8): the kept
+# forecasts of the fev run of B0 (the forecaster on the v1.2 weights, run name
+# tabsil-fr-v12-fev-default) recalibrated three ways and scored against themselves
+# (forecast_calibration.py). No model and no GPU work: the node only fetches the run's files from
+# MLflow and computes, a few minutes. Not submitted: jobs wait for the user's approval.
+#
+# The source run is found by name in this job's experiment; FC_SOURCE_RUN_ID, when set, is used
+# instead. From the repository root (a frozen copy of the commit):
+#   databricks air run -f training/scripts/directions_reads/forecast_calibration.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR
+experiment_name: tabsil
+mlflow_run_name: tabsil-directions-forecast-calibration
+environment:
+  version: databricks_ai_v6
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - training/scripts/forecast_research
+      - training/scripts/directions_reads
+env_variables:
+  FC_SOURCE_RUN_NAME: tabsil-fr-v12-fev-default
+  FC_SOURCE_RUN_ID: ""
+max_retries: 0
+timeout_minutes: 30
+command: >-
+  cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/training/scripts/forecast_research:$CODE_SOURCE_PATH/training/scripts/directions_reads
+  && python training/scripts/directions_reads/forecast_calibration.py
+  --run-name $FC_SOURCE_RUN_NAME ${FC_SOURCE_RUN_ID:+--run-id $FC_SOURCE_RUN_ID}
