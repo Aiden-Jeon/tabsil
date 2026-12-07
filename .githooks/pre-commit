@@ -1,0 +1,9 @@
+#!/bin/sh
+# Refuses a commit whose staged changes hold identifiers of a private workspace: job ids, run ids,
+# workspace hosts, user paths. The rules are in id_check.py, next to this file.
+# .githooks/install.sh copies this folder's hooks into the clone's hook folder.
+here=$(cd "$(dirname "$0")" && pwd)
+if command -v uv >/dev/null 2>&1; then
+    exec uv run --no-project --quiet python -I "$here/id_check.py" staged
+fi
+exec python3 -I "$here/id_check.py" staged
