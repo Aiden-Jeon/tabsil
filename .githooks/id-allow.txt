@@ -1,0 +1,27 @@
+# Tokens that id_check.py should let through, one per line: numbers and hex strings that have the
+# shape of an identifier and are not one. Say what each is. Never add a run id, a job id or a
+# part of one.
+
+# the cgroup v1 "no limit" value, in training/tests/test_arena.py
+9223372036854771712
+
+# revisions of the Hugging Face Space TabArena/leaderboard
+a525fe89
+24383f9b
+1babafb1
+# commit of autogluon/tabarena
+8e55fb9f
+# commit of the Hub repo nums-ai/causilo-1.5
+4ca2275b
+# weights digests (tabsil_train.hub.weights_digest) of published and intermediate weights
+04d8b862
+dcf7d803
+4317da5d
+b0e6ba8a
+# digest of the real-tables corpus manifest
+fb5ba33b
+# sha256 of source snapshots and scripts, in training/docs/rank1-training.md
+4edb8e45
+4edb8e4556399b72
+750e29a6
+c9e919a5
