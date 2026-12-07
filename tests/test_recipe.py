@@ -18,30 +18,18 @@ def test_default_context_gives_each_member_its_own_rows_on_large_tables():
 
     model = Model()
     per_member = {"context_sampling": "per_member"}
-    assert recipe.default_context(model, "classification") == {
-        "max_context_rows": 200_000,
-        **per_member,
-    }
-    assert recipe.default_context(model, "regression") == {"max_context_rows": 50_000, **per_member}
+    assert recipe.default_context("classification") == {"max_context_rows": 200_000, **per_member}
+    assert recipe.default_context("regression") == {"max_context_rows": 50_000, **per_member}
     # the estimators get them with the model's other settings
-    kwargs = recipe.inference_kwargs(model, "regression", None, None)
-    assert kwargs == {
-        **recipe.default_inference(model, "regression"),
-        "max_context_rows": 50_000,
-        **per_member,
-    }
-    # settings saved with the weights come first: one number, a number per task, or no cap
-    model.inference_config = {"max_context_rows": 1000, "context_sampling": "shared"}
     for task in ("classification", "regression"):
-        assert recipe.default_context(model, task) == {
-            "max_context_rows": 1000,
-            "context_sampling": "shared",
+        assert recipe.inference_kwargs(model, task, None, None) == {
+            **recipe.default_inference(model, task),
+            **recipe.default_context(task),
         }
-    model.inference_config = {"max_context_rows": {"regression": 2000}}
-    assert recipe.default_context(model, "regression") == {"max_context_rows": 2000, **per_member}
-    assert recipe.default_context(model, "classification")["max_context_rows"] is None
-    model.inference_config = {"max_context_rows": None}
-    assert recipe.default_context(model, "regression")["max_context_rows"] is None
+    # they are the package's: settings saved with the weights do not hold them
+    model.inference_config = {"n_estimators": 4, "max_context_rows": 1000}
+    kwargs = recipe.inference_kwargs(model, "regression", None, None)
+    assert (kwargs["n_estimators"], kwargs["max_context_rows"]) == (4, 50_000)
 
 
 def test_default_inference_prefers_the_saved_settings():

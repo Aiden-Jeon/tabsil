@@ -131,29 +131,26 @@ def default_inference(model: nn.Module, task: str) -> dict:
 # harness), against every row up to 200,000 and one shared random 200,000 above: geometric mean
 # error ratio 0.966 (95% interval 0.938 to 0.985), lower on 14 and higher on 3; regression 0.927
 # (lower on 9 of 9), classification 0.993; 0.44 of the fit and predict time. Tables below the
-# sizes predict as before (TabArena-Lite Elo is the same to the last digit)
+# sizes predict as before (TabArena-Lite Elo is the same to the last digit). The sizes are the
+# package's and apply to whatever weights are loaded; only the 1.5 weights were measured
 CONTEXT = {
     "max_context_rows": {"classification": 200_000, "regression": 50_000},
     "context_sampling": "per_member",
 }
 
 
-def default_context(model: nn.Module, task: str) -> dict:
-    """The context settings of `model` for `task` on large tables: `{"max_context_rows",
-    "context_sampling"}`, arguments of `EnsembleClassifier` / `EnsembleRegressor`. Settings saved
-    with the weights (`model.inference_config`) come first: `max_context_rows` as one number for
-    both tasks, a number per task (a task left out has no cap) or None (no cap); missing keys use
-    `CONTEXT`.
+def default_context(task: str) -> dict:
+    """The context arguments `TabSilClassifier` / `TabSilRegressor` get for `task` on large tables
+    (`CONTEXT`): `{"max_context_rows", "context_sampling"}`, arguments of `EnsembleClassifier` /
+    `EnsembleRegressor`.
 
-    They are not part of `default_inference`: config.json holds one `inference` entry for both
-    tasks, written from `default_inference` (`training/hub`), and the sizes differ by task."""
-    saved = getattr(model, "inference_config", None) or {}
-    rows = saved.get("max_context_rows", CONTEXT["max_context_rows"])
-    if isinstance(rows, dict):
-        rows = rows.get(task)
+    They are the same for any weights and are not read from the settings saved with them
+    (`default_inference`): config.json holds one `inference` entry for both tasks, and the sizes
+    differ by task. For weights that need another size the caller passes `max_context_rows`
+    (None: no cap)."""
     return {
-        "max_context_rows": None if rows is None else int(rows),
-        "context_sampling": saved.get("context_sampling", CONTEXT["context_sampling"]),
+        "max_context_rows": CONTEXT["max_context_rows"][task],
+        "context_sampling": CONTEXT["context_sampling"],
     }
 
 
@@ -166,8 +163,8 @@ def inference_kwargs(
     """The ensemble arguments of `TabSilClassifier` / `TabSilRegressor`
     (`tabsil.tasks.classification`, `tabsil.tasks.regression`): `n_estimators` and `member_kinds`
     given by the caller (not None) come first, then the model's inference settings
-    (`default_inference`) and its context settings on large tables (`default_context`)."""
-    out = {**default_inference(model, task), **default_context(model, task)}
+    (`default_inference`) and the context arguments for large tables (`default_context`)."""
+    out = {**default_inference(model, task), **default_context(task)}
     if n_estimators is not None:
         out["n_estimators"] = n_estimators
     if member_kinds is not None:
