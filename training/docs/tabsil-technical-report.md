@@ -266,7 +266,7 @@ What remains are the limits of section 7: the cost of the quadratic row attentio
 
 ## References
 
-Numbers in brackets refer to this list. The arXiv HTML of each paper was read on 2026-12-06; appendix G names the sections.
+Numbers in brackets refer to this list. The arXiv HTML of each paper was read on 2026-12-06 and 2026-12-07; appendix G names the sections.
 
 1. TabPFN-3 technical report. arXiv:2605.13986.
 2. TabPFN-3.5: Technical Report. arXiv:2609.17895.
@@ -289,6 +289,7 @@ Numbers in brackets refer to this list. The arXiv HTML of each paper was read on
 19. Baguan-TS: A Sequence-Native In-Context Learning Model for Time Series Forecasting with Covariates. arXiv:2603.17439.
 20. What a Forecasting Leaderboard Can Establish: Resolution Reporting for Zero-Shot Time-Series Models. arXiv:2611.31619.
 21. `tabpfn-time-series`, CHANGELOG. GitHub, PriorLabs.
+22. `fev`, the repository of fev-bench with its result files. GitHub, autogluon.
 
 Entries 1, 5 and 9 are named as the text refers to them; their full titles were not recorded.
 
@@ -545,7 +546,7 @@ BeyondArena [11] extends TabArena to 142 datasets with temporal and grouped spli
 - The pattern: 4th to 6th on random splits and on tables up to medium size; far behind on temporal splits, on tables above 100,000 rows, and on text and high-cardinality columns.
 - Two of these gaps are the large-table gap seen from another side. Without text columns, TabSil's error over TabPFN-3.5's on temporal splits is 1.006 below 100,000 training rows and 1.078 above; on tables with high-cardinality columns 1.001 and 1.048 (`training/docs/weakness-research-1-5.md` §4.1). 12 of the 22 large datasets have temporal splits.
 - The text gap is mostly the harness's input: here TabSil read text columns as categorical codes, while every compared method read the text embeddings of the benchmark's pipeline (appendix C.6).
-- Whether the TabPFN-3.5 results of the harness's pool were scored with the group identifier passed to the model, as that model's report does ([2] App. C.2.3), was not checked. Its grouped-split Elo in the pool (1158) is nearer the value its report gives without the identifier (1187) than with it (1267), in another pool.
+- Whether the TabPFN-3.5 results of the harness's pool were scored with the group identifier passed to the model, as that model's report does ([2] App. C.2.3), was not checked. Its grouped-split Elo in the pool (1158) is nearer the value its report gives without the identifier (1187) than with it (1267), in another pool. That report passes the identifier as a categorical feature to its own models on grouped tasks whose labels vary within a group, states that "no other model gains from passing the group id in any encoding", and adds that it tried this "for the default model, not the tuned and ensembled version". The identifier as a feature is not measured for TabSil.
 - The run took 3 h 37 min on 8 H100. Per 1,000 rows it is among the fastest of the pool (fit 0.41 s, the fastest of 41; prediction 0.374 s, 11th), and slow only above 100,000 rows: the 39 splits of the 22 large datasets take 81% of the time, 76 minutes for the one split of `maps_router_eta_1m`.
 
 ### C.4 Other tabular benchmarks
@@ -772,7 +773,7 @@ For an ensemble of $M$ members with $m$ of $N$ rows each: a shared subsample lea
 
 - **Prediction.** Per-member contexts are better than a shared one at equal cost wherever the subsample's variance matters, and cannot replace a longer context where the error is bias, that is, where rows near the query are scarce.
 - **Measurement.** Agrees on both counts: per-member contexts are better on 22 of 22 large datasets at equal cost (G 0.979), and classification still needs the long context (per member 200,000 rows beats 50,000 on the tables that gain from rows) (`large-table-research.md` §4).
-- **Not known.** Selection of context rows by similarity for these weights (not built); the selection and compression papers of the survey (CRUMB arXiv:2606.11473, TabDivER arXiv:2611.37302, QCOC arXiv:2610.11784) were not read for this report. Per-member contexts with the stage-3 weights at 200,000 rows are not measured.
+- **Not known.** Selection of context rows by similarity for these weights (not built). For a frozen TabPFN-3 with rows ranked by query-to-context attention, one study reports this: against the full context the log loss falls on four of five large classification tables, by 0.9% to 87%, and rises about 25-fold on the fifth; against the same number of random rows the selected rows are better by 65%, 91% and 3% to 4% on three of the tables; and on 15 TabArena datasets under the default ensemble two improve and two worsen, from −8.9% on `wine_quality` to +5.4% on `SDSS17` ([15] §7, Tables 15 and 18). The selection and compression papers of the survey (CRUMB arXiv:2606.11473, TabDivER arXiv:2611.37302, QCOC arXiv:2610.11784) were not read for this report. Per-member contexts with the stage-3 weights at 200,000 rows are not measured.
 
 ### D.8 One model for two tasks, and the precision of training
 
@@ -802,17 +803,20 @@ The wrapper of TabPFN-TS has moved since TabSil's forecaster copied it (`tabpfn-
 
 | | TabSil forecaster | TabPFN-TS 1.4.0 |
 |---|---|---|
+| Default model | the TabSil weights | the general TabPFN-3.5 checkpoint (since 1.3.0); the fine-tuned TabPFN-TS-3 checkpoint only by `model_path` |
 | Context | last 4,096 steps | 32,768 (since 1.1.0) |
 | Seasonal periods from the FFT | 5 | 12 (since 1.1.0) |
-| Known covariates | as columns | also their lags (1 and one season) and a trailing mean (`KnownCovariateLagFeature`, 1.4.0) |
+| Known covariates | as columns | also their lags (1 and one season) and a trailing mean (`KnownCovariateLagFeature`, added in 1.4.0 "as the first default TabPFN-TS feature") |
 | Lags of the target | none | none |
 
 The longer context was measured for TabSil and gave nothing (0.996 on the suite; `forecast-research.md`). The 12 periods and the covariate lags are not measured.
 
-Where the tabular line stands on fev-bench (100 tasks, SQL skill): TabPFN-TS on TabPFN v2 39.6, TabPFN-TS-3 43.1, Chronos-2 47.3 ([1] Table 1, as of 2026-05). "TabPFN-TS" names the wrapper, and each of these values belongs to the model that the wrapper loaded. TabPFN-TS-3 is the wrapper with a checkpoint "fine-tuned on synthetic time-series data" (§3.3; its recipe is not published). The general TabPFN-3.5 checkpoint in the same wrapper "places sixth, 1.1 points above TabPFN-TS-3 ... with no time-series finetuning" ([2] App. C.6; the text does not say on which of the two skills), and the wrapper's default has followed it: "Default model is now TabPFN-3.5 in both `LOCAL` and `CLIENT` mode. `LOCAL` mode previously pinned the finetuned TabPFN-TS-3 checkpoint" (CHANGELOG, 1.3.0 of 2026-09-16). So the TabPFN-TS of today runs a general tabular checkpoint by default, as TabSil's forecaster does, and not the fine-tuned one that the 43.1 belongs to. The current leaders of the board were not read for this report.
+Where the tabular line stands on fev-bench (100 tasks, skill over Seasonal Naive). In the TabPFN-3 report, as of 2026-05, the SQL skill is 39.6 for TabPFN-TS on TabPFN v2, 43.1 for TabPFN-TS-3 and 47.3 for Chronos-2 ([1] Table 1). "TabPFN-TS" names the wrapper, and each of these values belongs to the model that the wrapper loaded. TabPFN-TS-3 is the wrapper with a checkpoint "fine-tuned on synthetic time-series data" (§3.3; its recipe is not published). The general TabPFN-3.5 checkpoint in the same wrapper, run with the settings of the TabPFN-TS-3 entry (a context of 32,768 steps and 12 seasonal periods), "places sixth, 1.1 points above TabPFN-TS-3 ... with no time-series finetuning" among 29 methods ([2] App. C.6). Its Figure 21 gives both skills: 44.2 (SQL) and 31.8 (MASE), against 43.1 and 30.6 for TabPFN-TS-3 and 48.7 and 37.4 for TimesFM-3, the first of that field. The wrapper's default has followed: "Default model is now TabPFN-3.5 in both `LOCAL` and `CLIENT` mode. `LOCAL` mode previously pinned the finetuned TabPFN-TS-3 checkpoint" (CHANGELOG, 1.3.0 of 2026-09-16). So the TabPFN-TS of today runs a general tabular checkpoint by default, as TabSil's forecaster does, and not the fine-tuned one that the 43.1 belongs to.
+
+The board has moved since. The benchmark's repository [22] holds the result files of 67 methods and of Seasonal Naive (commit of 2026-12-05). Recomputed from them in the way of the repository's `leaderboard` function (per task the error over that of Seasonal Naive, clipped to 0.01 and 100, a missing task counted as Seasonal Naive, and one minus the geometric mean over the tasks), the SQL and MASE skills are 53.5 and 43.0 for Chronos-3 (Large), the first of the 67; 49.0 and 37.8 for TimesFM-3 (25th); 47.3 and 35.5 for Chronos-2 (33rd); 43.1 and 30.6 for TabPFN-TS-3 (45th); and 41.5 and 29.8 for TabPFN-TS on TabPFN v2 (50th, on 99 of the 100 tasks), which differs from the 39.6 of 2026-05. The recomputation leaves out the leaderboard's treatment of models that were trained on a task's dataset; none of the five methods named here is marked as such on any task. The leaderboard page itself was not read.
 
 - **Difference.** TabSil's general weights have no temporal structure in their prior; TabPFN-3.5's have, and need no forecasting fine-tune to match the one TabPFN-3 needed.
-- **Prediction.** The gap to the TabPFN-TS line closes with temporal splits in training; the gap from that line to the time-series models (4 skill points to Chronos-2 in that table) is the formulation's and does not.
+- **Prediction.** The gap to the TabPFN-TS line closes with temporal splits in training; the gap from that line to the time-series models (4 skill points from TabPFN-TS-3 to Chronos-2, and 10 to Chronos-3 (Large) in the current files) is the formulation's and does not.
 - **Measurement.** The first half agrees: the sorted-split pilot gives SQL ratios of 0.943 and 0.936 against 1.5 and reaches TabPFN-TS (v2)'s Elo on the 10-task suite (1584 and 1605 against 1604) (`forecast-research.md` §3, §4.1). The second half is not tested.
 - **Not known.** Whether one set of weights can hold both (the mixed fine-tune); what lags of the target or the 12 periods add in TabSil's wrapper; anything beyond the 10 tasks, whose Elo interval is ±150 to ±230.
 
@@ -1137,6 +1141,6 @@ Each experiment's expectation and decision rule were written into this repositor
 
 ## Appendix G. Sources
 
-**Read for this report** (arXiv HTML unless stated, 2026-12-06): [1] §2, §2.4.1, §2.5, §3.3, Table 1, Figure 5; [2] §1, §2.2, §2.6, §3, App. C.2.3, App. C.6; [3] §3, §4, §5, §8, App. B; [4] §2, §4, §5, §7, §8, §9, App. A.6, Table 2; [5] §2.4, §3.5, §3.6, one appendix paragraph; [6] §2, Figure 2; [7] §2.3; [8] §1, Figure 3; [9] §1; [10] results and limitations; [11] §5, App. D.4, App. F.5; [12] §3, §6.1; [13] §3; [14] abstract, §1; [15] §1; [16] §1, §3; [17] §1 and section titles; [18] section titles; [19] abstract; [20] §1; [21].
+**Read for this report** (arXiv HTML unless stated, on 2026-12-06; Figure 21 of [2], §7 and the tables of [15], and [22] on 2026-12-07): [1] §2, §2.4.1, §2.5, §3.3, Table 1, Figure 5; [2] §1, §2.2, §2.6, §3, App. C.2.3, App. C.6 with Figure 21; [3] §3, §4, §5, §8, App. B; [4] §2, §4, §5, §7, §8, §9, App. A.6, Table 2; [5] §2.4, §3.5, §3.6, one appendix paragraph; [6] §2, Figure 2; [7] §2.3; [8] §1, Figure 3; [9] §1; [10] results and limitations; [11] §5, App. D.4, App. F.5; [12] §3, §6.1; [13] §3; [14] abstract, §1; [15] §1, §7, Tables 15 and 18; [16] §1, §3; [17] §1 and section titles; [18] section titles; [19] abstract; [20] §1; [21]; [22] the result files of `benchmarks/fev_bench/results`, the model folders of the two TabPFN-TS entries and `fev.analysis.leaderboard`.
 
-**Not read.** TabPFN-4's pages; the Causilo 1.5 card; Chronos-3, TimesFM-2.5 and TimesFM-3; the fev-bench result files and the current leaderboard; the appendices of [1] beyond the passages above (its training rows per stage were not found); App. H of [3]; the papers on context selection and compression (arXiv:2606.11473, arXiv:2611.37302, arXiv:2610.11784); the numbers of [15], [16] (its App. F), [17], [18] and [19]; arXiv:2510.25502; arXiv:2610.08118 (opened, the cited numbers not found); arXiv:2610.25558; FirePFN; Seldon; the code of [4]. No statement about another model in this report comes from a source that is not in the list above.
+**Not read.** TabPFN-4's pages; the Causilo 1.5 card; the papers of Chronos-3, TimesFM-2.5 and TimesFM-3; the fev-bench leaderboard page; the appendices of [1] beyond the passages above (its training rows per stage were not found); App. H of [3]; the papers on context selection and compression (arXiv:2606.11473, arXiv:2611.37302, arXiv:2610.11784); the other tables of [15]; the numbers of [16] (its App. F), [17], [18] and [19]; arXiv:2510.25502; arXiv:2610.08118 (opened, the cited numbers not found); arXiv:2610.25558; FirePFN; Seldon; the code of [4]. No statement about another model in this report comes from a source that is not in the list above.
