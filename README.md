@@ -45,11 +45,13 @@ y_pred = reg.predict(X_test)
 
 Both average an ensemble of 8 preprocessing members (column subsets, four numeric transforms, count columns for high-cardinality categories). `fit` runs the training rows through the model once, so `predict` runs only the test rows.
 
-(after tabsil 0.2.2) On a table with more than 50,000 (regression) or 200,000 (classification) training rows, each member reads its own subset of that many rows, so the 8 members together cover up to 8 times as many; smaller tables predict as before. `max_context_rows=None` gives every member every row, and `max_context_rows=<n>` sets another size.
+(tabsil ≥ 0.2.3) On a table with more than 50,000 (regression) or 200,000 (classification) training rows, each member reads its own subset of that many rows, so the 8 members together cover up to 8 times as many; smaller tables predict as before. `max_context_rows=None` gives every member every row, and `max_context_rows=<n>` sets another size.
+
+(tabsil ≥ 0.2.3) `text_features="tfidf"` replaces free-text columns by TF-IDF features; it is off by default. On BeyondArena's 16 datasets with text columns it lowers the error by a tenth (geometric mean ratio 0.895) and takes 2.7 times as long.
 
 ### Forecasting
 
-(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`). On fev-bench the 1.5 weights score below the v1.2 weights (SQL Elo 1507 against 1583, [docs/task-results.md](docs/task-results.md#forecasting-fev-bench)), so after tabsil 0.2.2 `TabSilForecaster()` downloads the v1.2 weights; with 0.2.2 pass them as `TabSilForecaster("aiden-jeon/tabsil@v1.2")`. `TabSilForecaster("aiden-jeon/tabsil-1-5@v1.5")` uses the 1.5 weights.
+(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`). On fev-bench the 1.5 weights score below the v1.2 weights (SQL Elo 1507 against 1583, [docs/task-results.md](docs/task-results.md#forecasting-fev-bench)), so from tabsil 0.2.3 `TabSilForecaster()` downloads the v1.2 weights; with 0.2.2 pass them as `TabSilForecaster("aiden-jeon/tabsil@v1.2")`. `TabSilForecaster("aiden-jeon/tabsil-1-5@v1.5")` uses the 1.5 weights.
 
 ```python
 from tabsil import TabSilForecaster
@@ -170,7 +172,7 @@ The 1.5 weights on the benchmarks that Causilo 1.5 and TabPFN-4 both report. Bey
 | MulTaBench image, Frozen-S (40 tables) | Elo 1743 | 6th of 25 | 1739 | Causilo 1.5 1873 | own run; submission open |
 | ScoringBench (98 datasets, CRPS) | mean rank 16.2 | 12th of 70 | 13.0 | TabPFN-4 Thinking (API) 3.3 | leaderboard ledger, 2026-12-07 |
 
-On BeyondArena TabSil is 4th to 6th on random splits and on tables of up to medium size, and far behind on temporal splits (26th), large tables (23rd of 35), text and high-cardinality columns: it was trained on tables of at most 10,240 rows and 100 features.
+On BeyondArena TabSil is 4th to 6th on random splits and on tables of up to medium size, and far behind on temporal splits (26th), large tables (23rd of 35), text and high-cardinality columns: it was trained on tables of at most 10,240 rows and 100 features. These are the numbers of tabsil 0.2.2. With the large-table default of tabsil 0.2.3 the Elo is 1312 on all splits and 913 on large tables ([docs/benchmark-results.md](docs/benchmark-results.md#beyondarena-core2k)).
 
 More results (per-problem-type Elo, the stage-1 checkpoint, the training recipe) are on the [model card](https://huggingface.co/aiden-jeon/tabsil-1-5); the AMLB numbers of the v1 weights are on the [earlier card](https://huggingface.co/aiden-jeon/tabsil).
 
