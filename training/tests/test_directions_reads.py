@@ -147,3 +147,82 @@ def test_probe_without_the_group_column_and_for_classes(probe):
     assert not probe.RECORDS[-1]["group_in_X"]
     proba = est.predict_proba(pd.DataFrame({"a": [5.0]}))
     assert proba.shape == (1, 2) and np.allclose(proba, [[1 / 3, 2 / 3]])
+
+
+# --- wrapper_arms.py ------------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def wa():
+    paths = [str(SCRIPTS / "directions_reads"), str(SCRIPTS / "forecast_research")]
+    sys.path[:0] = paths
+    try:
+        module = importlib.import_module("wrapper_arms")
+        module.register()
+        yield SimpleNamespace(wa=module, arms=importlib.import_module("arms"))
+    finally:
+        for p in paths:
+            sys.path.remove(p)
+        for name in ("wrapper_arms", "arms", "common"):
+            sys.modules.pop(name, None)
+
+
+def test_season_follows_the_wrapper(wa):
+    s = wa.wa
+    assert s.season_from_freq("h") == 24 and s.season_from_freq("D") == 7
+    assert s.season_from_freq("MS") == 12 and s.season_from_freq("W") == 4
+    assert s.season_from_freq("15min") == 96
+    assert s.season_of(pd.date_range("2024-01-01", periods=30, freq="D")) == 7
+    assert s.season_of(pd.date_range("2024-01-01", periods=30, freq="MS")) == 12
+
+
+def test_target_season_lag_is_known_only_where_it_is_in_the_context(wa):
+    lag = wa.wa.target_season_lag(np.arange(10.0), horizon=6, season=4)
+    assert np.isnan(lag[:4]).all()
+    np.testing.assert_array_equal(lag[4:10], np.arange(6.0))  # context rows 4..9 read rows 0..5
+    np.testing.assert_array_equal(lag[10:14], [6.0, 7.0, 8.0, 9.0])  # the first 4 horizon steps
+    assert np.isnan(lag[14:]).all()
+
+
+def test_covariate_lags_and_mean(wa):
+    values = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0, 5.0]})
+    out = wa.wa.covariate_lag_columns(values, season=2)
+    assert list(out.columns) == ["x_lag_1", "x_lag_2", "x_mean_2"]
+    np.testing.assert_array_equal(out["x_lag_1"].to_numpy()[1:], [1.0, 2.0, 3.0, 4.0])
+    np.testing.assert_array_equal(out["x_lag_2"].to_numpy()[2:], [1.0, 2.0, 3.0])
+    np.testing.assert_allclose(out["x_mean_2"], [1.0, 1.5, 2.5, 3.5, 4.5])
+
+
+def test_twelve_periods_keep_the_other_features(wa):
+    t = np.arange(400.0)
+    y = sum(np.sin(2 * np.pi * t / p) for p in (5, 7, 11, 13, 17, 19, 23))
+    ts = pd.date_range("2024-01-01", periods=420, freq="h")
+    base = wa.wa._TIME_FEATURES(ts, y)
+    wide = wa.wa.time_features_periods(ts, y)
+    assert [c for c in base.columns if not c.startswith(("sin_#", "cos_#"))] == [
+        c for c in wide.columns if not c.startswith(("sin_#", "cos_#"))
+    ]
+    assert sum(c.startswith("sin_#") for c in wide.columns) == 12
+    assert (wide[[f"sin_#{i}" for i in range(5, 12)]].abs().sum() > 0).sum() >= 2  # more than 5 found
+
+
+def test_wrapper_arms_run_and_change_the_forecast(wa):
+    import torch
+    import train_helpers as helpers
+
+    borders = torch.linspace(-4, 4, 33)
+    rng = np.random.default_rng(0)
+    n = 60
+    ts = pd.date_range("2024-01-01", periods=n + 6, freq="D")
+    y = np.sin(2 * np.pi * np.arange(n) / 7) + 0.1 * rng.normal(size=n)
+    cov = rng.normal(size=n + 6)
+    context = pd.DataFrame({"timestamp": ts[:n], "target": y, "c": cov[:n]})
+    future = pd.DataFrame({"timestamp": ts[n:], "c": cov[n:]})
+    out = {}
+    for arm in ("default", "periods12", "target-season-lag", "covariate-lags"):
+        fc = wa.arms.make_forecaster(helpers.tiny_model(), borders, arm, n_estimators=2, random_state=0)
+        out[arm] = fc.fit(context).predict(future=future)["predictions"].to_numpy()
+        assert np.isfinite(out[arm]).all()
+    assert not np.allclose(out["target-season-lag"], out["default"])
+    assert not np.allclose(out["covariate-lags"], out["default"])
+    assert wa.wa.tf.time_features is wa.wa._TIME_FEATURES  # restored after every block

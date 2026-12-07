@@ -1,0 +1,43 @@
+# Read 3 of training/docs/tabsil-1-5-directions.md section 5.3 (candidate B1): fev-bench's 10 tasks
+# with one arm of wrapper_arms.py, on the v1.2 weights (the forecaster's default, B0), through
+# forecast_research/fev_run.py, keeping every window's forecasts. One H100, about 35 minutes for
+# the 10 tasks (the default run took 2,016 s). FR_ARM is the arm (periods12, target-season-lag,
+# covariate-lags); FR_TASKS narrows the tasks (covariate-lags changes only rohlik_orders_1D,
+# solar_with_weather_1H and epf_be). Not submitted: jobs wait for the user's approval. From the
+# repository root (a frozen copy of the commit):
+#   databricks air run -f training/scripts/directions_reads/fev_wrapper_arms.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
+#     --override mlflow_run_name=tabsil-directions-fev-periods12 --override env_variables.FR_ARM=periods12
+experiment_name: tabsil
+mlflow_run_name: tabsil-directions-fev-wrapper-arm
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/forecast_research/job.yaml
+  dependencies:
+    - fev==0.10.0
+    - huggingface-hub>=0.34
+    - scipy
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/forecast_research
+      - training/scripts/directions_reads
+env_variables:
+  FR_OUT: /tmp/forecast_research
+  # B0's weights (the forecaster's default; the run tabsil-fr-v12-fev-default read the same tag)
+  FR_MODEL: hf://aiden-jeon/tabsil@v1.2
+  FR_ARM: periods12
+  FR_TASKS: ""
+  FR_WINDOWS: ""
+max_retries: 0
+timeout_minutes: 150
+command: >-
+  PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src:$CODE_SOURCE_PATH/training/scripts/forecast_research:$CODE_SOURCE_PATH/training/scripts/directions_reads
+  python $CODE_SOURCE_PATH/training/scripts/directions_reads/fev_wrapper_arms.py
