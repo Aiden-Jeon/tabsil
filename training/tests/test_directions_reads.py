@@ -321,3 +321,39 @@ def test_selected_and_random_arms_predict_with_matched_contexts(rs, tmp_path):
     assert out["selected_sizes"] == out["random_sizes"]  # same clusters, same context sizes
     assert not np.allclose(out["selected"], out["random"])
     assert all(m.__dict__.get("forward") is None for m in [l.attention.log_scale for l in model.icl_layers])
+
+
+# --- forecast_combination.py --------------------------------------------------------------------
+
+
+def test_combination_weights_follow_earlier_windows(fc):
+    sys.path.insert(0, str(SCRIPTS / "directions_reads"))
+    try:
+        comb = importlib.import_module("forecast_combination")
+        rng = np.random.default_rng(0)
+        q_row = norm.ppf(LEVELS)
+        kept, stats = {}, {}
+        for i in range(5):
+            y = rng.normal(size=(3, 4))
+            ids = np.array(["a", "b", "c"])
+            wide = np.broadcast_to(q_row * 3.0, (3, 4, 9)).copy()  # TabSil: much too wide
+            good = np.broadcast_to(q_row, (3, 4, 9)).copy()
+            kept[i] = {"ids": ids, "y": y, "q": wide, "point": np.zeros((3, 4)), "scale": np.ones(3)}
+            stats[i] = {
+                "seasonal_naive": {"ids": ids[::-1], "q": good[::-1], "point": np.zeros((3, 4))},
+                "auto_ets": {"ids": ids, "q": wide * 2, "point": np.zeros((3, 4))},
+                "auto_theta": {"ids": ids, "q": wide * 2, "point": np.zeros((3, 4))},
+            }
+        out = comb.combine_task(kept, stats)
+        assert np.allclose(out[0]["weights"][:, 0], 1.0)  # first window: TabSil alone
+        w = out[4]["weights"]
+        assert (w.argmax(1) == 1).all() and np.allclose(w.sum(1), 1.0)  # the calibrated one leads
+        assert (np.diff(out[4]["q"], axis=-1) >= 0).all()
+        loss_comb = comb.window_loss(kept[4]["y"], out[4]["q"], kept[4]["scale"]).mean()
+        equal = np.sort(np.mean([kept[4]["q"], stats[4]["seasonal_naive"]["q"][::-1], stats[4]["auto_ets"]["q"],
+                                 stats[4]["auto_theta"]["q"]], axis=0), axis=-1)  # fmt: skip
+        loss_equal = comb.window_loss(kept[4]["y"], equal, kept[4]["scale"]).mean()
+        assert loss_comb < loss_equal  # the weights beat a plain average of the candidates
+    finally:
+        sys.path.remove(str(SCRIPTS / "directions_reads"))
+        sys.modules.pop("forecast_combination", None)

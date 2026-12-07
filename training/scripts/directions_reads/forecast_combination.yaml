@@ -1,0 +1,41 @@
+# Read 2 of training/docs/tabsil-1-5-directions.md section 5.3 (candidate B6): B0's kept fev
+# forecasts (the run tabsil-fr-v12-fev-default, found by name) combined with Seasonal Naive,
+# AutoETS and AutoTheta forecasts of the same windows, weighted per series by earlier windows
+# (forecast_combination.py). No model and no GPU work: the node downloads the fev datasets and fits
+# the statistical models on its CPU (the fev result files give 266 s of AutoETS and 158 s of
+# AutoTheta inference for these 10 tasks). Not submitted: jobs wait for the user's approval. From
+# the repository root (a frozen copy of the commit):
+#   databricks air run -f training/scripts/directions_reads/forecast_combination.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR
+experiment_name: tabsil
+mlflow_run_name: tabsil-directions-forecast-combination
+environment:
+  version: databricks_ai_v6
+  # fev as training/scripts/forecast_research/job.yaml; statsforecast as the fev wrapper's results
+  dependencies:
+    - fev==0.10.0
+    - statsforecast==2.0.1
+    - huggingface-hub>=0.34
+    - scipy
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/forecast_research
+      - training/scripts/directions_reads
+env_variables:
+  FC_SOURCE_RUN_NAME: tabsil-fr-v12-fev-default
+  FC_SOURCE_RUN_ID: ""
+max_retries: 0
+timeout_minutes: 90
+command: >-
+  cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src:$CODE_SOURCE_PATH/training/scripts/forecast_research:$CODE_SOURCE_PATH/training/scripts/directions_reads
+  && python training/scripts/directions_reads/forecast_combination.py
+  --run-name $FC_SOURCE_RUN_NAME ${FC_SOURCE_RUN_ID:+--run-id $FC_SOURCE_RUN_ID}
