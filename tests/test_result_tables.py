@@ -93,13 +93,18 @@ def test_tabarena_tables_agree():
     readme, card = rows(README, "Repository harness"), rows(CARD, "Repository harness")
     assert set(readme) == set(card) == {"1.5", "v1.2", "v1"}
     assert readme == card
+    # docs/pypi.md, the PyPI page of the next release, quotes the three harness Elos
+    elo = {weights: row[0].split()[0] for weights, row in readme.items()}
+    assert f"gives {elo['1.5']} (v1.2: {elo['v1.2']}, v1: {elo['v1']})" in PYPI.read_text()
 
 
 def _official() -> dict[str, tuple[str, str, str]]:
     """Entry → (Elo, Elo with its interval, place) from the README's official TabArena table, for
     the two TabSil entries; the pool size comes from the sentence the chart reads too."""
     _, rows = _table(README, "TabArena")
-    pool = re.search(r"is \d+\w+ of the (\d+) models", README.read_text())[1]
+    sentence = re.search(r"is \d+\w+ of the (\d+) models", README.read_text())
+    assert sentence, "README.md: the sentence 'is Nth of the M models' of the official result"
+    pool = sentence[1]
     by_name = {row[0]: row for row in rows}
     return {
         entry: (
@@ -118,19 +123,51 @@ def test_tabarena_official_results_agree():
     (new_elo, new_cell, new_place), (old_elo, old_cell, old_place) = official["1.5"], official["v1"]
 
     header, rows = _table(CARD, "TabArena (every split)")
-    every = next(row for row in rows if row[0].startswith("All 816 splits"))
+    every = next((row for row in rows if row[0].startswith("All 816 splits")), None)
+    assert every, "the card's slice table has no row 'All 816 splits'"
     assert every[1:] == [new_cell, new_place, old_cell, old_place]
 
     for path in (README, CARD):
         header, rows = _table(path, "Repository harness")
         column = header.index("Official run, 816 splits")
         cells = {row[0].split()[0]: row[column] for row in rows}
-        assert cells["1.5"].startswith(f"{new_elo}, {new_place}"), path.name
-        assert cells["v1"].endswith(f"{old_elo}, {old_place}"), path.name
+        where = str(path.relative_to(ROOT))  # both files are named README.md
+        assert cells["1.5"].startswith(f"{new_elo}, {new_place}"), where
+        assert cells["v1"].endswith(f"{old_elo}, {old_place}"), where
 
     pypi = PYPI.read_text()
     assert f"{new_elo} Elo, {new_place.replace(' of ', ' of the ')} models" in pypi
     assert f"{old_elo} ({old_place.split()[0]})" in pypi
+
+
+def test_tabarena_official_slices_agree():
+    """The maintainers' run by problem type: the README's sentence and the card's slice table."""
+    _, rows = _table(CARD, "TabArena (every split)")
+    card = {row[0]: (row[2], row[1].split()[0]) for row in rows}
+    sentence = re.search(
+        r"it is (\d+\w+ of \d+) on binary classification \((\d+)\), (\d+\w+ of \d+) on "
+        r"multiclass \((\d+)\) and (\d+\w+ of \d+) on regression \((\d+)\)",
+        README.read_text(),
+    )
+    assert sentence, "README.md: the sentence with the places by problem type"
+    for i, name in enumerate(("Binary", "Multiclass", "Regression")):
+        assert card[name] == (sentence[2 * i + 1], sentence[2 * i + 2]), name
+
+
+def test_scoringbench_tables_agree():
+    """The ScoringBench table and "Result." line of docs/benchmark-results.md give the summary
+    row's numbers (which the README and the card repeat)."""
+    summary = _summary(DOC, "Results on other tabular benchmarks", "TabSil 1.5")["ScoringBench"]
+    result, place, tabpfn, best = summary[:4]
+    _, rows = _table(DOC, "ScoringBench")
+    detail = {row[0]: row[1:] for row in rows}
+    rank, position = detail["TabSil 1.5"]
+    assert result == f"mean rank {float(rank):.1f}"
+    assert place.split()[0] == make_charts.ordinal(int(position))
+    assert tabpfn == f"{float(detail['TabPFN-3.5'][0]):.1f}"
+    assert rows[0][2] == "1" and best.endswith(f" {float(rows[0][1]):.1f}")
+    line = f"CRPS mean rank {result.split()[-1]}, {place}"
+    assert line in DOC.read_text().replace("**", "")
 
 
 def test_tabarena_lite_official_results_agree():
