@@ -37,11 +37,9 @@ code_source:
       - training/scripts/eval.py
       - training/scripts/large_tables/profile_large.py
 env_variables:
-  # the 1.5 weights by their Hub tag (the tag holds the training run's final weights; other
-  # weights go in by override, as a file, a runs:/ URI or an hf:// repo)
   TABSIL_CHECKPOINTS: >-
-    --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5
-    --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5
+    --classifier-path runs:/<run_id>/model/final.pt
+    --regressor-path runs:/<run_id>/model/final.pt
   TABSIL_DATASETS: >-
     give_me_some_credit-51f4a5f15bd6,sf_permit_time-a3faf4c318ef,allstate_claims_severity-ac12f04f54e8,santander_customer_transaction_predictio-23a97d4b68f1,acquire_valued_shoppers_challenge-f519aa482bb5,kickstarter-fc5123d788a6,homesite_quote_conversion-f57214c4e0ab,home_credit_default_risk-1b1ae7eb0542,porto_seguro-7894967113f3,ieee_fraud_detection-5e0af5cbbb73,covertype-1ed1c3d23864,rossmann_store_sales-7f007635f770,lending_club_1m-f6bf13e264e4,electric_motor_temperature_prediction-a13b29b9e53d,sepsis_prediction_1m-77a236a7d8eb,mercari_price_suggestion_1m-12cff1856413,cooking_time_1m-835a54525572,consumer_complaints_1m-853af219eb5a,climate_model_weather_forecasting_1m-88f9bd87b0e4,delivery_eta_1m-2a88c3ab9376,maps_router_eta_1m-8072a09ffab6,home_credit_default_stability_1m-e56e2cf55fa2
   TABSIL_EXTRA_ARGS: "--method-name tabsil-1.5-large"

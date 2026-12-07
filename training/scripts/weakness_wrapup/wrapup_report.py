@@ -34,10 +34,7 @@ Writes to `--out-dir`: `arms/<arm>.csv` (an arm's every split, in a run's column
 
     DATABRICKS_CONFIG_PROFILE=<workspace> MLFLOW_TRACKING_URI=databricks \\
     uv run --package tabsil-train python training/scripts/weakness_wrapup/wrapup_report.py \\
-      --tasks <12-04 run>/tasks.csv --control runs:/<id> \\
-      --member-50k runs:/<a>+runs:/<b>+runs:/<c> --member-200k runs:/<a>+runs:/<b> \\
-      --tfidf runs:/<a>+runs:/<b> --large-15 runs:/<a>+runs:/<b> \\
-      --combined runs:/<id> --stage3 runs:/<a>+runs:/<b> \\
+      --tasks <12-04 run>/tasks.csv --combined runs:/<id> --stage3 runs:/<a>+runs:/<b> \\
       --artifacts ~/.cache/tabarena/artifacts --out-dir /tmp/wrapup-report
 """
 
@@ -59,8 +56,19 @@ REGRESSION_CAP = 50_000
 CLASSIFICATION_CAP = 200_000
 LARGE_ROWS = 100_000
 
-# The finished runs the report reads (MLflow experiment pfn-cookbook/tabsil) are arguments: no run
-# id is kept in the repository. What each one is, is in its argument's help.
+# Finished runs (MLflow experiment pfn-cookbook/tabsil); see the report for their jobs
+CONTROL = "runs:/<run_id>"  # 2026-12-04, shared 200K context
+# unit A: per member 50,000 (the 22 large datasets, maps_router_eta_1m rerun, 5g_energy_consumption)
+MEMBER_50K = (
+    "runs:/<run_id>+runs:/<run_id>"
+    "+runs:/<run_id>"
+)
+# unit A: per member 200,000 (the 8 classification datasets above 200,000 rows)
+MEMBER_200K = "runs:/<run_id>+runs:/<run_id>"
+# unit C: tfidf on the 11 smaller and the 5 large text datasets
+TFIDF = "runs:/<run_id>+runs:/<run_id>"
+# unit A: the 1.5 weights at 50,000 rows per member on the 22 large datasets (measurement b)
+LARGE_15 = "runs:/<run_id>+runs:/<run_id>"
 
 REFERENCES = {"TabPFN-3.5": "TA-TABPFN-3.5 (default)", "Kumo-Tabular": "TA-KUMO-TABULAR (default)"}
 
@@ -68,30 +76,12 @@ REFERENCES = {"TabPFN-3.5": "TA-TABPFN-3.5 (default)", "Kumo-Tabular": "TA-KUMO-
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--tasks", required=True, help="the 2026-12-04 run's tasks.csv")
-    p.add_argument("--control", required=True, help="the 2026-12-04 run (shared 200K context)")
-    p.add_argument(
-        "--member-50k",
-        required=True,
-        help="unit A: per member 50,000 (the 22 large datasets, the maps_router_eta_1m rerun, "
-        "5g_energy_consumption)",
-    )
-    p.add_argument(
-        "--member-200k",
-        required=True,
-        help="unit A: per member 200,000 (the 8 classification datasets above 200,000 rows)",
-    )
-    p.add_argument(
-        "--tfidf",
-        required=True,
-        help="unit C: tfidf on the 11 smaller and the 5 large text datasets",
-    )
+    p.add_argument("--control", default=CONTROL)
+    p.add_argument("--member-50k", default=MEMBER_50K)
+    p.add_argument("--member-200k", default=MEMBER_200K)
+    p.add_argument("--tfidf", default=TFIDF)
     p.add_argument("--combined", help="the wrap-up run of both options on the capped text tables")
-    p.add_argument(
-        "--large-15",
-        required=True,
-        help="unit A: the 1.5 weights at 50,000 rows per member on the 22 large datasets "
-        "(measurement b)",
-    )
+    p.add_argument("--large-15", default=LARGE_15)
     p.add_argument("--stage3", help="the stage-3 runs at 50,000 rows per member (measurement b)")
     p.add_argument("--artifacts", default=os.path.expanduser("~/.cache/tabarena/artifacts"))
     p.add_argument("--cache", default="/tmp/wrapup-runs", help="download folder for runs:/ sources")

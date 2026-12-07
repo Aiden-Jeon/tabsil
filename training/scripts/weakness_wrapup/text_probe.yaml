@@ -7,8 +7,7 @@
 # cache of the 51 tasks, as in training/scripts/eval_arena.yaml (empty: OpenML). From the
 # repository root:
 #   databricks air run -f training/scripts/weakness_wrapup/text_probe.yaml -p <workspace> \
-#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook \
-#     --override env_variables.TABSIL_OPENML_CACHE_RUN=<run_id>
+#     --override mlflow_experiment_directory=/Workspace/Users/<user>/pfn-cookbook
 experiment_name: tabsil
 mlflow_run_name: tabsil-wrapup-text-probe-tabarena
 environment:
@@ -36,9 +35,8 @@ code_source:
       - training/scripts/weakness_wrapup/text_probe.py
 env_variables:
   TABSIL_PROBE_SUITE: tabarena-lite
-  # MLflow run id of the OpenML cache archive (training/scripts/eval_arena.yaml), given by
-  # override; empty = no cache
-  TABSIL_OPENML_CACHE_RUN: ""
+  # MLflow run id of the OpenML cache archive (training/scripts/eval_arena.yaml); empty = no cache
+  TABSIL_OPENML_CACHE_RUN: <run_id>
 max_retries: 0
 timeout_minutes: 90
 command: >-

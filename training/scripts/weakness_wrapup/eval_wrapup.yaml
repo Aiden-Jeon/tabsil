@@ -47,11 +47,11 @@ code_source:
       - training/tests/train_helpers.py
       - training/tests/test_arena.py
 env_variables:
-  # the 1.5 weights by their Hub tag (unit A's runs named the training run's final weights; the
-  # tag holds the same tensors: unit C's control from the tag equals the 2026-12-04 run bit for bit)
+  # the 1.5 weights as unit A's runs name them (the Hub tag v1.5 holds the same tensors: unit C's
+  # control from hf://aiden-jeon/tabsil-1-5@v1.5 equals the 2026-12-04 run bit for bit)
   TABSIL_CHECKPOINTS: >-
-    --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5
-    --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5
+    --classifier-path runs:/<run_id>/model/final.pt
+    --regressor-path runs:/<run_id>/model/final.pt
   TABSIL_SETTING: >-
     --max-context-rows regression=50000,classification=200000 --context-sampling per_member
     --state-device-gb 48
