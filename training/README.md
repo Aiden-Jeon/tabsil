@@ -10,13 +10,11 @@ Training, the synthetic-data prior, and the benchmark evaluation of [TabSil](../
 | `src/tabsil_train/recipe.py` | the TabICLv2 three-stage curriculum (`curriculum(stage)`) |
 | `src/tabsil_train/hub.py` | `load_model` for the scripts (a Hub repo `hf://...`, a `save_pretrained` folder, a checkpoint file or an MLflow run checkpoint `runs:/...`), the model structure in run params, and Hub weights as the checkpoint a training run starts from (`--init-hub`) |
 | `src/tabsil_train/benchmarks/tabular/subsample.py` | `SubsampledEstimator`: at most N training rows per fit, for context-length experiments (`eval.py --subsample-train-rows`) |
-| `scripts/` | `train.py`, `eval.py` and their Databricks AI Runtime job specs (`*.yaml`); `paired_report.py`: the paired per-dataset error ratio of two eval runs (v2 plan §3); `seed_arm_report.py`: the plan's rule for arms trained from scratch with several seeds (scores per run, G of the seed means); `dev_suite_overlap.py`: the AMLB / TabArena overlap behind `--suite dev`; `gap_report.py`: TabSil's per-dataset gap to the top of the public TabArena-Lite board, the board's Elo refit with TabArena's method, and the Elo of what-ifs on the live pool, CPU only (`docs/v2-top5-plan.md` §4); `real_corpus.py`: the OpenML real-table corpus with its leakage record against every benchmark the project evaluates on (v2 top-5 plan, item 1.2) |
-| `scripts/v2_prior_diag/` | diagnostics of the v1 weights for the v2 prior (forecast extrapolation, calibration, contaminated context); `attention_temperatures.py`: the learned attention temperatures of saved weights |
-| `scripts/v2_task_checks/` | NumPy checks of `docs/v2-task-formulations.md`, one script per checked claim, seconds each on a CPU; the README maps each script to its sentence |
-| `scripts/v2_eff/` | step-time measurements for the v2 plan's GPU cost: `step_probe.py` (runs `train.py` and times the optimizer step, each GPU's data wait and the garbage collector), `timing.yaml` (its job spec), `step_breakdown.py` (the step time by part from a run's records) |
-| `docs/` | design notes (`v2-experiment-plan.md`: the v2 experiment plan, with the check of the two notes it replaces; `v2-experiment-results.md`: the results of its runs, by phase; `v2-task-priors.md`: task priors and the diagnostics of the v1 weights; `v2-scaling.md`: model size and the stage-1 records; `v2-top5-plan.md` and `v2-top5-results.md`: the top-5 plan and its results, with the recipe of its final weights) |
+| `scripts/` | `train.py`, `eval.py` and their Databricks AI Runtime job specs (`*.yaml`); `paired_report.py`: the paired per-dataset error ratio of two eval runs (v2 plan §3); `seed_arm_report.py`: the plan's rule for arms trained from scratch with several seeds (scores per run, G of the seed means); `dev_suite_overlap.py`: the AMLB / TabArena overlap behind `--suite dev`; `gap_report.py`: TabSil's per-dataset gap to the top of the public TabArena-Lite board, the board's Elo refit with TabArena's method, and the Elo of what-ifs on the live pool, CPU only (v2 top-5 plan, §4); `real_corpus.py`: the OpenML real-table corpus with its leakage record against every benchmark the project evaluates on (v2 top-5 plan, item 1.2) |
 | `hub/` | `push_to_hub.py`, `sync_hub_card.py`: upload weights from a training run and the model card; `convert_minipfn.py`: a checkpoint written by minipfn (the v1 stage-1 runs) as a `save_pretrained` folder, checked bit for bit, optionally logged to MLflow for `--init-hub runs:/...` |
 | `tests/` | training, prior, evaluation and upload tests |
+
+The research records of the project are not in this repository: the plans, results and reviews of its studies (the v2 plan, the top-5 plan) and the scripts that only those studies used. A comment or a text here that names `v2-experiment-plan.md`, `v2-top5-results.md` or another document of that kind refers to those records.
 
 The Databricks job specs upload `src/` and `training/src/` and put them on `PYTHONPATH`; their `environment.dependencies` add what the AI v6 base environment does not have (`tabicl` for training, `openml` for AMLB, `tabarena` for the arenas).
 
@@ -95,7 +93,7 @@ Set `PYTHONHASHSEED=0` for reproducible data: the `tabicl` prior iterates over a
 
 ## v2 recipe options
 
-Options for the stage-1 recipe arms of [`docs/v2-experiment-plan.md`](docs/v2-experiment-plan.md) (phase 1B, and phase 2 with the adopted ones). All are off by default, so the default config and the existing priors train as before (`tests/test_default_behavior.py` checks this against values recorded before the options existed). Each is a `TrainConfig` field, so the MLflow run params name the arm. A resumed run keeps its own values.
+Options for the stage-1 recipe arms of the v2 experiment plan (phase 1B, and phase 2 with the adopted ones). All are off by default, so the default config and the existing priors train as before (`tests/test_default_behavior.py` checks this against values recorded before the options existed). Each is a `TrainConfig` field, so the MLflow run params name the arm. A resumed run keeps its own values.
 
 | Arm | `train.py` flag | Variable (`train.yaml` override) | What it does |
 |---|---|---|---|
@@ -115,7 +113,7 @@ Each run also logs what the arms need for monitoring and bookkeeping:
 
 ### Phase 1B launch
 
-From scratch, stage 1, 30K steps (warmup 1% = 300), batch 256, v1's size (no `TABSIL_EMSIZE`), one `GPU_8xH100` node per run. A run takes about 15 hours and 121 H100-h (1.81 s per step, phase 0.3 of [`docs/v2-experiment-results.md`](docs/v2-experiment-results.md)). The speed options are those of the timing run `tabsil-p0-timing-m`.
+From scratch, stage 1, 30K steps (warmup 1% = 300), batch 256, v1's size (no `TABSIL_EMSIZE`), one `GPU_8xH100` node per run. A run takes about 15 hours and 121 H100-h (1.81 s per step, phase 0.3 of the v2 experiment results). The speed options are those of the timing run `tabsil-p0-timing-m`.
 
 ```bash
 COMMON="--override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
