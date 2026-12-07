@@ -1,0 +1,9 @@
+#!/bin/sh
+# id-check hook, written by install.sh (which overwrites it)
+# Refuses a commit message that holds identifiers of a private workspace, and a commit whose
+# author or committer address is a company one (see id_check.py).
+here=$(cd "$(dirname "$0")" && pwd)
+if command -v uv >/dev/null 2>&1; then
+    exec uv run --no-project --quiet python -I "$here/id_check.py" message "$1"
+fi
+exec python3 -I "$here/id_check.py" message "$1"
