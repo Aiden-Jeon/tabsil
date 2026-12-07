@@ -231,11 +231,26 @@ class SelectedRows:
             "score_seconds": t_score,
             "seconds": time.perf_counter() - t0,
         }
+        summary = {k: v for k, v in self.stats_.items() if k != "clusters"}
+        sizes = [c["context"] for c in clusters]
+        summary.update(clusters=len(clusters), context_min=min(sizes), context_max=max(sizes))
+        print("row_selection: " + json.dumps(summary), flush=True)
         if self.log is not None:
             self.log.parent.mkdir(parents=True, exist_ok=True)
             with open(self.log, "a") as f:
                 f.write(json.dumps(self.stats_) + "\n")
+            _log_to_active_run(self.log)
         return pred
+
+
+def _log_to_active_run(path: Path) -> None:
+    """Copy the cluster record into the active MLflow run (eval.py's run on AI Runtime), if any."""
+    try:
+        import mlflow
+    except ImportError:
+        return
+    if mlflow.active_run() is not None:
+        mlflow.log_artifact(str(path), "directions_reads/row_selection")
 
 
 def _load_eval():
@@ -273,6 +288,7 @@ def main(argv: list[str] | None = None) -> None:
         return wrapped
 
     ev.make_estimator_factory = factory
+    print(f"row_selection: regression estimators wrapped, {json.dumps(settings)}", flush=True)
     ev.main(argv)
     if "MLFLOW_RUN_ID" in os.environ and log.exists():
         import mlflow
