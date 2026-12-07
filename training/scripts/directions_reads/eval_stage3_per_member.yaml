@@ -1,0 +1,87 @@
+# Read 1 of training/docs/tabsil-1-5-directions.md section 5.2 (candidate A2): the stage-3 trial's
+# end weights with a context of 200,000 rows per member, on BeyondArena's large datasets, against
+# A0 (the 1.5 weights with a context per member, 50,000 rows for regression and 200,000 for
+# classification; the per-member runs of training/docs/large-table-research.md). One H100 per job.
+# Not submitted: GPU jobs wait for the user's approval.
+#
+# Three jobs. The default below is the first; the other two are overrides of TABSIL_DATASETS (and
+# timeout_minutes for the third):
+#   1. eight regression datasets (the default TABSIL_DATASETS), about 4,000 s
+#   2. maps_router_eta_1m alone, about 2,700 s:
+#        --override env_variables.TABSIL_DATASETS=maps_router_eta_1m-8072a09ffab6
+#   3. the 13 classification datasets, about 3 H100-h (extrapolated), with
+#        --override timeout_minutes=300 --override env_variables.TABSIL_DATASETS=<the 13 below>
+#      give_me_some_credit-51f4a5f15bd6,santander_customer_transaction_predictio-23a97d4b68f1,
+#      acquire_valued_shoppers_challenge-f519aa482bb5,kickstarter-fc5123d788a6,
+#      homesite_quote_conversion-f57214c4e0ab,home_credit_default_risk-1b1ae7eb0542,
+#      porto_seguro-7894967113f3,ieee_fraud_detection-5e0af5cbbb73,covertype-1ed1c3d23864,
+#      lending_club_1m-f6bf13e264e4,sepsis_prediction_1m-77a236a7d8eb,
+#      consumer_complaints_1m-853af219eb5a,home_credit_default_stability_1m-e56e2cf55fa2
+#      (one line, no spaces).
+# Jobs 1 and 2 have the dataset split and the setting of the per-member read of the cap in the
+# technical report (section 10.7), whose times give the cost (6,747 s on one H100 for the nine).
+#
+# Weights: the stage-3 trial's end weights (`model/final.pt` of its training run). The run id is
+# not in this repository; fill it by an override:
+#   --override "env_variables.TABSIL_CHECKPOINTS=--classifier-path runs:/<run_id>/model/final.pt
+#     --regressor-path runs:/<run_id>/model/final.pt"
+#
+# Rule (written before the run; directions section 5.2): per task, G of this read against A0's
+# split errors (training/scripts/large_tables/paired_large.py --control <A0 results> --arm
+# stage3=<this run's results>) at most 0.98 with its interval below 1: a long-context stage has a
+# measured case on large tables (A4 goes forward). Within 1% of 1: A0 stays and A4 has no measured
+# case for 1.5. Between: reported; the decision waits for the other task's read.
+#
+# From the repository root (a frozen copy of the commit), BeyondArena jobs more than 5 minutes
+# apart (Hugging Face rate limit):
+#   databricks air run -f training/scripts/directions_reads/eval_stage3_per_member.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR \
+#     --override "env_variables.TABSIL_CHECKPOINTS=..." [the job's overrides above]
+# No --latency (it reruns the training rows per one-row prediction on large tables).
+experiment_name: tabsil
+mlflow_run_name: tabsil-directions-stage3-member200k
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/large_tables/eval_large.yaml
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/eval.py
+env_variables:
+  # the stage-3 trial's end weights: <run_id> is filled by the override above
+  TABSIL_CHECKPOINTS: >-
+    --classifier-path runs:/<run_id>/model/final.pt
+    --regressor-path runs:/<run_id>/model/final.pt
+  # one context of up to 200,000 rows per member, spread so every row is in about the same
+  # number of members (A0's classification setting; for regression, four times A0's rows)
+  TABSIL_SETTING: "--max-context-rows 200000 --context-sampling per_member"
+  TABSIL_METHOD: tabsil-directions-stage3-member200k
+  # the nine large regression datasets but maps_router_eta_1m (job 2)
+  TABSIL_DATASETS: >-
+    sf_permit_time-a3faf4c318ef,allstate_claims_severity-ac12f04f54e8,rossmann_store_sales-7f007635f770,electric_motor_temperature_prediction-a13b29b9e53d,mercari_price_suggestion_1m-12cff1856413,cooking_time_1m-835a54525572,climate_model_weather_forecasting_1m-88f9bd87b0e4,delivery_eta_1m-2a88c3ab9376
+  TABSIL_EXTRA_ARGS: ""
+  # a cell state kept on the GPU is one allocation of up to tens of GB
+  PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+max_retries: 0
+timeout_minutes: 150
+command: >-
+  cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  && python training/scripts/eval.py --suite beyondarena $TABSIL_CHECKPOINTS
+  --datasets $TABSIL_DATASETS $TABSIL_SETTING --method-name $TABSIL_METHOD $TABSIL_EXTRA_ARGS
