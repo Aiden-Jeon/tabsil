@@ -4,7 +4,7 @@ Technical report, December 2026.
 
 ## Abstract
 
-TabSil 1.5 is a tabular foundation model: one prior-fitted transformer of 222 million parameters that predicts the test rows of a table from its training rows in a single forward pass, for classification and for regression, with no gradient step on the user's data. It is trained only on synthetic tables of at most 10,240 rows (about 3,860 H100-hours). In our evaluation harness it reaches an Elo of 1874 on the 816 splits of TabArena, between the fifth and sixth entries of the public leaderboard, and 1297 on BeyondArena, seventh of 41 methods. It is weakest on tables above 100,000 rows. This report specifies the model and analyses its behaviour beyond the trained context length. Regression loses accuracy on long contexts, and the cause is the attention temperature, which grows with the logarithm of the context length. At 200,000 context rows the regression error is 9.5% higher than at 50,000, and the temperature of 200,000 rows on an unchanged 50,000-row context raises it by 18%. Capping the row count that the temperature reads removes the loss without training, up to a million rows. Two thousand further training steps on longer tables remove it as well, by another route, and only up to a few times their length. Removing the loss makes long contexts safe, not better: once each ensemble member reads its own 50,000 rows, four times as many rows per member change nothing in regression. The appendix gives the full specification and a component-by-component comparison with contemporary tabular foundation models.
+TabSil 1.5 is a tabular foundation model: one prior-fitted transformer of 222 million parameters that predicts the test rows of a table from its training rows in a single forward pass, for classification and for regression, with no gradient step on the user's data. It is trained only on synthetic tables of at most 10,240 rows (about 3,860 H100-hours). In our evaluation harness it reaches an Elo of 1874 on the 816 splits of TabArena, between the fifth and sixth entries of the public leaderboard, and 1297 on BeyondArena, seventh of 41 methods. It is weakest on tables above 100,000 rows. This report specifies the model and analyses its behaviour beyond the trained context length. Regression loses accuracy on long contexts, and the cause is the attention temperature, which grows with the logarithm of the context length. At 200,000 context rows the regression error is 9.5% higher than at 50,000, and the temperature of 200,000 rows on an unchanged 50,000-row context raises it by 18%. Capping the row count that the temperature reads removes the loss without training, up to a million rows. Removing the loss makes long contexts safe, not better: once each ensemble member reads its own 50,000 rows, four times as many rows per member change nothing in regression. The appendix gives the full specification and a component-by-component comparison with contemporary tabular foundation models.
 
 ## 1. Introduction
 
@@ -24,8 +24,8 @@ The main findings:
 
 - TabSil 1.5 is among the first six methods on TabArena in our harness and seventh of 41 on BeyondArena, and regression is its stronger task. Its weaknesses are large tables, forecasting and grouped splits (section 5).
 - The loss of regression accuracy on long contexts has one cause: the attention temperature, which is proportional to the logarithm of the context length and keeps rising beyond the lengths of training. The temperature of 200,000 rows on an unchanged 50,000-row context raises the error by 18% (section 6.4).
-- Two remedies remove the loss. Capping the row count that the temperature reads needs no training. A short training stage on longer tables works by another route, and only up to a few times its length (section 6.5).
-- Both make long contexts safe, not better. With a context per ensemble member, the setting used for large tables, four times the rows per member add nothing to regression. The remaining gap on large tables is not in the context length (section 6.6).
+- Capping the row count that the temperature reads removes the loss without training, for contexts of up to a million rows. The cap is for regression only: classification needs the growing temperature (sections 6.5 and 6.7).
+- The cap makes long contexts safe, not better. With a context per ensemble member, the setting used for large tables, four times the rows per member add nothing to regression. The remaining gap on large tables is not in the context length (section 6.6).
 
 ## 2. Related work
 
@@ -71,7 +71,7 @@ $$
 
 so $e^{s_i} = n^{\gamma_h \cos(q, k_i)}$: a key's unnormalized weight is a power of the number of keys. The retrieval decoder scales its query by $a_h \log n$ too. The number of context rows enters the parametrization explicitly in this one place, in the column summaries, the row ICL and the decoder. Everything else sees it only through the set of keys.
 
-The learned values, read from the weight file, have a mean $a_h$ of 0.198 over the 384 heads of the row ICL ($\gamma_h = 1.58$) and of 0.299 in the column summaries. The first row ICL layer is far lower (0.056). Stage 2 of the training moved no $a_h$ by more than 0.020, and the stage-3 trial of section 4 none by more than 0.0014.
+The learned values, read from the weight file, have a mean $a_h$ of 0.198 over the 384 heads of the row ICL ($\gamma_h = 1.58$) and of 0.299 in the column summaries. The first row ICL layer is far lower (0.056). Stage 2 of the training moved no $a_h$ by more than 0.020.
 
 ## 4. Training and inference
 
@@ -83,9 +83,8 @@ The learned values, read from the weight file, have a mean $a_h$ of 0.198 over t
 |---|---|---|---|---|---|
 | 1 | 500,000 | 1,024 | 921 rows | 64 million | 2,785 |
 | 2 | 40,000 | 400 to 10,240 | 8,293 | 5.1 million | 1,071 |
-| 3 (trial, not released) | 2,000 | 400 to 60,000 | 48,600 | 0.26 million | 334 |
 
-The loss is the cross-entropy of the decoder's output or the mean pinball loss of the 999 quantiles. The optimizer is Muon with a decoupled weight decay of 0.01 on every parameter, so the temperatures $a_h$ are decayed toward 0 like every other parameter. Training runs in bf16. The stage-3 trial left TabArena level (section 5) and was not adopted. Its end weights are kept, unpublished, and section 6 reads them again.
+The loss is the cross-entropy of the decoder's output or the mean pinball loss of the 999 quantiles. The optimizer is Muon with a decoupled weight decay of 0.01 on every parameter, so the temperatures $a_h$ are decayed toward 0 like every other parameter. Training runs in bf16.
 
 **Inference.** An ensemble of 8 members reads the table, each with its own column order and one of four numeric transforms. For classification the members' probabilities are averaged. For regression the target is standardized with the training rows, each member's sorted quantiles become probabilities of 5,000 buckets, and the prediction is the mean, which stays within the range of the training targets. Two options for large tables were added after the release and are off by default: `max_context_rows` caps a member's context, and `context_sampling="per_member"` gives each member its own rows instead of one shared subsample.
 
@@ -113,13 +112,12 @@ All results are for the released weights with the default inference: 8 members, 
 
 **Other benchmarks and tasks** (appendices C.4 and C.5). The model is 10th of 72 on RamanBench and 11th of 69 on ScoringBench. Zero-shot forecasting is the weak task: 5th of 10 on a 10-task suite of fev-bench, and behind the earlier v1.2 weights.
 
-**Training length.** On TabArena both stages contributed, and a third did not.
+**Training length.** On TabArena both stages contributed.
 
 | Change | Read on | $G$ (95% interval) | Better |
 |---|---|---|---|
 | Stage 1: 500,000 steps against 250,000 | TabArena 3-split, context capped at 1,024 rows | 0.986 (0.975 to 0.994) | 37 of 51 |
 | Stage 2: 40,000 steps against 10,000, with the longer stage 1 | TabArena, every split | 0.983 (0.968 to 0.993) | 45 of 51 |
-| Stage 3: 2,000 steps on tables of up to 60,000 rows | TabArena, every split | 0.9995 (0.998 to 1.000) | 25 of 51 |
 
 What stage 2 buys shows against the stage-1 weights, which saw tables of 1,024 rows only. On TabArena's datasets with fewer than 2,000 training rows the two are level. Above 10,000 rows the error of the stage-1 weights is 1.36 times that of 1.5, and 1.86 times in regression. Beyond its trained length the model loses accuracy, most of all in regression.
 
@@ -135,7 +133,7 @@ Classification keeps gaining from rows up to 200,000: at 10,000 rows it is worse
 
 ## 6. The context length and the attention temperature
 
-This section derives what the temperature of section 3.3 does as the context grows, states the hypothesis that it causes the loss of regression accuracy, and tests it with inference-only experiments on existing weights. Appendix E gives the derivations, every arm with its results per dataset, and the decision rule of each experiment.
+This section derives what the temperature of section 3.3 does as the context grows, states the hypothesis that it causes the loss of regression accuracy, and tests it with inference-only experiments on the released weights. Appendix E gives the derivations, every arm with its results per dataset, and the decision rule of each experiment. It also holds the arms that were run on weights other than the released ones, which this section leaves out.
 
 ### 6.1 What the temperature does as the context grows
 
@@ -163,7 +161,7 @@ For $\rho = 1\%$ and $\gamma_h \Delta = 0.3$ the mass is 0.07 at 1,000 keys, 0.1
 
 ### 6.2 Hypotheses
 
-The trained range of $\log n$ ends at 9.02, for 8,293 rows. At 50,000 rows every temperature is 1.20 times its largest trained value, at 200,000 rows 1.35 times and at a million 1.53 times. For the weights of the stage-3 trial, trained to 48,600 context rows, the factors are 1.00, 1.13 and 1.28.
+The trained range of $\log n$ ends at 9.02, for 8,293 rows. At 50,000 rows every temperature is 1.20 times its largest trained value, at 200,000 rows 1.35 times and at a million 1.53 times.
 
 - **H1, the temperature beyond its trained range.** There the attention is sharper than anything the rest of the network was trained with, and the regression readout pays for it. The development records pointed this way (appendix E.5). For earlier weights trained on 1,024-row tables, a context capped at that length improved regression (0.873) and worsened classification (1.357). And longer training made regression better on tables of at most 1,100 rows (0.96) and worse on tables above 2,500 rows (1.68).
 - **H2, precision.** bf16 rounding in an attention over 200,000 keys.
@@ -181,9 +179,9 @@ of the row taken once. So every attention output over the context is unchanged, 
 
 ### 6.3 Experiments
 
-Every experiment is inference with existing weights; nothing is trained. The expectation and the decision rule of each were written into the repository before it ran (appendix E.8). The first experiments use five of BeyondArena's nine large regression datasets (7 splits): two with temporal splits (`rossmann_store_sales`, `climate_model_weather_forecasting_1m`), one grouped (`electric_motor_temperature_prediction`) and two random (`mercari_price_suggestion_1m`, `allstate_claims_severity`). Each run uses one H100, seed 0 and one random context shared by the 8 members, so an arm draws the same context rows and the same member seeds as its reference and differs only in what it changes.
+Every experiment of this section is inference with the released weights; nothing is trained. The expectation and the decision rule of each were written into the repository before it ran (appendix E.8). The first experiments use five of BeyondArena's nine large regression datasets (7 splits): two with temporal splits (`rossmann_store_sales`, `climate_model_weather_forecasting_1m`), one grouped (`electric_motor_temperature_prediction`) and two random (`mercari_price_suggestion_1m`, `allstate_claims_severity`). Each run uses one H100, seed 0 and one random context shared by the 8 members, so an arm draws the same context rows and the same member seeds as its reference and differs only in what it changes.
 
-The error is the RMSE, and the unit is $G$ over the five datasets against the control, the 1.5 weights at 200,000 rows. A 50,000-row context reads 0.913, so the 200,000-row context is 9.5% worse. The recovery of an arm at 200,000 rows is $\ln G_{\mathrm{arm}} / \ln 0.913$: 1 means that it is as good as 50,000 rows, 0 that it changes nothing. A reseed moves $G$ by 0.8%, and a change is read as an effect above 1%. The arms rescale or cap the key count that the temperatures of a group of attentions read, and a probe records the effective number of keys of every head (the diagnostic flags of `training/scripts/eval.py`). In all, 27 runs took 16.0 H100-hours, and no split failed.
+The error is the RMSE, and the unit is $G$ over the five datasets against the control, the 1.5 weights at 200,000 rows. A 50,000-row context reads 0.913, so the 200,000-row context is 9.5% worse. The recovery of an arm at 200,000 rows is $\ln G_{\mathrm{arm}} / \ln 0.913$: 1 means that it is as good as 50,000 rows, 0 that it changes nothing. A reseed moves $G$ by 0.8%, and a change is read as an effect above 1%. The arms rescale or cap the key count that the temperatures of a group of attentions read, and a probe records the effective number of keys of every head (the diagnostic flags of `training/scripts/eval.py`). The whole study, with the arms that only appendix E reports, took 27 runs and 16.0 H100-hours, and no split failed.
 
 | Arm | Context | All five | Ungrouped | Grouped |
 |---|---|---|---|---|
@@ -195,32 +193,30 @@ The error is the RMSE, and the unit is $G$ over the five datasets against the co
 | (a2) Cap at 8,293 keys in the column summaries only | 200,000 | 1.181 | 1.202 | 1.104 |
 | Cap at 20,000 keys in both | 200,000 | 0.9044 | 0.912 | 0.877 |
 | Cap at 50,000 keys in both | 200,000 | 0.9070 | 0.906 | 0.910 |
-| (c) The stage-3 weights | 200,000 | **0.9145** | 0.897 | 0.988 |
-| The stage-3 weights | 50,000 | 0.920 | 0.919 | 0.922 |
 
 ### 6.4 The cause
 
 **The temperature alone reproduces the loss, and more.** Arm (b) gives the unchanged 50,000-row context the temperatures of 200,000 rows, by the identity of section 6.2. Its error is 1.182 times that of the 50,000-row context (interval 1.116 to 1.248), worse on 5 of 5 datasets. The loss at 200,000 rows is 9.5%, so the temperature's share is 1.8 times the net loss. The rest is the rows: at the same temperature, 200,000 rows are 7.4% better than 50,000. H1 is confirmed for regression.
 
-**The alternatives.** Arms (a3) and (c) run through the control's code path in the control's precision and show no loss, which closes H2 and H3. Inside the trained range the learned temperatures are where regression wants them: at 10,000 rows, every $a_h$ times 0.8 gives $G$ 1.074 and times 1.25 gives 1.273. H4 is refuted. The two arms also bracket the sensitivity: a temperature 25% above the trained one costs 27%, and one 20% below it costs 7%. H5 shows on the large grouped tables and comes on top of H1 (section 6.7).
+**The alternatives.** Arm (a3) runs through the control's code path in the control's precision and shows no loss, which closes H2 and H3. Inside the trained range the learned temperatures are where regression wants them: at 10,000 rows, every $a_h$ times 0.8 gives $G$ 1.074 and times 1.25 gives 1.273. H4 is refuted. The two arms also bracket the sensitivity: a temperature 25% above the trained one costs 27%, and one 20% below it costs 7%. H5 shows on the large grouped tables and comes on top of H1 (section 6.7).
 
 **What the attention does.** The probe measures the effective number of keys of every head of the row ICL, for 64 test rows.
 
-| Row ICL layers | 10,000 rows | 50,000 | 200,000 | 200,000, capped (a3) | 50,000, arm (b) | 200,000, stage 3 |
-|---|---|---|---|---|---|---|
-| 0 | 0.94 | 0.92 | 0.91 | 0.94 | 0.91 | 0.913 |
-| 1 to 5 | 0.62 | 0.53 | 0.48 | 0.61 | 0.47 | 0.481 |
-| 6 to 11 | 0.29 | 0.22 | 0.16 | 0.34 | 0.17 | 0.158 |
-| 12 to 17 | 0.22 | 0.13 | 0.079 | 0.22 | 0.092 | 0.077 |
-| 18 to 23 | 0.22 | 0.17 | 0.12 | 0.23 | 0.19 | 0.127 |
+| Row ICL layers | 10,000 rows | 50,000 | 200,000 | 200,000, capped (a3) | 50,000, arm (b) |
+|---|---|---|---|---|---|
+| 0 | 0.94 | 0.92 | 0.91 | 0.94 | 0.91 |
+| 1 to 5 | 0.62 | 0.53 | 0.48 | 0.61 | 0.47 |
+| 6 to 11 | 0.29 | 0.22 | 0.16 | 0.34 | 0.17 |
+| 12 to 17 | 0.22 | 0.13 | 0.079 | 0.22 | 0.092 |
+| 18 to 23 | 0.22 | 0.17 | 0.12 | 0.23 | 0.19 |
 
 The first layer averages over the context, as its temperatures said it would. In the layers after it, the share of the context that a head attends to is set by the temperature, not by the rows: arm (b) has the shares of 200,000 rows in the first 18 layers, and 200,000 rows with the cap have those of 10,000. Nothing freezes: in layers 12 to 17 the median head attends to 2,169, 6,563 and 15,738 keys at the three lengths. The toy model of independent scores is wrong for this network, and the manifold model fits the middle layers with a dimension of 6 to 8.5. So the loss is not a shortage of keys. What moves is the share, and the regression readout is that sensitive to it: in arm (b) a drop from 0.13 to 0.09 costs 18%.
 
-### 6.5 Two remedies
+### 6.5 A remedy without training
 
-**A cap, without training.** Arm (a3) holds the key count that the temperatures read at the trained maximum of 8,293, in the row ICL and the column summaries, while the model still reads all 200,000 rows. $G$ is 0.9036 (interval 0.836 to 0.977), 5 of 5 better, a recovery of 1.12. The two attentions must be capped together. With the row ICL alone capped (a1), `rossmann_store_sales` is 53% worse than the control. With the column summaries alone capped (a2), every dataset is worse. What breaks is the combination that no training table contains: column summaries at the temperature of one length feeding a row ICL at that of another. Caps at 20,000 and 50,000 keys equal the first within 0.4% over the five datasets. A higher cap is better for the ungrouped tables and worse for the grouped one, and the value matters little: chosen per table on the test error, an upper bound for any calibration, the best of the three caps gives 0.886 against 0.904 for the best common cap, nearly all of it on the grouped table. At 50,000 keys the ungrouped tables are 1.3% better than with a 50,000-row context: that is what four times the rows are worth at the same temperature. Over all nine large regression datasets the cap at 8,293 keys is level with a 50,000-row context (0.936 against 0.939).
+**A cap on the key count.** Arm (a3) holds the key count that the temperatures read at the trained maximum of 8,293, in the row ICL and the column summaries, while the model still reads all 200,000 rows. $G$ is 0.9036 (interval 0.836 to 0.977), 5 of 5 better, a recovery of 1.12. The two attentions must be capped together. With the row ICL alone capped (a1), `rossmann_store_sales` is 53% worse than the control. With the column summaries alone capped (a2), every dataset is worse. What breaks is the combination that no training table contains: column summaries at the temperature of one length feeding a row ICL at that of another.
 
-**Training on longer tables, by another route.** The weights of the stage-3 trial read 0.9145 at 200,000 rows (interval 0.836 to 0.973), a recovery of 0.985, and the loss is already gone at the trial's step 1,000 (0.9175). At 50,000 rows they are level with 1.5 (1.007), which is why the trial showed nothing on TabArena. Their $a_h$ differ from those of 1.5 by at most 0.0014, and the probe finds the same attention shares in both sets of weights. So stage 3 did not soften the attention. It changed what the network does with attention this sharp. The loss returns one level up: at 500,000 rows, 1.22 times their trained $\log n$, `rossmann_store_sales` is 1.162 against their own 200,000-row result. A cap at their trained maximum of 48,600 keys brings it back to 1.022. A stage buys contexts up to a few times its own length and no further. The cap is the general device: each set of weights is capped at a length it was trained to.
+**Where the cap sits.** Caps at 20,000 and 50,000 keys equal the first within 0.4% over the five datasets. A higher cap is better for the ungrouped tables and worse for the grouped one, and the value matters little: chosen per table on the test error, an upper bound for any calibration, the best of the three caps gives 0.886 against 0.904 for the best common cap, nearly all of it on the grouped table. At 50,000 keys the ungrouped tables are 1.3% better than with a 50,000-row context: that is what four times the rows are worth at the same temperature. Over all nine large regression datasets the cap at 8,293 keys is level with a 50,000-row context (0.936 against 0.939).
 
 ### 6.6 What removing the loss is worth
 
@@ -235,10 +231,7 @@ So removing the loss makes a long context safe, and it does not make it better. 
 | Cap at 8,293 keys, against no cap | 9 large regression | 0.936 (0.889 to 0.980) |
 | Cap at 50,000 keys: 500,000 rows against 200,000 | rossmann, mercari | 0.992, 0.996 |
 | Cap at 50,000 keys: all rows against 200,000 | rossmann, mercari | 0.986, 0.995 |
-| Stage-3 weights: 500,000 rows against 200,000 | rossmann | 1.162 |
-| The same with a cap at 48,600 keys | rossmann | 1.022 |
 | A context per member: 200,000 rows with the cap at 50,000 keys, against 50,000 rows | 9 large regression | 1.004 (0.998 to 1.013) |
-| Stage-3 weights, against the 1.5 weights | 6 large classification | 0.9902 (0.982 to 0.997) |
 | Cap at 8,293 keys with the decoder, against no cap | 6 large classification | 1.008 (0.961 to 1.057) |
 | The same on TabArena's datasets above 8,293 rows | 6 regression | 1.0103 (1.003 to 1.018) |
 | The same on TabArena's datasets above 8,293 rows | 11 classification | 1.0704 (1.026 to 1.129) |
@@ -246,7 +239,7 @@ So removing the loss makes a long context safe, and it does not make it better. 
 
 ### 6.7 Scope
 
-**Classification needs the growing temperature.** On six large classification datasets (10 splits) at 200,000 rows, the stage-3 weights gain about 1%, on 6 of 6 tables. The cap at 8,293 keys, here also in the decoder, is level on average, and the average is two opposite effects: the two grouped tables gain 7% and the four others lose 5%. On TabArena's 17 datasets with more training rows than the cap, the cap costs regression 1% and classification 7% ($G$ 1.0103 and 1.0704), and the loss grows with the table's rows. On these tables, of at most 35,960 training rows for regression, the temperatures above the trained range are the better ones. So the loss on long regression contexts is not the extrapolation as such. It begins near 1.2 times the trained $\log n$, and below that the growth of the temperature with $n$ still helps. Two points stand behind that factor: the stage-1 weights are level with 1.5 up to about 2,500 rows, 1.15 times their trained $\log n$, and the 1.5 weights are best near 50,000 rows, 1.20 times theirs. A cap is therefore for regression only and belongs near 50,000 keys, which changes no TabArena table.
+**Classification needs the growing temperature.** On six large classification datasets (10 splits) at 200,000 rows, the cap at 8,293 keys, here also in the decoder, is level on average, and the average is two opposite effects: the two grouped tables gain 7% and the four others lose 5%. On TabArena's 17 datasets with more training rows than the cap, the cap costs regression 1% and classification 7% ($G$ 1.0103 and 1.0704), and the loss grows with the table's rows. On these tables, of at most 35,960 training rows for regression, the temperatures above the trained range are the better ones. So the loss on long regression contexts is not the extrapolation as such. It begins near 1.2 times the trained $\log n$, and below that the growth of the temperature with $n$ still helps. Two points stand behind that factor: the stage-1 weights are level with 1.5 up to about 2,500 rows, 1.15 times their trained $\log n$, and the 1.5 weights are best near 50,000 rows, 1.20 times theirs. A cap is therefore for regression only and belongs near 50,000 keys, which changes no TabArena table.
 
 **Grouped tables.** The three grouped tables among the 22 large datasets prefer softer attention than they get, in both tasks: the regression table is best at the lowest cap, and the two classification tables gain from the cap that costs the others 5%. This was found after the fact on three tables, and an experiment on tables that played no part in the finding does not confirm it as a property of grouped tables in general. On BeyondArena's fourteen grouped datasets below 100,000 training rows, every temperature times 0.8 gives an interval that includes 1, with one dataset carrying the mean and the other thirteen level. Softer attention helps large grouped tables, not grouped tables as such. All of this is measured on the input that TabSil had in the harness, with the group column among the features (appendix C.3).
 
@@ -254,13 +247,13 @@ So removing the loss makes a long context safe, and it does not make it better. 
 
 **Of the model.** It never saw real data in training. Its prior has no table whose test rows lie beyond the context in time or in another group, no target beyond 4 standard deviations, and no table longer than 10,240 rows or wider than 100 features. On large tables the row attention is quadratic and the interleaved layout needs the cell state of the whole context (section 4); with its defaults the model is 23rd of 35 on BeyondArena's large tables. The forecaster is 5th of 10 on a 10-task suite: a regression on features of time cannot use the memory of the residual, and the prior never asks for a prediction beyond the context's range (appendix D.9). The code of a regression target saturates beyond a few standard deviations, and predictions stay within the range of the context's targets (appendices A.7 and D.4). The model has no text encoder. The recipe was run once, with one seed.
 
-**Of this report.** The numbers of section 5 come from the repository's harness and are not leaderboard entries. The experiments of section 6 use five regression datasets (7 splits) and six classification datasets (10 splits) with one seed. Effects of 10% and more are safe; differences of 1% to 2% between two remedies are at the edge of the resolution. The cap at 50,000 keys was chosen on the five datasets it is first judged on. The stage-3 weights are one run. For classification the cap was measured only at 8,293 keys and with the decoder capped as well. Statements about other models rest on the sections of their papers that appendix G names, and a paper's silence there is not reported as absence. On grouped splits TabSil read the group column and the methods prepared by the benchmark's preprocessing did not, so its grouped-split values in sections 5 and 6 are for another input than the pool's.
+**Of this report.** The numbers of section 5 come from the repository's harness and are not leaderboard entries. The experiments of section 6 use five regression datasets (7 splits) and six classification datasets (10 splits) with one seed. Effects of 10% and more are safe; differences of 1% to 2% between two settings are at the edge of the resolution. The cap at 50,000 keys was chosen on the five datasets it is first judged on. For classification the cap was measured only at 8,293 keys and with the decoder capped as well. Statements about other models rest on the sections of their papers that appendix G names, and a paper's silence there is not reported as absence. On grouped splits TabSil read the group column and the methods prepared by the benchmark's preprocessing did not, so its grouped-split values in sections 5 and 6 are for another input than the pool's.
 
 ## 8. Conclusion
 
-TabSil 1.5 shows that the published components of current tabular foundation models compose. A Fourier and rank cell encoder, interleaved column and row attention, a deep in-context stage and a quantile head, trained as one model for both tasks on a public synthetic prior, reach the level of the leading models on TabArena for about 3,860 H100-hours. Its two training stages each contributed; a third stage on longer tables did not, on the benchmark it was judged by.
+TabSil 1.5 shows that the published components of current tabular foundation models compose. A Fourier and rank cell encoder, interleaved column and row attention, a deep in-context stage and a quantile head, trained as one model for both tasks on a public synthetic prior, reach the level of the leading models on TabArena for about 3,860 H100-hours. Both of its training stages contributed.
 
-The analysis of long contexts explains that judgement and corrects it. What a long-table stage changes is not visible on tables of TabArena's size. On contexts of 200,000 rows it removes a loss of regression accuracy that the released weights have, and whose cause is a single design choice: an attention temperature exactly proportional to the logarithm of the context length, which keeps rising beyond the lengths the network was trained with. The same loss disappears, without training, when the row count that the temperature reads is capped. For the next model this argues for a temperature that is bounded by construction. For the released one it gives a setting with which a long context no longer hurts. It does not give a better one: against a context of 50,000 rows per member, four times the rows per member change nothing (1.004) at 3.5 times the time, and from 200,000 rows to all rows of a table the gain is about 1%. The remaining gap on large tables is not in the context length.
+On contexts far beyond the trained length the released weights lose regression accuracy, and the analysis traces the loss to a single design choice: an attention temperature exactly proportional to the logarithm of the context length, which keeps rising beyond the lengths the network was trained with. The loss disappears, without training, when the row count that the temperature reads is capped. For the next model this argues for a temperature that is bounded by construction. For the released one it gives a setting with which a long context no longer hurts. It does not give a better one: against a context of 50,000 rows per member, four times the rows per member change nothing (1.004) at 3.5 times the time, and from 200,000 rows to all rows of a table the gain is about 1%. The remaining gap on large tables is not in the context length.
 
 What remains are the limits of section 7: the cost of the quadratic row attention and of the interleaved state on large tables, test rows that are not exchangeable with the context, and forecasting. The companion document `training/docs/tabsil-1-5-directions.md` ranks candidate changes of the architecture and of the training for each.
 
@@ -837,7 +830,7 @@ The board has moved since. The benchmark's repository [22] holds the result file
 
 ## Appendix E. The context-length study in full
 
-Appendix C.6 shows that regression gets worse on long contexts where classification keeps improving. This appendix is the full study behind section 6. It derives what the temperature of appendix A.6 does as the context grows (E.1 to E.4), states the hypothesis that it causes the loss (E.5), tests it against four alternatives with inference-only experiments on existing weights (E.6 and E.7), and restates the decision rule that was fixed for each experiment before it ran (E.8).
+Appendix C.6 shows that regression gets worse on long contexts where classification keeps improving. This appendix is the full study behind section 6. It derives what the temperature of appendix A.6 does as the context grows (E.1 to E.4), states the hypothesis that it causes the loss (E.5), tests it against four alternatives with inference-only experiments on existing weights (E.6 and E.7), and restates the decision rule that was fixed for each experiment before it ran (E.8). Section 6 reports the arms on the released weights. The arms on the weights of the stage-3 trial of appendix B.1, which are not part of the model, are reported here only: arm (c) of the first experiments and the further experiments that use those weights.
 
 ### E.1 The logit
 
