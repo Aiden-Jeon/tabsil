@@ -5,7 +5,10 @@ weights taken from the errors of earlier windows only.
 Candidates per window: TabSil (the run's kept forecasts), the harness's Seasonal Naive
 (`fevbench.seasonal_naive`, the fev statsforecast wrapper's model), and statsforecast's AutoETS and
 AutoTheta on the last 1,000 steps of each series with the same season (quantiles from their
-prediction intervals at the levels 20, 40, 60 and 80, the median their mean). Weights, fixed
+prediction intervals at the levels 20, 40, 60 and 80, the median their mean; a series a model
+cannot fit, such as one too short for AutoETS, gets Seasonal Naive's forecast through
+statsforecast's fallback, and every candidate's quantiles are sorted per step, since the fallback's
+interval columns come out in another order). Weights, fixed
 before the read: per series, each candidate's weight is proportional to 1 / (its mean scaled
 quantile loss over that series' earlier windows) squared, the inverse-error weights of forecast
 combination on the squared scale; a series' first window uses TabSil alone. The
@@ -98,7 +101,7 @@ def statistical(task, window) -> dict[str, dict]:
     """The three statistical candidates' forecasts of one window."""
     import fev
     from statsforecast import StatsForecast
-    from statsforecast.models import AutoETS, AutoTheta
+    from statsforecast.models import AutoETS, AutoTheta, SeasonalNaive
 
     from tabsil_train.benchmarks.forecast import fevbench
 
@@ -106,12 +109,18 @@ def statistical(task, window) -> dict[str, dict]:
     past, _, _ = fev.convert_input_data(window, "nixtla", as_univariate=True)
     ids = list(dict.fromkeys(past["unique_id"]))
     out = {"seasonal_naive": {"ids": ids, **_rows_to_arrays(sn, task.target_columns[0])}}
+    out["seasonal_naive"]["q"] = np.sort(out["seasonal_naive"]["q"], axis=-1)
     m = max(task.seasonality, fevbench.freq_seasonality(task.freq))
     m = 1 if m > CONTEXT else m
     df = past[["unique_id", "ds", "y"]].copy()
     df["y"] = df.groupby("unique_id", sort=False)["y"].transform(lambda s: s.ffill().fillna(0.0))
     df = df.groupby("unique_id", sort=False).tail(CONTEXT)
-    sf = StatsForecast(models=[AutoETS(season_length=m), AutoTheta(season_length=m)], freq=task.freq, n_jobs=1)
+    sf = StatsForecast(
+        models=[AutoETS(season_length=m), AutoTheta(season_length=m)],
+        freq=task.freq,
+        n_jobs=1,
+        fallback_model=SeasonalNaive(season_length=m),
+    )
     fc = sf.forecast(df=df, h=window.horizon, level=list(_INTERVALS)).reset_index()
     for name, col in (("auto_ets", "AutoETS"), ("auto_theta", "AutoTheta")):
         point, q = [], []
@@ -128,7 +137,7 @@ def statistical(task, window) -> dict[str, dict]:
                     levels.append(g[f"{col}-{side}-{width}"].to_numpy(float))
             point.append(mean)
             q.append(np.stack(levels, axis=-1))
-        point, q = np.nan_to_num(np.asarray(point)), np.nan_to_num(np.asarray(q))
+        point, q = np.nan_to_num(np.asarray(point)), np.sort(np.nan_to_num(np.asarray(q)), axis=-1)
         out[name] = {"ids": ids, "point": point, "q": q}
     return out
 
