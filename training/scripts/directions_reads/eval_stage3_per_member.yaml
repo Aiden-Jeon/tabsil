@@ -19,7 +19,7 @@
 #      consumer_complaints_1m-853af219eb5a,home_credit_default_stability_1m-e56e2cf55fa2
 #      (one line, no spaces).
 # Jobs 1 and 2 have the dataset split and the setting of the per-member read of the cap in the
-# technical report (section 10.7), whose times give the cost (6,747 s on one H100 for the nine).
+# technical report (appendix E.7), whose times give the cost (6,747 s on one H100 for the nine).
 #
 # Weights: the stage-3 trial's end weights (`model/final.pt` of its training run). The run id is
 # not in this repository; fill it by an override:
