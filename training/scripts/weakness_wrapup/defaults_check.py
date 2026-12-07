@@ -5,7 +5,7 @@ difference otherwise. Exit code 1 if a split differs or the rerun has a failed o
 
     DATABRICKS_CONFIG_PROFILE=<workspace> MLFLOW_TRACKING_URI=databricks \\
     uv run --package tabsil-train python training/scripts/weakness_wrapup/defaults_check.py \\
-      --rerun runs:/<id> --tasks <12-04 run>/tasks.csv
+      --rerun runs:/<id> --control runs:/<id> --tasks <12-04 run>/tasks.csv
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def main(argv=None) -> int:
     report = _report_module()
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--rerun", required=True, help="results_per_split.csv or runs:/<id>")
-    p.add_argument("--control", default=report.CONTROL)
+    p.add_argument("--control", required=True, help="the 2026-12-04 run: a csv or runs:/<id>")
     p.add_argument("--cache", default="/tmp/wrapup-runs")
     args = p.parse_args(argv)
     cache = Path(args.cache)
