@@ -22,6 +22,11 @@ Categorical columns with more than 20 categories also get a log count column
 (`categories="counts"`), and the classification softmax has temperature 1.0 (tabsil 0.1.1; 0.1.0
 used `standard` members only, no count columns and temperature 0.9).
 
+Large tables (`CONTEXT`, `default_context`): on a table with more than 50,000 (regression) or
+200,000 (classification) training rows, `TabSilClassifier` and `TabSilRegressor` give each member
+its own context of that many rows; smaller tables predict as without it. `max_context_rows=None`
+turns it off.
+
 The non-size parts listed above (Fourier + ECDF encoder, gain-free q/k RMSNorm and the
 temperatures, target LayerNorm, pre-head MLP, interleaved stages, retrieval decoder, quantile
 head, one multitask model) are fixed in the code (`tabsil.models.column_row_transformer`); this
@@ -118,6 +123,40 @@ def default_inference(model: nn.Module, task: str) -> dict:
     }
 
 
+# Large tables: the rows of one member's context (`tabsil.inference.ensemble.context_rows`). The
+# 1.5 weights were trained on tables of at most 10,240 rows, and their regression error grows with
+# the context beyond about 50,000 rows. On a table with more training rows than
+# `max_context_rows`, each member reads its own rows (`per_member`), so the 8 members together
+# cover up to 8 times as many. On BeyondArena's 22 datasets above these sizes (the repository's
+# harness), against every row up to 200,000 and one shared random 200,000 above: geometric mean
+# error ratio 0.966 (95% interval 0.938 to 0.985), lower on 14 and higher on 3; regression 0.927
+# (lower on 9 of 9), classification 0.993; 0.44 of the fit and predict time. Tables below the
+# sizes predict as before (TabArena-Lite Elo is the same to the last digit)
+CONTEXT = {
+    "max_context_rows": {"classification": 200_000, "regression": 50_000},
+    "context_sampling": "per_member",
+}
+
+
+def default_context(model: nn.Module, task: str) -> dict:
+    """The context settings of `model` for `task` on large tables: `{"max_context_rows",
+    "context_sampling"}`, arguments of `EnsembleClassifier` / `EnsembleRegressor`. Settings saved
+    with the weights (`model.inference_config`) come first: `max_context_rows` as one number for
+    both tasks, a number per task (a task left out has no cap) or None (no cap); missing keys use
+    `CONTEXT`.
+
+    They are not part of `default_inference`: config.json holds one `inference` entry for both
+    tasks, written from `default_inference` (`training/hub`), and the sizes differ by task."""
+    saved = getattr(model, "inference_config", None) or {}
+    rows = saved.get("max_context_rows", CONTEXT["max_context_rows"])
+    if isinstance(rows, dict):
+        rows = rows.get(task)
+    return {
+        "max_context_rows": None if rows is None else int(rows),
+        "context_sampling": saved.get("context_sampling", CONTEXT["context_sampling"]),
+    }
+
+
 def inference_kwargs(
     model: nn.Module,
     task: str,
@@ -127,8 +166,8 @@ def inference_kwargs(
     """The ensemble arguments of `TabSilClassifier` / `TabSilRegressor`
     (`tabsil.tasks.classification`, `tabsil.tasks.regression`): `n_estimators` and `member_kinds`
     given by the caller (not None) come first, then the model's inference settings
-    (`default_inference`)."""
-    out = default_inference(model, task)
+    (`default_inference`) and its context settings on large tables (`default_context`)."""
+    out = {**default_inference(model, task), **default_context(model, task)}
     if n_estimators is not None:
         out["n_estimators"] = n_estimators
     if member_kinds is not None:
