@@ -35,8 +35,9 @@ This card describes the **1.5 weights** on `main` and at the tag `v1.5` (`sha256
   - Numeric columns: the members cycle through four transforms, following Kumo-Tabular: the values as they are, Yeo-Johnson, robust scaling (median and interquartile range, squashed smoothly into ±3) and rank-Gauss.
   - Categorical columns: those with at most 20 categories are one-hot encoded, as long as the table stays within 100 columns. Those with more also get a column of log(1 + training-row count of the category).
   - Wide tables: tables with more than 768 columns give each member 768 of them, split so that every column is used about equally often (`balanced`).
+  - Large tables (tabsil 0.2.3 and later): on a table with more than 50,000 (regression) or 200,000 (classification) training rows, each member reads its own subset of that many rows, taken from one shuffled order so that every row is in about the same number of members. Smaller tables predict as before. `max_context_rows=None` turns it off.
   - Outputs: classification averages the members' softmax at temperature 1.0. In regression, half of the members also power-transform the target, and each numeric transform meets both target forms.
-  - Settings: the member count, kinds, column cap, category counts and temperature ship in `config.json` (`inference`); they are those of v1.2. Every number on this card uses them.
+  - Settings: the member count, kinds, column cap, category counts and temperature ship in `config.json` (`inference`); they are those of v1.2. Every number on this card uses them. The large-table sizes are in the package, not in `config.json`. The card's numbers were measured with tabsil 0.2.2, before that default: TabArena's tables are all below the sizes, so its numbers do not change; BeyondArena's change is given in its section; the other benchmarks were not run again.
   - Speed: `fit` runs the training rows through the model once and keeps what the test rows read from them, so `predict` runs only the test rows.
 
 ## Training
@@ -129,6 +130,8 @@ Not yet measured with these weights. The benchmark is the 29 AMLB classification
 
 On random splits and on tiny to medium tables the model is 4th to 6th; on temporal splits, large tables, text and high-cardinality columns it is far behind. 1,999 of the 2,000 splits ran; one (`amex_non_iid_1m`, 1,000,350 training rows) is above the row limit and filled with the RandomForest result, as the board does. Causilo 1.5 and TabPFN-4 are not in the package's pool. Not submitted.
 
+The table is the tabsil 0.2.2 run. tabsil 0.2.3 gives each member its own context on large tables (see Model) instead of the shared 200,000-row subset. With the 18 datasets this changes run again on 2026-12-07 and the rest taken from the table's run, the harness Elo is 1312 (+42/−40) on all splits (7th of 41), 913 on large tables (23rd of 35), 978 on temporal splits (21st) and 1108 on high-cardinality columns (11th). On the 22 datasets with at least 100,000 training rows the error falls to 0.966 of the table's run (95% interval 0.938 to 0.985) in 0.44 of the time.
+
 ### Other benchmarks
 
 Measured on 2026-12-04 with the default inference, each benchmark's own protocol and ranking code, TabSil added alone to the published results; none is a submission. The protocols, the full tables and the caveats are in the repository's [docs/benchmark-results.md](https://github.com/Aiden-Jeon/tabsil/blob/main/docs/benchmark-results.md).
@@ -150,7 +153,7 @@ Forecasting (fev), outlier detection (ADBench), CATE estimation (IHDP, ACIC 2016
 ## Limitations
 
 - **Synthetic prior only.** The model never saw real data during training.
-- **Long and wide tables.** Training stopped at 10,240 rows and 100 features. Longer tables are handled by the in-context stage at inference, but they were not trained on, and it shows: on BeyondArena's large tables the model is 23rd of 35 (Elo 820 against 1166 for TabPFN-3.5), and one split of a million-row table takes more than an hour to predict. Wider tables rely on the 768-column cap per member.
+- **Long and wide tables.** Training stopped at 10,240 rows and 100 features. Longer tables are handled by the in-context stage at inference, but they were not trained on, and it shows: on BeyondArena's large tables the model is 23rd of 35 (Elo 820 against 1166 for TabPFN-3.5), and one split of a million-row table takes more than an hour to predict. That is tabsil 0.2.2; the per-member contexts of tabsil 0.2.3 raise the Elo to 913 and bring the slowest million-row split to 38 minutes, and the place stays 23rd. Wider tables rely on the 768-column cap per member.
 - **Temporal splits, text and high-cardinality columns.** On BeyondArena the model is 26th of 41 on temporal splits, 20th on tables with text columns and 16th on high-cardinality columns (see BeyondArena).
 - **One run.** The recipe was run once; how much of the gain over v1.2 a second seed would reproduce is not measured.
 - **Curriculum.** Stage 1 is two 250k-step schedules where the TabICLv2 scripts have one, stage 2 has 40k steps instead of 20k, and there is no stage 3.
@@ -186,6 +189,8 @@ reg = TabSilRegressor(model, borders, device="cuda")
 
 tabsil 0.2.1 and earlier download the earlier weights without a model. From 0.1.1 to 0.2.1, pass the repo id to use these: `TabSilClassifier("aiden-jeon/tabsil-1-5@v1.5")`. tabsil 0.1.0 cannot load them: it does not know the member kinds in their `config.json`.
 
+From tabsil 0.2.3, a table with more than 50,000 (regression) or 200,000 (classification) training rows gives each member its own subset of that many rows; `max_context_rows=None` gives every member every row. `text_features="tfidf"` turns free-text columns into TF-IDF features (off by default). `TabSilForecaster()` of tabsil 0.2.3 downloads the v1.2 weights of the earlier repo, which forecast better on fev-bench; `TabSilForecaster("aiden-jeon/tabsil-1-5@v1.5")` uses these.
+
 `fit` does not train weights. It fits each ensemble member's preprocessing on the training rows and runs them through the model once; prediction reads that context and runs only the test rows. To reproduce the TabArena-Lite harness numbers (from a clone, `uv sync --all-packages`; the arena suites need the `arena` extra and download the OpenML tasks):
 
 ```bash
@@ -203,6 +208,8 @@ uv run --package tabsil-train python training/scripts/eval.py --suite tabarena-l
 | Revision | Weights | Recipe | Inference settings | Downloaded by |
 | --- | --- | --- | --- | --- |
 | `main`, tag `v1.5` | `sha256:6331968e6d5f` | 500k stage 1 + 40k stage 2 on `graph_scm_hicard_missing` (this card) | tabsil 0.1.1's | tabsil 0.2.2 and later |
+
+tabsil 0.2.3 downloads the same weights and settings and adds the default for large tables (see Model); its `TabSilForecaster()` downloads the v1.2 weights from the earlier repo.
 
 The earlier weights are in [aiden-jeon/tabsil](https://huggingface.co/aiden-jeon/tabsil), with their card and intermediate checkpoints: its tag `v1.2` (250k stage 1 + 10k stage 2 on `graph_scm_hicard_missing`; tabsil 0.2.1), and `v1.1` and `v1` (the v1 weights: 150k / 10k / 2k steps on `graph_scm`; tabsil 0.1.0 to 0.2.0).
 
