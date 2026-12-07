@@ -226,3 +226,24 @@ def test_wrapper_arms_run_and_change_the_forecast(wa):
     assert not np.allclose(out["target-season-lag"], out["default"])
     assert not np.allclose(out["covariate-lags"], out["default"])
     assert wa.wa.tf.time_features is wa.wa._TIME_FEATURES  # restored after every block
+
+
+# --- drop_group.py ------------------------------------------------------------------------------
+
+
+def test_drop_group_only_for_label_per_sample_tasks():
+    sys.path.insert(0, str(SCRIPTS / "directions_reads"))
+    try:
+        dg = importlib.import_module("drop_group")
+        per_sample = SimpleNamespace(group_on="unit", group_labels=SimpleNamespace(value="per_sample"))
+        per_group = SimpleNamespace(group_on="unit", group_labels="per_group")
+        assert dg.columns_to_drop(per_sample, ["a", "unit"]) == ["unit"]
+        assert dg.columns_to_drop(per_sample, ["a"]) == []
+        assert dg.columns_to_drop(per_group, ["a", "unit"]) == []
+        assert dg.columns_to_drop(SimpleNamespace(group_on=None, group_labels=None), ["unit"]) == []
+        assert dg.columns_to_drop(None, ["unit"]) == []
+        two = SimpleNamespace(group_on=["u", "v"], group_labels="PER_SAMPLE")
+        assert dg.columns_to_drop(two, ["u", "v", "a"]) == ["u", "v"]
+    finally:
+        sys.path.remove(str(SCRIPTS / "directions_reads"))
+        sys.modules.pop("drop_group", None)

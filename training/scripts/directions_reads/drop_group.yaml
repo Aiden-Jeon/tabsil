@@ -1,0 +1,51 @@
+# Read 3 of training/docs/tabsil-1-5-directions.md section 5.2 (candidate A1c, the arm that drops
+# the group column): BeyondArena's 12 label-per-sample grouped datasets below 1,000,000 training
+# rows, with the setting of the 2026-12-04 run it is paired with (the 1.5 weights, one random
+# 200,000-row context per fit shared by the 8 members, seed 0), and the group column dropped before
+# the model sees it (drop_group.py around training/scripts/eval.py). One H100. Not submitted: jobs
+# wait for the user's approval. From the repository root (a frozen copy of the commit), at least 5
+# minutes from another BeyondArena job:
+#   databricks air run -f training/scripts/directions_reads/drop_group.yaml \
+#     --override mlflow_experiment_directory=$MLFLOW_EXPERIMENT_DIR
+experiment_name: tabsil
+mlflow_run_name: tabsil-directions-drop-group
+environment:
+  version: databricks_ai_v6
+  # as training/scripts/eval_arena.yaml
+  dependencies:
+    - huggingface-hub>=0.34
+    - openml>=0.15
+    - tabarena[data-foundry]==0.1.1.dev20261031114042
+    - bencheval==0.1.1.dev20261031114042
+    - autogluon.tabular==1.6.4b20261101
+    - autogluon.core[ray]==1.6.4b20261101
+    - autogluon.common==1.6.4b20261101
+    - autogluon.features==1.6.4b20261101
+compute:
+  accelerator_type: GPU_1xH100
+  num_accelerators: 1
+code_source:
+  type: snapshot
+  snapshot:
+    root_path: ../../..
+    include_paths:
+      - src
+      - training/src
+      - training/scripts/eval.py
+      - training/scripts/directions_reads
+env_variables:
+  TABSIL_CHECKPOINTS: >-
+    --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5
+    --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5
+  TABSIL_SETTING: "--subsample-train-rows 200000"
+  TABSIL_METHOD: tabsil-directions-drop-group
+  TABSIL_DATASETS: >-
+    dementia_prediction-d8ce15bd8d63,telemonitoring_parkinsons_biomedical_voi-c608f1a3d898,asp_potassco_classification-6cbac33e4d1f,cardiotocography-172ef52f9a1b,sat11_hand_algo_runtime-cda3af888024,video_game_fps_prediction-af230e95b2ad,early_learning_predictors-90d92cf6004c,video_transcoding_time_prediction-1aa8b8149615,5g_energy_consumption-10eca1f7da02,covertype-1ed1c3d23864,electric_motor_temperature_prediction-a13b29b9e53d,sepsis_prediction_1m-77a236a7d8eb
+  PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+max_retries: 0
+timeout_minutes: 150
+command: >-
+  cd $CODE_SOURCE_PATH
+  && export PYTHONPATH=$CODE_SOURCE_PATH/src:$CODE_SOURCE_PATH/training/src
+  && python training/scripts/directions_reads/drop_group.py --suite beyondarena $TABSIL_CHECKPOINTS
+  --datasets $TABSIL_DATASETS $TABSIL_SETTING --method-name $TABSIL_METHOD
