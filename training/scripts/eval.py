@@ -65,6 +65,17 @@ limit is lifted, so splits wider than the supported size run.
 one row per class, drawn with `--seed`, the same rows for every member). `--max-train-rows` filters
 splits by their original training row count.
 
+Large tables: the ensembles get the package's default context, as `TabSilClassifier` and
+`TabSilRegressor` do (`tabsil.recipe.default_context`, tabsil 0.2.3): on a table with more than
+50,000 (regression) or 200,000 (classification) training rows each member reads its own subset of
+that many rows; smaller tables are not changed. `--max-context-rows` sets another size (one number
+for both tasks, or `regression=30000,classification=0` for the tasks named) and
+`--max-context-rows 0` none: every member reads every row, which is what a run without these flags
+did before the default (recorded runs from then: add `--max-context-rows 0`, and to a run that
+gave a size without `--context-sampling`, `--context-sampling shared`). The sizes and the sampling
+a task ran with are in its `inference_*` MLflow param and in the arena cache key; a task without a
+cap has neither, so `--max-context-rows 0` finds the caches of runs from before the default.
+
 `--text-features` turns text columns into numeric features (`tabsil.inference.text`; default: off,
 text columns are categorical codes): `tfidf` (TF-IDF of character n-grams and a 30-component SVD
 fitted on the training rows), `drop` (the text columns are removed), or, on TabArena / BeyondArena
@@ -175,7 +186,12 @@ from tabsil.inference.ensemble import (
 )
 from tabsil.inference.preprocessing import CATEGORY_ENCODINGS
 from tabsil.inference.text import TEXT_FEATURES
-from tabsil.recipe import SUPPORTED_SIZE, default_inference, resolve_member_kinds
+from tabsil.recipe import (
+    SUPPORTED_SIZE,
+    default_context,
+    default_inference,
+    resolve_member_kinds,
+)
 from tabsil_train.benchmarks.tabular import amlb as bm
 from tabsil_train.benchmarks.tabular import uncertainty as unc
 from tabsil_train.benchmarks.tabular.subsample import SubsampledEstimator
@@ -353,19 +369,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=context_rows_arg,
         default=None,
         help="per fit, each ensemble member's context is at most this many training rows"
-        " (`tabsil.inference.ensemble`, `max_context_rows`; drawn with --seed; default: all"
-        " rows): one number for both tasks, or per task (`regression=50000,classification=200000`;"
-        " a task left out keeps all rows). Unlike --subsample-train-rows the encoder and the"
-        " regression target normalization see every row, and --context-sampling per_member gives"
-        " each member its own rows",
+        " (`tabsil.inference.ensemble`, `max_context_rows`; drawn with --seed). Default: the"
+        " package's (`tabsil.recipe.default_context`: regression 50000, classification 200000)."
+        " One number for both tasks, or per task (`regression=30000,classification=0`; a task"
+        " left out keeps the default); 0: no cap, every member reads every row. Unlike"
+        " --subsample-train-rows the encoder and the regression target normalization see every"
+        " row",
     )
     parser.add_argument(
         "--context-sampling",
         choices=("shared", "per_member"),
         default=None,
-        help="with --max-context-rows: one subset for every member (shared, the ensemble's"
-        " default) or one per member, spread so every row is in about the same number of"
-        " members (per_member)",
+        help="above the context cap: one subset of the rows per member, spread so every row is"
+        " in about the same number of members (per_member, the package's default), or one subset"
+        " for every member (shared)",
     )
     parser.add_argument(
         "--datetime-features",
@@ -438,8 +455,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--max-features-per-member must be >= 0 (0: off).")
     if args.subsample_train_rows is not None and args.subsample_train_rows < 1:
         parser.error("--subsample-train-rows must be >= 1.")
-    if args.context_sampling is not None and args.max_context_rows is None:
-        parser.error("--context-sampling needs --max-context-rows.")
+    if args.context_sampling is not None and not any(context_options(args).values()):
+        parser.error("--context-sampling has no effect without a context cap.")
     if args.fev_windows is not None and args.fev_windows < 1:
         parser.error("--fev-windows must be >= 1.")
     if args.text_features == TABARENA_EMBEDDING and args.suite not in ARENA_SUITES:
@@ -538,6 +555,9 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
         suite, n_estimators, member_kinds, make.max_features_per_member,
         make.feature_subsampling, {**inference, **options},
     )  # fmt: skip
+    # the context cap this task's ensembles get; absent without one, so that a run with
+    # `--max-context-rows 0` has the fingerprint of the runs from before the default
+    make.inference.update(context_options(args)[suite])
     if getattr(args, "text_features", None) is not None:  # absent by default (pinned fingerprint)
         make.inference["text_features"] = args.text_features
     return make
@@ -582,22 +602,46 @@ TASK_NAMES = ("classification", "regression")
 
 
 def context_rows_arg(value: str) -> dict[str, int | None]:
-    """`--max-context-rows`: the per-task context cap {task: rows or None (all rows)} from one
-    number (both tasks) or `task=rows` pairs (`regression=50000,classification=200000`)."""
+    """`--max-context-rows`: {task: rows, or None for 0 (no cap)} of the tasks the value names.
+    One number names both tasks, `task=rows` pairs (`regression=30000,classification=0`) the
+    tasks in them; a task left out keeps the package's default (`context_options`)."""
     value = value.strip()
     if "=" not in value:
-        rows = int(value)
-        out = dict.fromkeys(TASK_NAMES, rows)
+        pairs = [(task, value) for task in TASK_NAMES]
     else:
-        out = dict.fromkeys(TASK_NAMES)
+        pairs = []
         for part in value.split(","):
             task, _, rows = part.partition("=")
             task = task.strip()
             if task not in TASK_NAMES:
                 raise argparse.ArgumentTypeError(f"unknown task {task!r} (one of {TASK_NAMES})")
-            out[task] = int(rows)
-    if any(v is not None and v < 1 for v in out.values()):
-        raise argparse.ArgumentTypeError(f"--max-context-rows must be >= 1: {value}")
+            pairs.append((task, rows))
+    out = {}
+    for task, rows in pairs:
+        rows = int(rows)
+        if rows < 0:
+            raise argparse.ArgumentTypeError(f"--max-context-rows must be >= 0: {value}")
+        out[task] = rows or None
+    return out
+
+
+def context_options(args: argparse.Namespace) -> dict[str, dict]:
+    """Each task's context arguments of the ensemble, `{"max_context_rows", "context_sampling"}`:
+    the package's default for large tables (`tabsil.recipe.default_context`: each member its own
+    50,000 rows for regression and 200,000 for classification), which `TabSilClassifier` and
+    `TabSilRegressor` use, with the parts `--max-context-rows` and `--context-sampling` give in
+    their place. A task without a cap (`--max-context-rows 0`) has no arguments: the ensemble's
+    own default, every member reads every row."""
+    given = getattr(args, "max_context_rows", None) or {}
+    sampling = getattr(args, "context_sampling", None)
+    out = {}
+    for task in TASK_NAMES:
+        context = default_context(task)
+        if task in given:
+            context["max_context_rows"] = given[task]
+        if sampling is not None:
+            context["context_sampling"] = sampling
+        out[task] = context if context["max_context_rows"] is not None else {}
     return out
 
 
@@ -605,35 +649,25 @@ def inference_options(args: argparse.Namespace, suite: str | None = None) -> dic
     """The inference options given on the command line (`--softmax-temperature`,
     `--categories`) as estimator arguments; options not given are left out (the model's settings
     apply). With `suite` ("classification" / "regression"), only those of that task (the
-    temperature is classification only)."""
+    temperature is classification only), and that task's context arguments (`context_options`,
+    which are there without a flag too)."""
     out = {}
     temperature = getattr(args, "softmax_temperature", None)
     if temperature is not None and suite in (None, "classification"):
         out["softmax_temperature"] = temperature
     if getattr(args, "categories", None) is not None:
         out["categories"] = args.categories
-    caps = getattr(args, "max_context_rows", None)
-    if caps is not None:
-        if suite is not None:
-            if caps.get(suite) is not None:
-                out["max_context_rows"] = caps[suite]
-        else:  # the fingerprint and the MLflow params: one number if the tasks agree
-            out["max_context_rows"] = _one_or_by_task(caps)
-    sampling = getattr(args, "context_sampling", None)
-    if sampling is not None and (suite is None or (caps or {}).get(suite) is not None):
-        out["context_sampling"] = sampling
+    if suite is not None:
+        out.update(context_options(args)[suite])
     return out
 
 
 def context_cap(args: argparse.Namespace) -> int | None:
-    """The training rows one fit's members keep at most (`--subsample-train-rows`, and
-    `--max-context-rows` of the task with the larger cap; None: all), for the queue's cost order
+    """The training rows one fit's members keep at most (`--subsample-train-rows`, and the context
+    cap of the task with the larger one, `context_options`; None: all), for the queue's cost order
     and host memory estimate (an upper bound across the tasks)."""
-    caps = getattr(args, "max_context_rows", None) or {}
-    per_task = None
-    if caps:
-        values = list(caps.values())
-        per_task = None if any(v is None for v in values) else max(values)
+    caps = [context.get("max_context_rows") for context in context_options(args).values()]
+    per_task = None if any(cap is None for cap in caps) else max(caps)
     given = [c for c in (getattr(args, "subsample_train_rows", None), per_task) if c is not None]
     return min(given) if given else None
 

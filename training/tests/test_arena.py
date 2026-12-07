@@ -151,17 +151,40 @@ def test_default_arena_fingerprint_and_run_id_are_pinned(monkeypatch, tmp_path):
         "member_kinds": kinds,
         "n_estimators": 8,
     }
-    assert value == {
-        "inference": {
-            "classification": {**common, "softmax_temperature": 1.0},
-            "regression": common,
-        },
+    rest = {
         "max_features_per_member": 768,
         "n_estimators": {"classification": 8, "regression": 8},
         "paths": {"classification": hub, "regression": hub},
         "weights": {"classification": digest, "regression": digest},
     }
+    # the package's context of large tables (tabsil 0.2.3) is part of each task's settings
+    per_member = {"context_sampling": "per_member"}
+    assert value == {
+        "inference": {
+            "classification": {
+                **common,
+                "softmax_temperature": 1.0,
+                "max_context_rows": 200_000,
+                **per_member,
+            },
+            "regression": {**common, "max_context_rows": 50_000, **per_member},
+        },
+        **rest,
+    }
     # the id follows the fingerprint's text (key order, separators), not only its content
+    assert arena._run_id(fingerprint, "tabsil") == "e5a14a8a2dd0"
+    # without the cap: the fingerprint and the id that were the default's before it, so the
+    # caches of those runs are found by `--max-context-rows 0`
+    args = script.parse_args([*argv, "--max-context-rows", "0", "--out-dir", str(tmp_path)])
+    _, factories = script.arena_estimator_factory(args, paths)
+    fingerprint = script.arena_fingerprint(args, paths, factories)
+    assert json.loads(fingerprint) == {
+        "inference": {
+            "classification": {**common, "softmax_temperature": 1.0},
+            "regression": common,
+        },
+        **rest,
+    }
     assert arena._run_id(fingerprint, "tabsil") == "70635c9c5fac"
 
 
