@@ -68,7 +68,7 @@ Everything else in stage 2 is v1.2's stage-2 recipe with four times the steps: t
 
 On the stage's own validation tables the loss went from 0.2245 to 0.2241. Stage 3 changes the error by less than 0.1% overall and by 0.13% on the long tables it is meant for, and neither can be told from zero, so its weights are not published. On ScoringBench the two sets of weights are level too (CRPS ratio 1.0008 over the 64 datasets that could be downloaded on 2026-12-04). The published weights stop after stage 2 and never saw a table longer than 10,240 rows in training (see Limitations).
 
-**Why these changes** (every number is a paired comparison of two evaluations with the same inference; the records are in the repository, [training/docs](https://github.com/Aiden-Jeon/tabsil/tree/main/training/docs) and pull request [#55](https://github.com/Aiden-Jeon/tabsil/pull/55)):
+**Why these changes** (every number is a paired comparison of two evaluations with the same inference; the records are in the repository's pull request [#55](https://github.com/Aiden-Jeon/tabsil/pull/55)):
 
 - *The longer stage 1.* Read alone on TabArena 3-split with the context capped at 1,024 rows, the 500k-step stage 1 is 1.4% better than the 250k-step one (geometric-mean error ratio 0.986, 95% CI 0.975 to 0.994, 37 of 51 datasets), about what the step from 150k to 250k had given (0.987). The gain came at the end of the second schedule: at its step 175k the weights were level with the 250k end (0.996, CI 0.989 to 1.002).
 - *The longer stage 2.* The run was evaluated on every TabArena split while it trained. Against v1.2 the error ratio was 0.989 at step 10k, 0.983 at 20k, 0.983 at 30k and 0.983 at the end; the last 10k steps changed nothing measurable (ratio 1.000 against step 30k, 95% CI 0.999 to 1.001).
@@ -234,7 +234,7 @@ The end of stage 1 is a branch of this repo, with the weights, config and a shor
 | --- | --- | --- | --- |
 | `stage1-500k` | `sha256:ecbee36419c5` | the end of stage 1 (500k steps, 1,024-row tables), the start of stage 2 | 1245 Elo against 1239 for the 250k-step stage 1 (`aiden-jeon/tabsil@v1.2-stage1-250k`) read the same way (ratio 0.986) |
 
-The 1245 in the table is read with the context capped at 1,024 rows, the table size stage 1 trains on. With the full context on every TabArena split, the stage-1 weights read 1417 in the harness, against 1874 for the 1.5 weights on `main`. The two suites rate against the same methods and differ by 17 Elo for the 1.5 weights, so most of the step from 1245 to 1417 comes from the cap: the stage-1 weights do use contexts longer than they were trained on. Per dataset, their error against the 1.5 weights' (mean over the dataset's splits; record in the repository's `training/docs/v2-top5-results.md`):
+The 1245 in the table is read with the context capped at 1,024 rows, the table size stage 1 trains on. With the full context on every TabArena split, the stage-1 weights read 1417 in the harness, against 1874 for the 1.5 weights on `main`. The two suites rate against the same methods and differ by 17 Elo for the 1.5 weights, so most of the step from 1245 to 1417 comes from the cap: the stage-1 weights do use contexts longer than they were trained on. Per dataset, their error against the 1.5 weights' (mean over the dataset's splits):
 
 | Training rows | Datasets | Error ratio, geometric mean | Median | Classification | Regression |
 | --- | --- | --- | --- | --- | --- |
