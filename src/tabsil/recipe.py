@@ -22,6 +22,11 @@ Categorical columns with more than 20 categories also get a log count column
 (`categories="counts"`), and the classification softmax has temperature 1.0 (tabsil 0.1.1; 0.1.0
 used `standard` members only, no count columns and temperature 0.9).
 
+Large tables (`CONTEXT`, `default_context`): on a table with more than 50,000 (regression) or
+200,000 (classification) training rows, `TabSilClassifier` and `TabSilRegressor` give each member
+its own context of that many rows; smaller tables predict as without it. `max_context_rows=None`
+turns it off.
+
 The non-size parts listed above (Fourier + ECDF encoder, gain-free q/k RMSNorm and the
 temperatures, target LayerNorm, pre-head MLP, interleaved stages, retrieval decoder, quantile
 head, one multitask model) are fixed in the code (`tabsil.models.column_row_transformer`); this
@@ -118,6 +123,37 @@ def default_inference(model: nn.Module, task: str) -> dict:
     }
 
 
+# Large tables: the rows of one member's context (`tabsil.inference.ensemble.context_rows`). The
+# 1.5 weights were trained on tables of at most 10,240 rows, and their regression error grows with
+# the context beyond about 50,000 rows. On a table with more training rows than
+# `max_context_rows`, each member reads its own rows (`per_member`), so the 8 members together
+# cover up to 8 times as many. On BeyondArena's 22 datasets above these sizes (the repository's
+# harness), against every row up to 200,000 and one shared random 200,000 above: geometric mean
+# error ratio 0.966 (95% interval 0.938 to 0.985), lower on 14 and higher on 3; regression 0.927
+# (lower on 9 of 9), classification 0.993; 0.44 of the fit and predict time. Tables below the
+# sizes predict as before (TabArena-Lite Elo is the same to the last digit). The sizes are the
+# package's and apply to whatever weights are loaded; only the 1.5 weights were measured
+CONTEXT = {
+    "max_context_rows": {"classification": 200_000, "regression": 50_000},
+    "context_sampling": "per_member",
+}
+
+
+def default_context(task: str) -> dict:
+    """The context arguments `TabSilClassifier` / `TabSilRegressor` get for `task` on large tables
+    (`CONTEXT`): `{"max_context_rows", "context_sampling"}`, arguments of `EnsembleClassifier` /
+    `EnsembleRegressor`.
+
+    They are the same for any weights and are not read from the settings saved with them
+    (`default_inference`): config.json holds one `inference` entry for both tasks, and the sizes
+    differ by task. For weights that need another size the caller passes `max_context_rows`
+    (None: no cap)."""
+    return {
+        "max_context_rows": CONTEXT["max_context_rows"][task],
+        "context_sampling": CONTEXT["context_sampling"],
+    }
+
+
 def inference_kwargs(
     model: nn.Module,
     task: str,
@@ -127,8 +163,8 @@ def inference_kwargs(
     """The ensemble arguments of `TabSilClassifier` / `TabSilRegressor`
     (`tabsil.tasks.classification`, `tabsil.tasks.regression`): `n_estimators` and `member_kinds`
     given by the caller (not None) come first, then the model's inference settings
-    (`default_inference`)."""
-    out = default_inference(model, task)
+    (`default_inference`) and the context arguments for large tables (`default_context`)."""
+    out = {**default_inference(model, task), **default_context(task)}
     if n_estimators is not None:
         out["n_estimators"] = n_estimators
     if member_kinds is not None:
@@ -147,4 +183,14 @@ def inference_kwargs(
 HUB_REPO = "aiden-jeon/tabsil-1-5"
 HUB_REVISION = "v1.5"
 HUB_DEFAULT = f"{HUB_REPO}@{HUB_REVISION}"
-HUB_REPOS = {"classification": HUB_DEFAULT, "regression": HUB_DEFAULT}
+# The weights `TabSilForecaster()` downloads: the v1.2 weights (the earlier repo at its tag
+# `v1.2`). On the fev-bench suite of `training/scripts/eval.py --suite fev` they forecast better
+# than the 1.5 weights: SQL Elo 1583 against 1507, a paired SQL ratio of 0.971 over its 129
+# windows, lower on 8 of its 10 tasks, because the 1.5 weights' forecast intervals are wider.
+# `TabSilClassifier()` and `TabSilRegressor()` keep `HUB_DEFAULT`
+FORECAST_DEFAULT = "aiden-jeon/tabsil@v1.2"
+HUB_REPOS = {
+    "classification": HUB_DEFAULT,
+    "regression": HUB_DEFAULT,
+    "forecast": FORECAST_DEFAULT,
+}

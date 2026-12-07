@@ -79,6 +79,29 @@ def test_series_longer_than_the_context_limit_uses_its_last_rows():
     assert not np.allclose(full["predictions"], limited["predictions"])
 
 
+def test_every_member_reads_the_whole_context(monkeypatch):
+    # the regressor's default for large tables (a random subset of the rows per member) is off
+    # in the forecaster: a series' context is its last `max_context_length` rows
+    from tabsil import recipe
+    from tabsil.tasks.regression import TabSilRegressor
+
+    seen = []
+    fit = TabSilRegressor.fit
+
+    def recording_fit(self, X, y):
+        seen.append((self.max_context_rows, len(X)))
+        return fit(self, X, y)
+
+    monkeypatch.setattr(TabSilRegressor, "fit", recording_fit)
+    monkeypatch.setitem(recipe.CONTEXT, "max_context_rows", {"regression": 25})
+    context = _context(n_series=1, length=80)
+    whole = _forecaster().fit(context).predict(4)
+    assert seen == [(None, 80)]
+    capped = _forecaster(max_context_rows=25).fit(context).predict(4)
+    assert seen[-1] == (25, 80)
+    assert not np.allclose(whole["predictions"], capped["predictions"])
+
+
 def test_context_limit_cannot_exceed_the_supported_size():
     with pytest.raises(ValueError, match="supported size"):
         _forecaster(max_context_length=SUPPORTED_SIZE["max_train_rows"] + 1)

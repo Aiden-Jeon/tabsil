@@ -6,7 +6,8 @@ model with `forward(x, y_train, task)` (the `tabsil.models` model).
 
 `TabSilClassifier` and `TabSilRegressor` (importable from `tabsil`) set TabSil's defaults
 (`tabsil.recipe.INFERENCE`: 8 members cycling through the numeric transforms `standard`, `power`,
-`robust` and `quantile`, at most 768 columns per member chosen `balanced`).
+`robust` and `quantile`, at most 768 columns per member chosen `balanced`; `tabsil.recipe.CONTEXT`:
+on large tables each member has its own context, `max_context_rows` below).
 
 `fit` trains no weights. Each member fits its preprocessing to the training rows
 (`tabsil.inference.preprocessing`). With a model that has a train context
@@ -17,6 +18,12 @@ column count go through the model together, as one batch. The values are those o
 training and test rows together (within float rounding). Other models, and tables whose train
 contexts would take more than `train_context_device_bytes` of device memory, run the training and
 test rows through the model together at every prediction, one member at a time.
+
+Setting `device` (a `torch.device`) after fit moves the estimator: the network and the train
+contexts go to that device at the next prediction, with the contexts' attention keys and values in
+the dtype the forward computes them in there (bfloat16 on CUDA, float32 on the CPU). A context fit
+on CUDA predicts on the CPU like a CPU fit within bfloat16 rounding, and moved back it predicts as
+before the move.
 
 - per member: shuffled feature order, (classification) shuffled class indices, and a sample
   identifier column of standard normal noise
@@ -30,6 +37,20 @@ test rows through the model together at every prediction, one member at a time.
 - (with `max_features_per_member`) on tables with more features than that, each member picks that
   many original columns: `feature_subsampling="random"` draws independently per member
   (`tabsil.inference.preprocessing.feature_subset`), `"balanced"` spreads the columns evenly
+- (with `text_features`, off by default) text columns are replaced by numeric columns fitted on
+  the training rows before the members' preprocessing (`tabsil.inference.text`): TF-IDF and SVD
+  (`"tfidf"`), a caller's string embedding (a callable), or nothing (`"drop"`). Without it a text
+  column is a categorical column of codes. The text feature columns do not count toward
+  `max_one_hot_width`, so the one-hot choices are those of the table without its text columns
+- (with `max_context_rows`, off by default here; `TabSilClassifier` and `TabSilRegressor` set
+  200,000 and 50,000 rows, `"per_member"`) on tables with more training rows than that, each
+  member's context (the training rows it fits its preprocessing on and reads at prediction) is
+  that many rows: `context_sampling="shared"` draws one random subset for every member,
+  `"per_member"` gives each member its own, from one shuffled row order taken in consecutive
+  slices with wrap-around, so every training row is in about the same number of members (the rule
+  of NVIDIA's Kumo-Tabular adapter; `context_rows`). Classification keeps at least one row of
+  every class in every context. The categorical encoder, the text features (`text_features`) and
+  the regression target normalization still see every training row
 - classification: softmax of the logits divided by a temperature (`softmax_temperature`, default
   0.9), averaged over members
 - regression: y is z-normalized, and half of the members also apply a power transform to y (off,
@@ -82,6 +103,7 @@ from tabsil.inference.preprocessing import (
     select_features,
     to_numeric,
 )
+from tabsil.inference.text import TextFeatures, text_columns
 from tabsil.models.column_row_transformer import TrainContext
 from tabsil.models.quantile_distribution import quantiles_to_bucket_probs
 
@@ -89,10 +111,67 @@ from tabsil.models.quantile_distribution import quantiles_to_bucket_probs
 MAX_FEATURES = 160
 
 SOFTMAX_TEMPERATURE = 0.9
+# The autocast dtype of CUDA forwards (`_forward_mode`), as in training
+AUTOCAST_DTYPE = torch.bfloat16
 # Output width counted per test row when sizing a member batch at prediction (`_iter_logits`): at
 # least the regression quantiles (999) and the class cap (160)
 PREDICT_OUTPUT_WIDTH = 1000
 DEFAULT_MEMBER_KINDS = ("standard",)
+# How the members' contexts are drawn when the training rows exceed `max_context_rows`
+CONTEXT_SAMPLINGS = ("shared", "per_member")
+
+
+def context_rows(
+    labels: np.ndarray | None,
+    n_rows: int,
+    n_members: int,
+    max_rows: int | None,
+    sampling: str,
+    rng: np.random.Generator,
+) -> list[np.ndarray | None]:
+    """Each member's context: sorted training-row positions, or None for all rows (at most
+    `max_rows` rows, or no cap).
+
+    `"shared"`: one random subset for every member. `"per_member"`: one random row order, member i
+    taking positions i·max_rows to (i + 1)·max_rows − 1 of it, wrapping around (distinct rows within
+    a member; every row is in ⌊k⌋ or ⌈k⌉ members, k = members x max_rows / rows). With `labels`
+    (classification), a class missing from a context replaces a row of that context's most frequent
+    class, so every class keeps at least one row and the context size stays the same."""
+    if sampling not in CONTEXT_SAMPLINGS:
+        raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {sampling}")
+    if max_rows is not None and max_rows < 1:
+        raise ValueError(f"max_context_rows must be at least 1: {max_rows}")
+    if max_rows is None or n_rows <= max_rows:
+        return [None] * n_members
+    order = rng.permutation(n_rows)
+    if sampling == "shared":
+        draws = [order[:max_rows]] * n_members
+    else:
+        draws = [order[(i * max_rows + np.arange(max_rows)) % n_rows] for i in range(n_members)]
+    out = []
+    for rows in draws:
+        rows = np.sort(rows)
+        if labels is not None:
+            rows = _with_every_class(rows, labels, rng)
+        out.append(rows)
+    return out
+
+
+def _with_every_class(rows: np.ndarray, labels: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """`rows` with every class of `labels` present: each missing class gets one random row of its
+    own in place of a row of the context's most frequent class (`context_rows`)."""
+    classes = np.unique(labels)
+    present = np.unique(labels[rows])
+    missing = np.setdiff1d(classes, present)
+    if not len(missing):
+        return rows
+    rows = rows.copy()
+    for c in missing:
+        values, counts = np.unique(labels[rows], return_counts=True)
+        top = values[np.argmax(counts)]
+        slot = rng.choice(np.flatnonzero(labels[rows] == top))
+        rows[slot] = rng.choice(np.flatnonzero(labels == c))
+    return np.sort(rows)
 
 
 def resolve_member_kinds(
@@ -167,7 +246,19 @@ class _Base:
         random_state: int = 0,
         train_context: bool = True,
         categories: str = "codes",
+        max_context_rows: int | None = None,
+        context_sampling: str = "shared",
+        text_features: str | Any | None = None,
+        text_features_indices: list[int] | None = None,
     ) -> None:
+        if context_sampling not in CONTEXT_SAMPLINGS:
+            raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {context_sampling}")
+        if max_context_rows is not None and max_context_rows < 1:
+            raise ValueError(f"max_context_rows must be at least 1: {max_context_rows}")
+        # cap on the training rows of one member's context (None: all) and how the contexts are
+        # drawn (module docstring, `context_rows`)
+        self.max_context_rows = max_context_rows
+        self.context_sampling = context_sampling
         if feature_subsampling not in FEATURE_SUBSAMPLINGS:
             raise ValueError(
                 f"feature_subsampling is one of {FEATURE_SUBSAMPLINGS}: {feature_subsampling}"
@@ -195,11 +286,56 @@ class _Base:
         # keep each member's train context at fit (module docstring); False: run the training and
         # test rows together at every prediction
         self.train_context = train_context
+        # text columns as numeric features (`tabsil.inference.text`): None (off: codes like any
+        # categorical column), "drop", "tfidf" or a callable encoder; `text_features_indices`
+        # names the text columns (None: `text_columns` finds them)
+        self.text_features = text_features
+        self.text_features_indices = text_features_indices
+
+    def _fit_text(self, X: Any) -> tuple[Any, list[int] | None]:
+        """With `text_features`, fit `text_` on the training rows X and return them with their text
+        columns replaced, and the categorical positions in that frame; otherwise (or without text
+        columns) X and `categorical_features_indices` unchanged and `text_` None."""
+        self.text_ = None
+        categorical = self.categorical_features_indices
+        if self.text_features is None:
+            return X, categorical
+        columns = self.text_features_indices
+        if columns is None:
+            columns = text_columns(X, exclude=categorical)
+        self.text_columns_ = sorted(columns)
+        if not columns:
+            return X, categorical
+        self.text_ = TextFeatures(self.text_features, columns, seed=self.random_state).fit(X)
+        return self.text_.transform(X), self.text_.categorical(categorical)
+
+    def _apply_text(self, X: Any) -> Any:
+        # the fitted text features on other rows (test rows); X unchanged without them
+        text = getattr(self, "text_", None)
+        return X if text is None else text.transform(X)
+
+    def _draw_contexts(self, n_rows: int, n_members: int, labels: np.ndarray | None) -> None:
+        """Each member's context rows (`context_rows_`, `context_rows`), from their own random
+        stream (the members' seeds are drawn as without a cap)."""
+        rng = np.random.default_rng([self.random_state, 0xC0])
+        self.context_rows_ = context_rows(
+            labels, n_rows, n_members, self.max_context_rows, self.context_sampling, rng
+        )
+
+    def _member_rows(self, i: int, values: np.ndarray) -> np.ndarray:
+        """Member i's context rows of `values` (training rows first; all rows without a cap)."""
+        rows = getattr(self, "context_rows_", None)
+        return values if rows is None or rows[i] is None else values[rows[i]]
 
     def _fit_members(self, X: Any, members: list[Member]) -> None:
         # training rows as a numeric array: `cat_ix_` are the categorical columns (strings and
-        # categories turned into codes)
-        X_num, self.cat_ix_, self.encoder_ = to_numeric(X, self.categorical_features_indices)
+        # categories turned into codes). With `text_features` the text columns are replaced first;
+        # their feature columns are the last `n_text`. The text features and the encoder see every
+        # training row; with `max_context_rows` each member's preprocessing sees its context only
+        X, categorical = self._fit_text(X)
+        X_num, self.cat_ix_, self.encoder_ = to_numeric(X, categorical)
+        n_text = 0 if self.text_ is None else self.text_.n_features
+        text_ix = np.arange(X_num.shape[1] - n_text, X_num.shape[1])
         # columns per member (only when features exceed the cap; set from the member seed, so a
         # member always gets the same columns)
         if self.feature_subsampling == "balanced":
@@ -214,9 +350,11 @@ class _Base:
             ]
         self.preprocessors_ = []
         self.X_trains_ = []
-        for m, cols in zip(members, self.feature_subsets_, strict=True):
-            x, cat_ix = select_features(X_num, self.cat_ix_, cols)
-            prep = MemberPreprocessor(m, cat_ix, self.max_one_hot_width).fit(x)
+        for i, (m, cols) in enumerate(zip(members, self.feature_subsets_, strict=True)):
+            x, cat_ix = select_features(self._member_rows(i, X_num), self.cat_ix_, cols)
+            # text feature columns do not count toward the one-hot width (module docstring)
+            n_text_member = len(text_ix) if cols is None else int(np.isin(cols, text_ix).sum())
+            prep = MemberPreprocessor(m, cat_ix, self.max_one_hot_width + n_text_member).fit(x)
             self.preprocessors_.append(prep)
             # the transformed training rows do not change, so compute them once per member
             identifier = np.random.default_rng(m.seed + 2).standard_normal((x.shape[0], 1))
@@ -238,7 +376,7 @@ class _Base:
 
     def _test_inputs(self, X: Any):
         """A function `inputs(i)`: member i's model input columns of the test rows X (T, F_i)."""
-        X_test = apply_encoder(pd.DataFrame(X), self.cat_ix_, self.encoder_)
+        X_test = apply_encoder(pd.DataFrame(self._apply_text(X)), self.cat_ix_, self.encoder_)
         # a test row's identifier depends on that row only (not on the batch or row order): a hash
         # of all its encoded values, hashed once and mixed with each member's seed
         hashes = row_hashes(X_test)
@@ -263,6 +401,18 @@ class _Base:
     def _device_model(self) -> nn.Module:
         return self.model.to(self.device).eval()
 
+    def _device_contexts(self) -> list[tuple[int, int, TrainContext]]:
+        # the train contexts on `device`, as `_device_model` moves the network: setting `device`
+        # after fit moves the estimator. The attention keys and values go to the dtype of this
+        # device's forward (`_forward_mode`: the autocast dtype on CUDA, float32 on the CPU), so
+        # a context fit on CUDA reads on the CPU, and a round trip keeps the fit's dtype and
+        # device memory (`_fit_contexts`' budget). The moved contexts replace the fitted ones
+        # (the old device's copy is released)
+        cuda = self.device.type == "cuda"
+        dtype = AUTOCAST_DTYPE if cuda else torch.float32
+        self.contexts_ = [(a, b, c.to(self.device, dtype)) for a, b, c in self.contexts_]
+        return self.contexts_
+
     @contextlib.contextmanager
     def _forward_mode(self, attention_pairs: int):
         # bfloat16 autocast on CUDA, as in training; no autograd; cuDNN attention only for large
@@ -275,7 +425,7 @@ class _Base:
             backends = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]
             kernels = sdpa_kernel(backends)
         with (
-            torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=cuda),
+            torch.autocast(self.device.type, dtype=AUTOCAST_DTYPE, enabled=cuda),
             torch.inference_mode(),
             kernels,
         ):
@@ -354,7 +504,7 @@ class _Base:
         model = self._device_model()
         inputs = self._test_inputs(X)
         n_test = len(X)
-        for start, stop, context in self.contexts_:
+        for start, stop, context in self._device_contexts():
             # members per forward: their test inputs and logits stay within `predict_batch_bytes`
             per_member = n_test * (context.n_columns + PREDICT_OUTPUT_WIDTH) * 4
             step = max(1, min(stop - start, self.predict_batch_bytes // max(1, per_member)))
@@ -441,9 +591,13 @@ class EnsembleClassifier(_Base):
 
     def fit_members(self, X: Any, y: np.ndarray, members: list[Member]) -> EnsembleClassifier:
         """Fit with the given members. `y` holds `classes_` indices (after `_fit_labels`)."""
+        y = np.asarray(y)
+        self._draw_contexts(len(y), len(members), y)
         self._fit_members(X, members)
-        # each member gets the training targets as shuffled indices: original class c -> perm[c]
-        self.y_trains_ = [m.class_permutation[y] for m in members]
+        # each member gets its context's targets as shuffled indices: original class c -> perm[c]
+        self.y_trains_ = [
+            m.class_permutation[self._member_rows(i, y)] for i, m in enumerate(members)
+        ]
         self._fit_contexts(self.y_trains_)
         return self
 
@@ -559,11 +713,13 @@ class EnsembleRegressor(_Base):
         """Fit with the given members. `y` is in original units."""
         y = np.asarray(y, dtype=np.float64)
         self.y_mean_, self.y_std_ = float(y.mean()), float(y.std()) + 1e-12
-        z = (y - self.y_mean_) / self.y_std_
+        z_all = (y - self.y_mean_) / self.y_std_
+        self._draw_contexts(len(y), len(members), None)
         self._fit_members(X, members)
         b = self.borders.double().numpy()
         self.y_trains_, self.bucket_values_, self.border_maps_ = [], [], []
-        for m in members:
+        for i, m in enumerate(members):
+            z = self._member_rows(i, z_all)  # the member's context (all rows without a cap)
             u, values, border_map = z, _bucket_values(self.borders, z), None
             if m.target_power:
                 transform = PowerTransformer(method="yeo-johnson", standardize=True)

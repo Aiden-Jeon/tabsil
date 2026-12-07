@@ -7,6 +7,10 @@ Hoo et al. 2025, arXiv 2501.02945). Series are forecast one at a time, each with
     fc = TabSilForecaster().fit(context)  # columns item_id, timestamp, target (+ covariates)
     pred = fc.predict(24)  # item_id, timestamp, predictions, "0.1" ... "0.9"
 
+Without a model the forecaster downloads its own default weights,
+`tabsil.recipe.HUB_REPOS["forecast"]`: the v1.2 weights, which forecast better on fev-bench than
+the 1.5 weights that `TabSilRegressor()` loads (the numbers are in `tabsil.recipe`).
+
 Features (`time_features`, the defaults of the TabPFN-TS fev wrapper: `RunningIndexFeature`,
 `CalendarFeature`, `AutoSeasonalFeature`; no lags of the target):
 
@@ -28,7 +32,10 @@ Context handling (our choices, following the TabPFN-TS fev wrapper where it has 
 - a series uses at most its last `max_context_length` rows as context (default
   `DEFAULT_MAX_CONTEXT_LENGTH` = 4096, as TabPFN-TS and the TabICL forecaster). `None` uses up to
   TabSil's supported size (`tabsil.recipe.SUPPORTED_SIZE`, 1,000,000 training rows); a larger
-  value is an error. The running index and the seasonal periods are computed on the kept rows
+  value is an error. The running index and the seasonal periods are computed on the kept rows.
+  Every member reads all of them: the regressor's default for large tables
+  (`tabsil.recipe.CONTEXT`, a random subset of the rows per member) is off here, since it would
+  drop recent steps; `max_context_rows=<n>` among the keyword arguments turns it on
 - a series whose context target is constant gets that value for every quantile and the point
   forecast (the model is not run: z-normalizing a constant target is undefined)
 
@@ -182,11 +189,11 @@ class TabSilForecaster:
     """Zero-shot forecasting with TabSil regression (module docstring for the features, context
     handling and quantiles).
 
-    `model` and `borders` are given as for `TabSilRegressor` (None: the default Hub
-    repo at the tag `tabsil.recipe.HUB_REVISION`; a Hub repo id or a local folder; or a model
-    with its `borders`); the weights are loaded once and shared by every series. `n_estimators`
-    and the other keyword arguments go to each series' `TabSilRegressor` (default: the model's
-    settings).
+    `model` and `borders` are given as for `TabSilRegressor` (None: the forecaster's default
+    weights, `tabsil.recipe.HUB_REPOS["forecast"]`, the v1.2 weights; a Hub repo id such as
+    `"aiden-jeon/tabsil-1-5@v1.5"` or a local folder; or a model with its `borders`); the weights
+    are loaded once and shared by every series. `n_estimators` and the other keyword arguments go
+    to each series' `TabSilRegressor` (default: the model's settings).
 
         fc = TabSilForecaster(device="cuda").fit(context)
         pred = fc.predict(24)
@@ -222,7 +229,7 @@ class TabSilForecaster:
         if not isinstance(model, nn.Module):
             from tabsil.hub import model_or_pretrained
 
-            model, borders = model_or_pretrained(model, HUB_REPOS["regression"], "regression")
+            model, borders = model_or_pretrained(model, HUB_REPOS["forecast"], "regression")
         self.model = model
         self.borders = borders
         self.max_context_length = int(max_context_length)
@@ -355,7 +362,8 @@ class TabSilForecaster:
             n_estimators=self.n_estimators,
             device=self.device,
             random_state=self.random_state,
-            **self.regressor_kwargs,
+            # every member reads the whole kept context (module docstring)
+            **{"max_context_rows": None, **self.regressor_kwargs},
         ).fit(x_past, y)
         if self.point_forecast == "mean":
             mean, log_probs, borders = reg.predict_full(x_future)

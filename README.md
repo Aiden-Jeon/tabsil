@@ -45,9 +45,11 @@ y_pred = reg.predict(X_test)
 
 Both average an ensemble of 8 preprocessing members (column subsets, four numeric transforms, count columns for high-cardinality categories). `fit` runs the training rows through the model once, so `predict` runs only the test rows.
 
+(after tabsil 0.2.2) On a table with more than 50,000 (regression) or 200,000 (classification) training rows, each member reads its own subset of that many rows, so the 8 members together cover up to 8 times as many; smaller tables predict as before. `max_context_rows=None` gives every member every row, and `max_context_rows=<n>` sets another size.
+
 ### Forecasting
 
-(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`). On fev-bench the 1.5 weights score below the v1.2 weights (SQL Elo 1507 against 1583, [docs/task-results.md](docs/task-results.md#forecasting-fev-bench)); `TabSilForecaster("aiden-jeon/tabsil@v1.2")` uses the earlier ones.
+(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`). On fev-bench the 1.5 weights score below the v1.2 weights (SQL Elo 1507 against 1583, [docs/task-results.md](docs/task-results.md#forecasting-fev-bench)), so after tabsil 0.2.2 `TabSilForecaster()` downloads the v1.2 weights; with 0.2.2 pass them as `TabSilForecaster("aiden-jeon/tabsil@v1.2")`. `TabSilForecaster("aiden-jeon/tabsil-1-5@v1.5")` uses the 1.5 weights.
 
 ```python
 from tabsil import TabSilForecaster
