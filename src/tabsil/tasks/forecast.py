@@ -32,7 +32,10 @@ Context handling (our choices, following the TabPFN-TS fev wrapper where it has 
 - a series uses at most its last `max_context_length` rows as context (default
   `DEFAULT_MAX_CONTEXT_LENGTH` = 4096, as TabPFN-TS and the TabICL forecaster). `None` uses up to
   TabSil's supported size (`tabsil.recipe.SUPPORTED_SIZE`, 1,000,000 training rows); a larger
-  value is an error. The running index and the seasonal periods are computed on the kept rows
+  value is an error. The running index and the seasonal periods are computed on the kept rows.
+  Every member reads all of them: the regressor's default for large tables
+  (`tabsil.recipe.CONTEXT`, a random subset of the rows per member) is off here, since it would
+  drop recent steps; `max_context_rows=<n>` among the keyword arguments turns it on
 - a series whose context target is constant gets that value for every quantile and the point
   forecast (the model is not run: z-normalizing a constant target is undefined)
 
@@ -359,7 +362,8 @@ class TabSilForecaster:
             n_estimators=self.n_estimators,
             device=self.device,
             random_state=self.random_state,
-            **self.regressor_kwargs,
+            # every member reads the whole kept context (module docstring)
+            **{"max_context_rows": None, **self.regressor_kwargs},
         ).fit(x_past, y)
         if self.point_forecast == "mean":
             mean, log_probs, borders = reg.predict_full(x_future)

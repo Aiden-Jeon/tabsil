@@ -157,6 +157,15 @@ def test_constant_column_and_checks():
         TabSilUnsupervised(tiny_model())
 
 
+def test_estimators_get_the_large_table_default_and_the_callers_context_arguments():
+    model = _model()
+    assert model._estimator(False, []).max_context_rows == 50_000
+    assert model._estimator(True, []).max_context_rows == 200_000
+    model = _model(max_context_rows=None)
+    assert model._estimator(False, []).max_context_rows is None
+    assert model._estimator(True, []).max_context_rows is None
+
+
 def test_small_context_score_is_the_mean_over_small_contexts():
     # `outlier_score(context_rows=m)`: minus the mean of the log densities of `n_contexts` models
     # fit on m random rows each, with one column order and `context_estimators` members

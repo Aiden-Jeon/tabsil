@@ -425,40 +425,55 @@ def test_tabsil_inference_defaults_come_from_the_model():
 def test_tabsil_estimators_cap_each_members_context_on_large_tables():
     # `tabsil.recipe.CONTEXT`: per-member contexts of 200,000 (classification) and 50,000
     # (regression) rows; an argument overrides them and None turns the cap off
-    from tabsil.inference.ensemble import EnsembleRegressor
-    from tabsil.recipe import default_inference
-
     borders = torch.linspace(-4, 4, 33)
     clf, reg = TabSilClassifier(_tiny_model()), TabSilRegressor(_tiny_model(), borders)
     assert (clf.max_context_rows, clf.context_sampling) == (200_000, "per_member")
     assert (reg.max_context_rows, reg.context_sampling) == (50_000, "per_member")
-    reg = TabSilRegressor(_tiny_model(), borders, max_context_rows=None)
-    assert reg.max_context_rows is None
+    assert TabSilClassifier(_tiny_model(), max_context_rows=None).max_context_rows is None
+    assert TabSilRegressor(_tiny_model(), borders, max_context_rows=None).max_context_rows is None
     reg = TabSilRegressor(_tiny_model(), borders, max_context_rows=7, context_sampling="shared")
     assert (reg.max_context_rows, reg.context_sampling) == (7, "shared")
-    # a table below the cap predicts as without it, and one above it as the ensemble with the
-    # same arguments (here a cap of 25 rows saved with the weights)
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_tabsil_estimators_default_context_below_and_above_the_size(task, monkeypatch):
+    # with the default sizes lowered to 25 rows: a table below the size predicts as without a
+    # cap, and one above it as the ensemble called with the same two arguments
+    from tabsil import recipe
+    from tabsil.inference.ensemble import EnsembleRegressor
+
+    model, borders = _tiny_model(), torch.linspace(-4, 4, 33)
     g = np.random.default_rng(5)
-    X, y, X_test = g.normal(size=(80, 4)), g.normal(size=80), g.normal(size=(10, 4))
-    model = _tiny_model()
+    X, X_test = g.normal(size=(80, 4)), g.normal(size=(10, 4))
     kw = {"n_estimators": 4, "member_kinds": ("standard",)}
-    capped = TabSilRegressor(model, borders, **kw).fit(X, y)
-    assert capped.context_rows_ == [None] * 4
-    free = TabSilRegressor(model, borders, max_context_rows=None, **kw).fit(X, y)
-    assert np.array_equal(capped.predict(X_test), free.predict(X_test))
-    model.inference_config = {"max_context_rows": 25}
-    small = TabSilRegressor(model, borders, **kw).fit(X, y)
-    assert all(len(rows) == 25 for rows in small.context_rows_)
-    assert len(np.unique(np.concatenate(small.context_rows_))) == 80  # every row in a member
-    same = EnsembleRegressor(
-        model,
-        borders,
+    if task == "classification":
+        y = g.choice(3, 80)
+        make = lambda **more: TabSilClassifier(model, **kw, **more)  # noqa: E731
+        ensemble = lambda **more: EnsembleClassifier(model, **more)  # noqa: E731
+        predict = "predict_proba"
+    else:
+        y = g.normal(size=80)
+        make = lambda **more: TabSilRegressor(model, borders, **kw, **more)  # noqa: E731
+        ensemble = lambda **more: EnsembleRegressor(model, borders, **more)  # noqa: E731
+        predict = "predict"
+    free = make(max_context_rows=None).fit(X, y)
+    below = make().fit(X, y)  # 80 rows, far below the default size
+    assert below.context_rows_ == [None] * 4
+    assert np.array_equal(getattr(below, predict)(X_test), getattr(free, predict)(X_test))
+
+    sizes = {"classification": 25, "regression": 25}
+    monkeypatch.setitem(recipe.CONTEXT, "max_context_rows", sizes)
+    above = make().fit(X, y)
+    assert all(len(rows) == 25 for rows in above.context_rows_)
+    assert len(np.unique(np.concatenate(above.context_rows_))) == 80  # every row in a member
+    same = ensemble(
+        **{**recipe.default_inference(model, task), **kw},
         max_context_rows=25,
         context_sampling="per_member",
-        **{**default_inference(model, "regression"), **kw},
     ).fit(X, y)
-    assert np.array_equal(small.predict(X_test), same.predict(X_test))
-    assert not np.array_equal(small.predict(X_test), free.predict(X_test))
+    out = getattr(above, predict)(X_test)
+    assert np.array_equal(out, getattr(same, predict)(X_test))
+    assert not np.array_equal(out, getattr(free, predict)(X_test))
 
 
 def test_tabsil_regressor_needs_borders_with_a_model():
