@@ -4,9 +4,9 @@ Three places read a training run's MLflow params and fill in a value for a param
 have, because the run was made before the setting existed:
 
 - `tabsil_train.hub.run_architecture`: the model structure, from the `TrainConfig` defaults
-- `inherit_recipe_options` of the training script: `target_train_rows` and `optimizer`, from the
-  `TrainConfig` defaults (runs made before these options existed, such as `tabsil-v2-s2-r10`,
-  have neither param)
+- `inherit_recipe_options` of the training script: `target_train_rows`, `optimizer` and the bounded
+  keys (`bounded_keys_min_train_rows` and its fractions), from the `TrainConfig` defaults (runs
+  made before these options existed, such as `tabsil-v2-s2-r10`, have none of these params)
 - `inherit_prior_type` of the training script: the prior, `DEFAULT_PRIOR_TYPE`
 
 So these defaults are also how the older runs are read, and the values are written out here. A
@@ -41,7 +41,13 @@ OLD_RUN_STRUCTURE = {
     "column_heads": 4,
     "row_heads": 4,
 }
-OLD_RUN_RECIPE = {"target_train_rows": False, "optimizer": "muon"}
+OLD_RUN_RECIPE = {
+    "target_train_rows": False,
+    "optimizer": "muon",
+    "bounded_keys_min_train_rows": None,
+    "bounded_anchors_fraction": 6_144 / 50_000,
+    "bounded_neighbours_fraction": 2_048 / 50_000,
+}
 OLD_RUN_PRIOR = "graph_scm"
 CHANGED = "a default that older runs are read with has changed (see this file's docstring)"
 

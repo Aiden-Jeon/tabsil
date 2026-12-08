@@ -351,7 +351,16 @@ class Attention(nn.Module):
         x: torch.Tensor,
         context: torch.Tensor | None = None,
         n_context: int | None = None,
+        *,
+        anchors: int | None = None,
+        test_keys: int | None = None,
+        test_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
+        """With `anchors` (and `n_context`): bounded keys of a training forward
+        (`ColumnRowTransformer.training_bounds`). The context rows attend to the first `anchors`
+        context rows only, and the test rows to the context rows that `test_mask` lets through
+        (`_TrainingBoundsBatch.icl_mask`, `test_keys` of them per test row). Each softmax's
+        temperature reads its own key count."""
         n, length, dim = x.shape
         w = self.qkv.weight
         source = x if context is None else context
@@ -364,6 +373,10 @@ class Attention(nn.Module):
         if self.rope_base is not None:
             # Even when the queries are a prefix (CLS), their positions start at 0 like the keys
             q, k = _rope(q, self.rope_base), _rope(k, self.rope_base)
+        if anchors is not None:
+            if n_context is None or test_keys is None or test_mask is None:
+                raise ValueError("bounded keys need n_context, test_keys and test_mask")
+            return self._bounded(q, k, v, n_context, anchors, test_keys, test_mask)
         q = _scale_query(self, q, k.shape[2])
         if n_context is None:
             out = _batched_sdpa(q, k, v)
@@ -378,6 +391,30 @@ class Attention(nn.Module):
             test = test.view(n, h, t, d)
             out = torch.cat([train, test], dim=2)
         return self.out(out.transpose(1, 2).reshape(n, length, dim))
+
+    def _bounded(
+        self,
+        q: torch.Tensor,
+        k: torch.Tensor,
+        v: torch.Tensor,
+        n_context: int,
+        anchors: int,
+        test_keys: int,
+        test_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """`forward` with bounded keys: q (N, H, L, d) before the temperature, k and v (N, H,
+        n_context, d). The test rows' heads are folded as in `forward`, so `test_mask` is
+        (N, 1, H x T, n_context), additive, in the attention dtype."""
+        n, _, length, _ = q.shape
+        context_q = _scale_query(self, q[:, :, :n_context], anchors)
+        train = _batched_sdpa(context_q, k[:, :, :anchors], v[:, :, :anchors])
+        test_q = _scale_query(self, q[:, :, n_context:], test_keys)
+        h, t, d = test_q.shape[1:]
+        test = F.scaled_dot_product_attention(
+            test_q.reshape(n, 1, h * t, d), k[:, :1], v[:, :1], attn_mask=test_mask
+        ).view(n, h, t, d)
+        out = torch.cat([train, test], dim=2)
+        return self.out(out.transpose(1, 2).reshape(n, length, h * d))
 
     # The two methods below split self-attention with `n_context` (row ICL) into the context rows
     # and the query rows after them, for inference with a train context
@@ -601,13 +638,19 @@ class Block(nn.Module):
         self.mlp_norm = nn.RMSNorm(dim)
 
     def forward(
-        self, h: torch.Tensor, n_context: int | None = None, n_queries: int | None = None
+        self,
+        h: torch.Tensor,
+        n_context: int | None = None,
+        n_queries: int | None = None,
+        **bounds: Any,
     ) -> torch.Tensor:
         """With `n_queries`, only the first n_queries tokens are queries and only their outputs are
-        returned (keys and values are all tokens; the CLS tokens of the last row block)."""
+        returned (keys and values are all tokens; the CLS tokens of the last row block). `bounds`
+        (`anchors`, `test_keys`, `test_mask`) go to `Attention.forward` (row ICL, training
+        bounds)."""
         normed = self.attention_norm(h)
         if n_queries is None:
-            h = h + self.attention(normed, n_context=n_context)
+            h = h + self.attention(normed, n_context=n_context, **bounds)
         else:
             h = h[:, :n_queries] + self.attention(normed[:, :n_queries], context=normed)
         return h + self.mlp(self.mlp_norm(h))
@@ -809,6 +852,8 @@ class RetrievalDecoder(nn.Module):
         *,
         n_classes: int | None = None,
         fused: bool = False,
+        key_mask: torch.Tensor | None = None,
+        n_keys: int | None = None,
     ) -> torch.Tensor:
         """h: (B, R, D) -> test-row logits (B, T, n_classes). Queries come from the test rows,
         keys only from the train rows.
@@ -818,13 +863,25 @@ class RetrievalDecoder(nn.Module):
         (when inference groups the target embeddings). With `fused`, the (test rows x train rows)
         score matrix is not built; a single attention with the one-hot labels as values computes
         the result (for inference: on large tables that matrix reaches hundreds of GB). Same
-        values, only the computation order differs."""
+        values, only the computation order differs.
+
+        With `key_mask` (B, 1, T, n_train), additive in float32, and `n_keys`: bounded keys of a
+        training forward (`ColumnRowTransformer.training_bounds`): each test row reads the train
+        rows the mask lets through, `n_keys` of them, with the score matrix (`fused` is not
+        used)."""
         b = h.shape[0]
         n_classes = n_classes or self.n_classes
         q = self.q_projection(h[:, n_train:]).view(b, -1, self.heads, self.head_dim).transpose(1, 2)
         k = self.k_projection(h[:, :n_train]).view(b, -1, self.heads, self.head_dim).transpose(1, 2)
-        q = _scale_query(self, q, n_train)
+        q = _scale_query(self, q, n_train if n_keys is None else n_keys)
         onehot = F.one_hot(y_train.long().clamp(0, n_classes - 1), n_classes).float()
+        if key_mask is not None:
+            # as below, plus the mask; float32 with autocast off, as BoundedKeys' decoder of the
+            # study computes it
+            with torch.autocast(h.device.type, enabled=False):
+                scores = q.float() @ k.float().transpose(-1, -2) / math.sqrt(self.head_dim)
+                p = (torch.softmax(scores + key_mask, dim=-1) @ onehot[:, None]).mean(1)
+            return torch.log(p.clamp_min(1e-5) + 3e-5)
         if fused:
             p = _retrieve(q, k, onehot).mean(1)
         else:
@@ -1084,6 +1141,60 @@ class _HostRows:
             self.write_stream.synchronize()
 
 
+@dataclass(frozen=True)
+class TrainingBounds:
+    """Bounded keys in the row ICL of training forwards (`ColumnRowTransformer.training_bounds`;
+    tabsil-research `studies/v2/2026-12-bounded-context-training`). On a table with at least
+    `min_train_rows` train rows:
+
+    - every context row attends to the first `anchors_fraction` of the train rows (the anchors);
+    - every test row attends to the anchors and to its `neighbours_fraction` nearest train rows
+      outside them, by the dot product of the first row ICL layer's key head (RMS-normalized) of
+      the test row and of the train rows, found once per forward without gradient;
+    - the classification decoder reads the same keys as the test rows;
+    - each softmax's temperature reads its own key count.
+
+    The prior's rows are drawn independently, so the first train rows are a random subset. The
+    defaults are the fractions of the study's inference setting (6,144 anchors and 2,048
+    neighbours of 50,000 rows). Tables below `min_train_rows`, validation and inference are not
+    bounded. Set by the training loop (`TrainConfig.bounded_keys_min_train_rows`), not the model
+    config, so it is not saved in checkpoints: the weights load and run as any other."""
+
+    min_train_rows: int
+    anchors_fraction: float = 6_144 / 50_000
+    neighbours_fraction: float = 2_048 / 50_000
+
+    def __post_init__(self) -> None:
+        if self.min_train_rows < 2:
+            raise ValueError(f"min_train_rows must be at least 2: {self.min_train_rows}")
+        if not 0.0 < self.anchors_fraction < 1.0 or not 0.0 <= self.neighbours_fraction < 1.0:
+            raise ValueError(
+                "anchors_fraction must be in (0, 1) and neighbours_fraction in [0, 1):"
+                f" {self.anchors_fraction}, {self.neighbours_fraction}"
+            )
+        if self.anchors_fraction + self.neighbours_fraction >= 1.0:
+            raise ValueError("anchors_fraction + neighbours_fraction must be below 1")
+
+    def counts(self, n_train: int) -> tuple[int, int] | None:
+        """(anchors, neighbours) for a table of `n_train` train rows, None if it is not bounded."""
+        if n_train < self.min_train_rows:
+            return None
+        anchors = min(max(1, round(self.anchors_fraction * n_train)), n_train - 1)
+        return anchors, min(round(self.neighbours_fraction * n_train), n_train - anchors)
+
+
+@dataclass
+class _TrainingBoundsBatch:
+    """The bounds of one training forward (`ColumnRowTransformer._training_bounds`): the anchor
+    count, the keys per test row, the row ICL test-row mask (B, 1, H x T, n_train) in the attention
+    dtype and the decoder's (B, 1, T, n_train) in float32, both additive (0 or -inf)."""
+
+    anchors: int
+    test_keys: int
+    icl_mask: torch.Tensor
+    decoder_mask: torch.Tensor
+
+
 @dataclass
 class TrainContext:
     """What the test rows read from the train rows (`ColumnRowTransformer.train_context`), for B
@@ -1229,6 +1340,10 @@ class ColumnRowTransformer(nn.Module):
     # (`CHECKPOINT_FUSED_DECODER`). None turns it off (default). Set by the training loop, not the
     # model config, so it is not saved in checkpoint files or config.json
     activation_checkpointing_rows: int | None = None
+    # Bounded keys in the row ICL of training forwards (`TrainingBounds`; tabsil-train config
+    # `TrainConfig.bounded_keys_min_train_rows`). None turns it off (default). Set by the training
+    # loop, not the model config, like `activation_checkpointing_rows`
+    training_bounds: TrainingBounds | None = None
 
     def __init__(self, config: ColumnRowTransformerConfig | None = None) -> None:
         super().__init__()
@@ -1393,17 +1508,74 @@ class ColumnRowTransformer(nn.Module):
 
         # 3) Row ICL: add a second target embedding to the train row vectors
         rows = rows + self._target("icl", task, y_train, r, rows)
+        bounds = None
+        if self.training_bounds is not None and self.training and not inference:
+            bounds = self._training_bounds(rows, n_train)
+        icl = {}
+        if bounds is not None:
+            icl = {
+                "anchors": bounds.anchors,
+                "test_keys": bounds.test_keys,
+                "test_mask": bounds.icl_mask,
+            }
         for layer in self.icl_layers:
-            rows = _call(layer, ckpt, rows, n_context=n_train)
+            rows = _call(layer, ckpt, rows, n_context=n_train, **icl)
         rows = self.icl_norm(rows)
 
         # 4) Output
         rows = self.pre_head[task](rows)
         if task == "classification":
             labels = y_train if y_classes is None else y_classes
+            if bounds is not None:
+                return self.heads[task](
+                    rows,
+                    labels,
+                    n_train,
+                    n_classes=n_classes,
+                    key_mask=bounds.decoder_mask,
+                    n_keys=bounds.test_keys,
+                )
             fused = inference or (ckpt and CHECKPOINT_FUSED_DECODER)
             return self.heads[task](rows, labels, n_train, n_classes=n_classes, fused=fused)
         return self.heads[task](rows[:, n_train:])
+
+    def _training_bounds(self, rows: torch.Tensor, n_train: int) -> _TrainingBoundsBatch | None:
+        """The bounded keys of this training forward (`TrainingBounds`), from the row ICL input
+        `rows` (B, R, D); None if the table is not bounded or has no test rows."""
+        counts = self.training_bounds.counts(n_train)
+        b, r, dim = rows.shape
+        t = r - n_train
+        if counts is None or t < 1:
+            return None
+        anchors, neighbours = counts
+        layer = self.icl_layers[0]
+        a = layer.attention
+        heads, d = a.nhead, dim // a.nhead
+        with torch.no_grad():
+            allowed = rows.new_zeros(b, t, n_train, dtype=torch.bool)
+            allowed[:, :, :anchors] = True
+            if neighbours:
+                # the first head's keys of every row, as the row ICL's first layer computes them
+                normed = layer.attention_norm(rows)
+                k0 = a.k_norm(F.linear(normed, a.qkv.weight[dim : dim + d]))  # (B, R, d)
+                # in float32 with autocast off (bf16 ties many rows at the cut)
+                with torch.autocast(rows.device.type, enabled=False):
+                    k0 = k0.float()
+                    scores = k0[:, n_train:] @ k0[:, anchors:n_train].transpose(1, 2)
+                near = scores.topk(neighbours, dim=-1).indices + anchors  # (B, T, neighbours)
+                allowed.scatter_(2, near, True)
+            dtype = _attention_dtype(rows)
+            # the last dim padded to a multiple of 16, the alignment the memory-efficient kernel
+            # needs (a mask of another stride is copied in every layer)
+            width = -(-n_train // 16) * 16
+            icl_mask = rows.new_full((b, 1, heads * t, width), float("-inf"), dtype=dtype)
+            icl_mask = icl_mask[..., :n_train]
+            icl_mask.masked_fill_(
+                allowed[:, None].expand(b, heads, t, n_train).reshape(b, 1, heads * t, n_train), 0.0
+            )
+            decoder_mask = rows.new_full((b, 1, t, n_train), float("-inf"), dtype=torch.float32)
+            decoder_mask.masked_fill_(allowed[:, None], 0.0)
+        return _TrainingBoundsBatch(anchors, anchors + neighbours, icl_mask, decoder_mask)
 
     def _check_targets(
         self,

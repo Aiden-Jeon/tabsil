@@ -213,6 +213,15 @@ class TrainConfig:
     # bf16), so slightly more precise. None disables it. Enabled so that the long tables of
     # curriculum stages 2 and 3 fit on one GPU
     activation_checkpointing_rows: int | None = None
+    # Bounded keys in the row ICL (`tabsil.models.column_row_transformer.TrainingBounds`; a v2
+    # experiment, tabsil-research `studies/v2/2026-12-bounded-context-training`): in training
+    # forwards on tables with at least this many train rows, context rows attend to the first
+    # `bounded_anchors_fraction` of the train rows, and test rows and the classification decoder
+    # to those and to their `bounded_neighbours_fraction` nearest train rows. Validation is not
+    # bounded. None disables it (default)
+    bounded_keys_min_train_rows: int | None = None
+    bounded_anchors_fraction: float = 6_144 / 50_000
+    bounded_neighbours_fraction: float = 2_048 / 50_000
 
     def __post_init__(self) -> None:
         self.phases = normalize_phases(self.phases)
@@ -249,6 +258,10 @@ class TrainConfig:
                 )
             if not hasattr(model_class(self.model_type), "activation_checkpointing_rows"):
                 raise ValueError(f"the {self.model_type} model has no activation checkpointing")
+        if self.bounded_keys_min_train_rows is not None:
+            if not hasattr(model_class(self.model_type), "training_bounds"):
+                raise ValueError(f"the {self.model_type} model has no bounded keys")
+            self.training_bounds()  # ValueError for bad values
         if self.weight_average < 0 or self.weight_average_every < 1:
             raise ValueError(
                 "weight_average must be at least 0 and weight_average_every at least 1"
@@ -345,6 +358,18 @@ class TrainConfig:
 
     def build_model(self):
         return build_model(self.model_type, self.model_config())
+
+    def training_bounds(self):
+        """The model's `TrainingBounds` for `bounded_keys_min_train_rows`, None when it is off."""
+        if self.bounded_keys_min_train_rows is None:
+            return None
+        from tabsil.models.column_row_transformer import TrainingBounds
+
+        return TrainingBounds(
+            self.bounded_keys_min_train_rows,
+            self.bounded_anchors_fraction,
+            self.bounded_neighbours_fraction,
+        )
 
     def for_world_size(self, world_size: int) -> TrainConfig:
         """Shrink the per-GPU micro batch when micro_batch x world_size exceeds the batch."""

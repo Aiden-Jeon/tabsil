@@ -427,6 +427,8 @@ def _train(
     model = config.build_model().to(device)
     if config.activation_checkpointing_rows is not None:  # config check verified the class
         model.activation_checkpointing_rows = config.activation_checkpointing_rows
+    if config.bounded_keys_min_train_rows is not None:  # likewise
+        model.training_bounds = config.training_bounds()
     # Muon on every parameter, or Muon and AdamW with `optimizer="muon_adamw"` (`training.muon`),
     # warmup + cosine. Distributed Muon splits the orthogonalization among GPUs (every GPU creates
     # the group together)

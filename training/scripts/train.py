@@ -47,6 +47,9 @@ and the checkpoint intervals: another one is an error. A run that takes only the
 Training recipe options of the v2 experiments (`TrainConfig` comments; off by default, and a
 resumed run keeps the original run's values): `--target-train-rows` (`TABSIL_TARGET_TRAIN_ROWS=1`)
 standardizes the regression target again with the train rows, as inference does.
+`--bounded-keys-min-train-rows N` (`TABSIL_BOUNDED_KEYS_MIN_TRAIN_ROWS`) bounds the row ICL keys
+of training forwards on tables with at least N train rows (`TrainConfig` comment;
+`--bounded-anchors-fraction`, `--bounded-neighbours-fraction` set the fractions).
 `--prior-type` (`TABSIL_PRIOR_TYPE`) trains on another registered prior (`tabsil_train.priors.
 PRIOR_TYPES`, e.g. `graph_scm_hicard_missing`); unset, the preset's (`graph_scm`). A resumed run
 keeps the prior it was trained on (a different `--prior-type` is an error); a run that takes only
@@ -262,6 +265,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         default=_env_flag("TABSIL_TARGET_TRAIN_ROWS"),
     )
+    # Bounded keys in the row ICL (TrainConfig.bounded_keys_min_train_rows): off unless the train
+    # row threshold is given
+    parser.add_argument(
+        "--bounded-keys-min-train-rows",
+        type=int,
+        default=_env("TABSIL_BOUNDED_KEYS_MIN_TRAIN_ROWS", int),
+    )
+    for name in ("bounded-anchors-fraction", "bounded-neighbours-fraction"):
+        env = "TABSIL_" + name.upper().replace("-", "_")
+        parser.add_argument(f"--{name}", type=float, default=_env(env, float))
     # For short comparison runs: the seed changes the initial weights, training data and validation
     # set, and the warmup replaces the preset's length. A resumed run keeps the original run's
     # seed, steps and warmup (`inherit_schedule`)
@@ -408,7 +421,13 @@ def inherit_reference_val(args: argparse.Namespace, params: dict[str, str]) -> N
 # Training recipe options a resumed run keeps (TrainConfig field -> parser of its MLflow param).
 # A run must not change them midway, so a different value given on resume stops the script. A run
 # that takes only the weights (`--init-run-id`) uses the preset's or the given values
-RECIPE_OPTIONS = {"target_train_rows": lambda text: text == "True", "optimizer": str}
+RECIPE_OPTIONS = {
+    "target_train_rows": lambda text: text == "True",
+    "optimizer": str,
+    "bounded_keys_min_train_rows": lambda text: None if text == "None" else int(text),
+    "bounded_anchors_fraction": float,
+    "bounded_neighbours_fraction": float,
+}
 
 
 def inherit_recipe_options(args: argparse.Namespace, params: dict[str, str]) -> None:
@@ -673,6 +692,9 @@ def _override_values(args: argparse.Namespace) -> dict:
         "reference_val_tables": args.reference_val_tables,
         "seed": args.seed,
         "warmup_steps": args.warmup_steps,
+        "bounded_keys_min_train_rows": args.bounded_keys_min_train_rows,
+        "bounded_anchors_fraction": args.bounded_anchors_fraction,
+        "bounded_neighbours_fraction": args.bounded_neighbours_fraction,
         **{
             name: True
             for name in (

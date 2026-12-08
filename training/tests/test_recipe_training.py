@@ -27,6 +27,10 @@ EXPECTED_COMMON = {
     "binary_prob": 0.5,
     "filter_unpredictable": True,
     "target_train_rows": False,
+    # a v2 experiment, off in the recipe
+    "bounded_keys_min_train_rows": None,
+    "bounded_anchors_fraction": 6_144 / 50_000,
+    "bounded_neighbours_fraction": 2_048 / 50_000,
     "missing_dataset_prob": 0.3,
     "border_datasets": 20_000,
     "batch_size": 256,
