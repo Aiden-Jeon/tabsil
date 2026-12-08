@@ -55,10 +55,18 @@ class Group:
     y: torch.Tensor  # (rows, datasets)
     n_train: int  # the first n_train rows are train rows
     hp: dict  # hyperparameters shared by the group
+    # (datasets,) bool: the datasets whose rows are in order (`transforms.SortedSplit`); None: none
+    ordered: torch.Tensor | None = None
 
     def with_tensors(self, x: torch.Tensor, y: torch.Tensor) -> Group:
         """The group with new x and y (the rest unchanged)."""
         return replace(self, x=x, y=y)
+
+    def ordered_flags(self) -> torch.Tensor:
+        """`ordered`, with False for every dataset when it is None."""
+        if self.ordered is None:
+            return torch.zeros(self.y.shape[1], dtype=torch.bool)
+        return self.ordered.to("cpu", torch.bool)
 
 
 class Generator(Protocol):
@@ -139,4 +147,9 @@ class Pipeline:
         groups = [self.sample_group(n_rows, n_train, n_features) for _ in range(n_groups)]
         x = torch.cat([g.x.float() for g in groups], dim=1)
         y = torch.cat([g.y.float() for g in groups], dim=1)
-        return PriorBatch(x.transpose(0, 1).contiguous(), y.transpose(0, 1).contiguous(), n_train)
+        ordered = None
+        if any(g.ordered is not None for g in groups):
+            ordered = torch.cat([g.ordered_flags() for g in groups])
+        return PriorBatch(
+            x.transpose(0, 1).contiguous(), y.transpose(0, 1).contiguous(), n_train, ordered
+        )

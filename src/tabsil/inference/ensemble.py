@@ -250,11 +250,20 @@ class _Base:
         context_sampling: str = "shared",
         text_features: str | Any | None = None,
         text_features_indices: list[int] | None = None,
+        ordered_rows: bool = False,
     ) -> None:
         if context_sampling not in CONTEXT_SAMPLINGS:
             raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {context_sampling}")
         if max_context_rows is not None and max_context_rows < 1:
             raise ValueError(f"max_context_rows must be at least 1: {max_context_rows}")
+        if ordered_rows and max_context_rows is not None:
+            raise ValueError(
+                "ordered_rows needs every training row in its order: max_context_rows must be None"
+            )
+        # The training rows, then the test rows, are in order (a forecaster's context and horizon):
+        # passed to a model with row ICL positions (`ColumnRowTransformerConfig.icl_row_positions`)
+        # as `ordered`; a model without them gets nothing, so its values do not change
+        self.ordered_rows = ordered_rows
         # cap on the training rows of one member's context (None: all) and how the contexts are
         # drawn (module docstring, `context_rows`)
         self.max_context_rows = max_context_rows
@@ -362,7 +371,15 @@ class _Base:
 
     def _model_targets(self, y: torch.Tensor) -> tuple[torch.Tensor, dict]:
         """The training-row targets for the model (1, train rows) and extra forward kwargs."""
-        return y, {}
+        return y, self._order_kwargs(y)
+
+    def _order_kwargs(self, y: torch.Tensor) -> dict:
+        """`ordered` for a model with row ICL positions when the rows are in order
+        (`ordered_rows`); nothing otherwise."""
+        positions = getattr(getattr(self.model, "config", None), "icl_row_positions", False)
+        if not (getattr(self, "ordered_rows", False) and positions):
+            return {}
+        return {"ordered": torch.ones(y.shape[0], dtype=torch.bool, device=y.device)}
 
     def _kind_index(self, i: int) -> int:
         """Member i's position in `member_kinds` before taking it modulo the kind count: round

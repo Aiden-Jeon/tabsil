@@ -36,6 +36,9 @@ Context handling (our choices, following the TabPFN-TS fev wrapper where it has 
   Every member reads all of them: the regressor's default for large tables
   (`tabsil.recipe.CONTEXT`, a random subset of the rows per member) is off here, since it would
   drop recent steps; `max_context_rows=<n>` among the keyword arguments turns it on
+- the context rows and then the horizon rows reach the model in time order (`ordered_rows`):
+  weights with row ICL positions (`ColumnRowTransformerConfig.icl_row_positions`) read each
+  row's place in it; for weights without them (the published ones) nothing changes
 - a series whose context target is constant gets that value for every quantile and the point
   forecast (the model is not run: z-normalizing a constant target is undefined)
 
@@ -356,14 +359,17 @@ class TabSilForecaster:
             values = pd.concat([past[covariates], steps[covariates]], ignore_index=True)
             features = pd.concat([values, features], axis=1)
         x_past, x_future = features.iloc[: len(past)], features.iloc[len(past) :]
+        # every member reads the whole kept context (module docstring); its rows, then the
+        # horizon's, are in time order, which weights with row ICL positions read
+        kwargs = {"max_context_rows": None, **self.regressor_kwargs}
+        kwargs.setdefault("ordered_rows", kwargs["max_context_rows"] is None)
         reg = TabSilRegressor(
             self.model,
             self.borders,
             n_estimators=self.n_estimators,
             device=self.device,
             random_state=self.random_state,
-            # every member reads the whole kept context (module docstring)
-            **{"max_context_rows": None, **self.regressor_kwargs},
+            **kwargs,
         ).fit(x_past, y)
         if self.point_forecast == "mean":
             mean, log_probs, borders = reg.predict_full(x_future)

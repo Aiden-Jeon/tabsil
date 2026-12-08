@@ -17,6 +17,9 @@ class PriorBatch:
     # the train rows with `TrainConfig.target_train_rows`)
     y: torch.Tensor
     n_train: int  # the first n_train rows are train rows, the rest are eval rows (target hidden)
+    # (B,) bool: the tables whose rows are in order (sorted-split tables), for a model with row
+    # ICL positions; None: none
+    ordered: torch.Tensor | None = None
 
     @property
     def y_train(self) -> torch.Tensor:

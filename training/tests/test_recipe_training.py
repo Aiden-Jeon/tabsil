@@ -27,6 +27,7 @@ EXPECTED_COMMON = {
     "binary_prob": 0.5,
     "filter_unpredictable": True,
     "target_train_rows": False,
+    "icl_row_positions": False,
     "missing_dataset_prob": 0.3,
     "border_datasets": 20_000,
     "batch_size": 256,
