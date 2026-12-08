@@ -65,6 +65,29 @@ limit is lifted, so splits wider than the supported size run.
 one row per class, drawn with `--seed`, the same rows for every member). `--max-train-rows` filters
 splits by their original training row count.
 
+Large tables: the ensembles get the package's default context, as `TabSilClassifier` and
+`TabSilRegressor` do (`tabsil.recipe.default_context`, tabsil 0.2.3): on a table with more than
+50,000 (regression) or 200,000 (classification) training rows each member reads its own subset of
+that many rows; smaller tables are not changed. `--max-context-rows` sets another size (one number
+for both tasks, or `regression=30000,classification=0` for the tasks named) and
+`--max-context-rows 0` none: every member reads every row, which is what a run without these flags
+did before the default (recorded runs from then: add `--max-context-rows 0`, and to a run that
+gave a size without `--context-sampling`, `--context-sampling shared`). The sizes and the sampling
+a task ran with are in its `inference_*` MLflow param and in the arena cache key; a task without a
+cap has neither, so `--max-context-rows 0` finds the caches of runs from before the default. The
+two flags are read by the classification / regression suites and the arenas. The task suites
+(`fev`, `adbench`, `impute`, `causal`) build the package's task classes, which have the default
+themselves, and do not read them.
+
+`--text-features` turns text columns into numeric features (`tabsil.inference.text`; default: off,
+text columns are categorical codes): `tfidf` (TF-IDF of character n-grams and a 30-component SVD
+fitted on the training rows), `drop` (the text columns are removed), or, on TabArena / BeyondArena
+only, `tabarena-embedding`: the embedding TabArena's own preprocessing gives every other method
+(the task's cached Qwen3-Embedding-8B vectors, 32 dimensions per text column;
+`_arena_system.tabarena_text_embedding`). Text columns are found by TabArena's rule
+(`tabsil.inference.text.text_columns`); on the arena suites the fit records
+(`fits_<suite>.jsonl`) name them.
+
 `--suite fev` is time series forecasting on 10 fev-bench tasks
 (`tabsil_train.benchmarks.forecast.fevbench`, needs the `fev` extra, installed apart from the dev
 group like the arena extra:
@@ -166,7 +189,13 @@ from tabsil.inference.ensemble import (
     max_features_of,
 )
 from tabsil.inference.preprocessing import CATEGORY_ENCODINGS
-from tabsil.recipe import SUPPORTED_SIZE, default_inference, resolve_member_kinds
+from tabsil.inference.text import TEXT_FEATURES
+from tabsil.recipe import (
+    SUPPORTED_SIZE,
+    default_context,
+    default_inference,
+    resolve_member_kinds,
+)
 from tabsil_train.benchmarks.tabular import amlb as bm
 from tabsil_train.benchmarks.tabular import uncertainty as unc
 from tabsil_train.benchmarks.tabular.subsample import SubsampledEstimator
@@ -180,6 +209,9 @@ from tabsil_train.hub import load_model, weights_digest
 from tabsil_train.utils import mlflow_eval_run
 
 ARENA_SUITES = ("tabarena-lite", "tabarena-3split", "tabarena", "beyondarena", "beyondarena-lite")
+# `--text-features`: the estimator's named options, and TabArena's cached embedding (arena only)
+TABARENA_EMBEDDING = "tabarena-embedding"
+TEXT_FEATURE_CHOICES = (*TEXT_FEATURES, TABARENA_EMBEDDING)
 FEV_SUITE = "fev"
 ADBENCH_SUITE = "adbench"
 CAUSAL_SUITE = "causal"
@@ -337,6 +369,43 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         " after --max-train-rows (default: no subsampling)",
     )
     parser.add_argument(
+        "--max-context-rows",
+        type=context_rows_arg,
+        default=None,
+        help="per fit, each ensemble member's context is at most this many training rows"
+        " (`tabsil.inference.ensemble`, `max_context_rows`; drawn with --seed). Default: the"
+        " package's (`tabsil.recipe.default_context`: regression 50000, classification 200000)."
+        " One number for both tasks, or per task (`regression=30000,classification=0`; a task"
+        " left out keeps the default); 0: no cap, every member reads every row. Unlike"
+        " --subsample-train-rows the encoder and the regression target normalization see every"
+        " row",
+    )
+    parser.add_argument(
+        "--context-sampling",
+        choices=("shared", "per_member"),
+        default=None,
+        help="above the context cap: one subset of the rows per member, spread so every row is"
+        " in about the same number of members (per_member, the package's default), or one subset"
+        " for every member (shared)",
+    )
+    parser.add_argument(
+        "--datetime-features",
+        action="store_true",
+        help="TabArena / BeyondArena: also give the model calendar features of each datetime"
+        " column (year, month, day, hour, weekday and their sines and cosines,"
+        " `tabsil_train.benchmarks.tabular.datetime_features`); the seconds stay. An experiment:"
+        " by default a datetime column is its seconds only",
+    )
+    parser.add_argument(
+        "--state-device-gb",
+        type=float,
+        default=None,
+        help="the model's `interleaved_state_device_bytes` in GB (1e9 bytes): chunked inference"
+        " keeps a cell state up to this size on the GPU instead of the CPU (default: the model's,"
+        " 16 GiB, which is 17.2 here)."
+        " A speed setting: the values agree to float rounding",
+    )
+    parser.add_argument(
         "--max-features",
         type=int,
         help="TabArena / BeyondArena: feature count limit (default: the model's architecture)",
@@ -375,6 +444,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="categorical columns that stay codes with more than 20 categories: keep the codes"
         " only, or add a log count column (default: the model's; TabSil counts)",
     )
+    parser.add_argument(
+        "--text-features",
+        choices=TEXT_FEATURE_CHOICES,
+        default=None,
+        help="text columns as numeric features: tfidf (character n-gram TF-IDF and SVD), drop, or"
+        " tabarena-embedding (TabArena / BeyondArena: the cached embedding TabArena gives the"
+        " other methods). Default: off (text columns are categorical codes)",
+    )
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--out-dir", default="tabsil_eval")
     parser.add_argument("--mlflow", action="store_true", help="log to MLflow locally as well")
@@ -383,8 +460,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--max-features-per-member must be >= 0 (0: off).")
     if args.subsample_train_rows is not None and args.subsample_train_rows < 1:
         parser.error("--subsample-train-rows must be >= 1.")
+    if args.context_sampling is not None:
+        paths = {"classification": args.classifier_path, "regression": args.regressor_path}
+        capped = [t for t, context in context_options(args).items() if context and paths[t]]
+        if not capped:
+            parser.error("--context-sampling has no effect: no evaluated task has a context cap.")
     if args.fev_windows is not None and args.fev_windows < 1:
         parser.error("--fev-windows must be >= 1.")
+    if args.text_features == TABARENA_EMBEDDING and args.suite not in ARENA_SUITES:
+        parser.error("--text-features tabarena-embedding is for the TabArena / BeyondArena suites.")
     return args
 
 
@@ -414,6 +498,9 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
         raise SystemExit(f"{suite} evaluation needs {flag}.")
     # load on the CPU; only the model moves to the device at inference
     model, borders = load_model(path, suite, Path(args.out_dir) / "checkpoints" / suite)
+    state_gb = getattr(args, "state_device_gb", None)
+    if state_gb is not None and hasattr(model, "interleaved_state_device_bytes"):
+        model.interleaved_state_device_bytes = int(state_gb * 1e9)
     # defaults: the model's inference setting (Hub config.json `inference`, else from the
     # architecture)
     inference = default_inference(model, suite)
@@ -441,12 +528,18 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
                 else {}
             ),
             **inference_options(args, suite),
+            **text_feature_options(args),
         }
         if suite == "classification":
             estimator = EnsembleClassifier(model, **kw)
         else:
             estimator = EnsembleRegressor(model, borders, **kw)
-        if args.latency:
+        # fit records: with --latency, or with --text-features (they name the text columns found;
+        # no one-row timing, which reruns the training rows when a train context does not fit).
+        # Arena suites only: the AMLB suites write their own line per fold to the same file
+        # (`write_amlb_fits`)
+        text_records = getattr(args, "text_features", None) is not None
+        if args.latency or (text_records and args.suite in ARENA_SUITES):
             record = {"suite": args.suite, "task": suite, "dataset": getattr(task, "name", None)}
             estimator = RecordedEstimator(estimator, record, fits_log, latency=args.latency)
         if args.subsample_train_rows is not None:
@@ -473,7 +566,25 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
         suite, n_estimators, member_kinds, make.max_features_per_member,
         make.feature_subsampling, {**inference, **options},
     )  # fmt: skip
+    # the context cap this task's ensembles get; absent without one, so that a run with
+    # `--max-context-rows 0` has the fingerprint of the runs from before the default
+    make.inference.update(context_options(args)[suite])
+    if getattr(args, "text_features", None) is not None:  # absent by default (pinned fingerprint)
+        make.inference["text_features"] = args.text_features
     return make
+
+
+def text_feature_options(args: argparse.Namespace) -> dict:
+    """The estimator argument of `--text-features` (none when it is not given):
+    `tabarena-embedding` becomes the encoder that reads TabArena's cached embedding."""
+    value = getattr(args, "text_features", None)
+    if value is None:
+        return {}
+    if value == TABARENA_EMBEDDING:
+        from tabsil_train.benchmarks.tabular._arena_system import tabarena_text_embedding
+
+        return {"text_features": tabarena_text_embedding}
+    return {"text_features": value}
 
 
 def applied_inference(
@@ -498,18 +609,80 @@ def applied_inference(
     return out
 
 
+TASK_NAMES = ("classification", "regression")
+
+
+def context_rows_arg(value: str) -> dict[str, int | None]:
+    """`--max-context-rows`: {task: rows, or None for 0 (no cap)} of the tasks the value names.
+    One number names both tasks, `task=rows` pairs (`regression=30000,classification=0`) the
+    tasks in them; a task left out keeps the package's default (`context_options`)."""
+    value = value.strip()
+    if "=" not in value:
+        pairs = [(task, value) for task in TASK_NAMES]
+    else:
+        pairs = []
+        for part in value.split(","):
+            task, _, rows = part.partition("=")
+            task = task.strip()
+            if task not in TASK_NAMES:
+                raise argparse.ArgumentTypeError(f"unknown task {task!r} (one of {TASK_NAMES})")
+            pairs.append((task, rows))
+    out = {}
+    for task, rows in pairs:
+        rows = int(rows)
+        if rows < 0:
+            raise argparse.ArgumentTypeError(f"--max-context-rows must be >= 0: {value}")
+        if task in out:
+            raise argparse.ArgumentTypeError(f"--max-context-rows names {task} twice: {value}")
+        out[task] = rows or None
+    return out
+
+
+def context_options(args: argparse.Namespace) -> dict[str, dict]:
+    """Each task's context arguments of the ensemble, `{"max_context_rows", "context_sampling"}`:
+    the package's default for large tables (`tabsil.recipe.default_context`: each member its own
+    50,000 rows for regression and 200,000 for classification), which `TabSilClassifier` and
+    `TabSilRegressor` use, with the parts `--max-context-rows` and `--context-sampling` give in
+    their place. A task without a cap (`--max-context-rows 0`) has no arguments: the ensemble's
+    own default, every member reads every row."""
+    given = getattr(args, "max_context_rows", None) or {}
+    sampling = getattr(args, "context_sampling", None)
+    out = {}
+    for task in TASK_NAMES:
+        context = default_context(task)
+        if task in given:
+            context["max_context_rows"] = given[task]
+        if sampling is not None:
+            context["context_sampling"] = sampling
+        out[task] = context if context["max_context_rows"] is not None else {}
+    return out
+
+
 def inference_options(args: argparse.Namespace, suite: str | None = None) -> dict:
     """The inference options given on the command line (`--softmax-temperature`,
     `--categories`) as estimator arguments; options not given are left out (the model's settings
     apply). With `suite` ("classification" / "regression"), only those of that task (the
-    temperature is classification only)."""
+    temperature is classification only), and that task's context arguments (`context_options`,
+    which are there without a flag too)."""
     out = {}
     temperature = getattr(args, "softmax_temperature", None)
     if temperature is not None and suite in (None, "classification"):
         out["softmax_temperature"] = temperature
     if getattr(args, "categories", None) is not None:
         out["categories"] = args.categories
+    if suite is not None:
+        out.update(context_options(args)[suite])
     return out
+
+
+def context_cap(args: argparse.Namespace) -> int | None:
+    """The training rows one fit's members keep at most (`--subsample-train-rows`, and the context
+    cap of the task with the larger one, `context_options`; None: all), for the queue's cost order
+    and host memory estimate (an upper bound across the tasks)."""
+    caps = [context.get("max_context_rows") for context in context_options(args).values()]
+    per_task = None if any(cap is None for cap in caps) else max(caps)
+    given = [c for c in (getattr(args, "subsample_train_rows", None), per_task) if c is not None]
+    return min(given) if given else None
 
 
 def model_feature_cap(args: argparse.Namespace, inference: dict) -> tuple[int | None, str]:
@@ -575,7 +748,14 @@ class RecordedEstimator:
             "features": int(np.shape(X)[1]),
             "fit_seconds": time.perf_counter() - start,
             **getattr(self.estimator, "fit_record_", {}),
+            **text_record(self.estimator, X),
         }
+        if "text_columns" in self.record_:  # visible in the job log while the run goes
+            print(
+                f"text columns {self.record_['text_columns']} -> "
+                f"{self.record_['text_feature_columns']} feature columns",
+                flush=True,
+            )
         if not self.latency:
             self._write()
         return self
@@ -600,6 +780,20 @@ class RecordedEstimator:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a") as f:
             f.write(json.dumps(self.record_, default=float) + "\n")
+
+
+def text_record(estimator, X) -> dict:
+    """With `--text-features`, the text columns the estimator found (names, or positions without
+    names) and the number of feature columns they became."""
+    columns = getattr(estimator, "text_columns_", None)
+    if columns is None:
+        return {}
+    names = list(X.columns) if hasattr(X, "columns") else list(range(np.shape(X)[1]))
+    text = getattr(estimator, "text_", None)
+    return {
+        "text_columns": [str(names[i]) for i in columns],
+        "text_feature_columns": 0 if text is None else int(text.n_features),
+    }
 
 
 def arena_suite(name: str):
@@ -663,6 +857,7 @@ def arena_fingerprint(args: argparse.Namespace, paths: dict, factories: dict) ->
                 if getattr(args, "subsample_train_rows", None) is not None
                 else {}
             ),
+            **({"datetime_features": True} if getattr(args, "datetime_features", False) else {}),
             **(
                 {"member_kinds": list(resolve_member_kinds(args.member_kinds))}
                 if getattr(args, "member_kinds", None)
@@ -712,6 +907,10 @@ def run_arena(args: argparse.Namespace, out_dir: Path, use_mlflow: bool) -> dict
     suite = arena_suite(args.suite)
     paths = {"classification": args.classifier_path, "regression": args.regressor_path}
     make, factories = arena_estimator_factory(args, paths)
+    if getattr(args, "datetime_features", False):
+        from tabsil_train.benchmarks.tabular import datetime_features
+
+        datetime_features.install()  # in this process (and in each shard worker, which runs this)
     print(f"members: { {t: f.n_estimators for t, f in factories.items()} }")
 
     fingerprint = arena_fingerprint(args, paths, factories)
@@ -1043,8 +1242,10 @@ def host_state_estimator(factories: dict, caps: dict):
     `inference_host_state_bytes` gets the member's input column count: the original columns (per
     member cap `caps`), up to the one-hot cap (`max_one_hot_width`) when there are categorical
     columns, plus the sample identifier. With the train rows it counts only the part of the state
-    the offload keeps (the row chunks with train rows); without them, the whole state. None when no
-    factory has a model (the queue then does not budget host memory)."""
+    the offload keeps (the row chunks with train rows); without them, the whole state. The columns
+    that `--text-features` (30 or 32 per text column) and `--datetime-features` (13 per datetime
+    column) add are not counted: with them it is not an upper estimate. None when no factory has a
+    model (the queue then does not budget host memory)."""
     models = [getattr(f, "model", None) for f in factories.values()]
     if all(m is None for m in models):
         return None
@@ -1080,12 +1281,14 @@ def host_state_estimator(factories: dict, caps: dict):
     return estimate
 
 
-def host_state_bytes(grid, rows: dict[str, int], estimate) -> dict[str, int]:
+def host_state_bytes(
+    grid, rows: dict[str, int], estimate, subsample_rows: int | None = None
+) -> dict[str, int]:
     """CPU cell state estimate per dataset with splits to run (`estimate`; zeros left out). Rows
     are the largest split's training + test rows (`arena.split_rows`), or training rows x 1.5 if
     unknown (an upper bound up to a 2:1 train:test split). The largest split's training rows (the
-    grid's `max_train_rows`, before any subsampling, so an upper bound) give the part of the state
-    the offload keeps."""
+    grid's `max_train_rows`, an upper bound), at most `subsample_rows` (`--subsample-train-rows`,
+    the rows a fit keeps), give the part of the state the offload keeps."""
     todo = grid[grid["skip_reason"].isna()]
     out = {}
     for dataset, part in todo.groupby("dataset"):
@@ -1095,6 +1298,11 @@ def host_state_bytes(grid, rows: dict[str, int], estimate) -> dict[str, int]:
         categorical = part["has_categorical"].iloc[0] if "has_categorical" in part else None
         categorical = True if categorical is None or pd.isna(categorical) else bool(categorical)
         train_rows = int(part["max_train_rows"].max())
+        if subsample_rows is not None:
+            # the held state is the training rows of the fit: without this, the test rows of a
+            # capped split counted as held (BeyondArena 2026-12-04: maps_router_eta_1m was
+            # estimated at 708 GB for 158 GB, and the other large tables waited for it)
+            train_rows = min(train_rows, subsample_rows)
         need = estimate(
             problem_type, int(n_rows), int(part["n_features"].max()), categorical, train_rows
         )
@@ -1148,11 +1356,13 @@ def run_shards(
         if unknown:
             raise SystemExit(f"datasets not in {suite.name}: {unknown}")
         grid = grid[grid["dataset"].isin(datasets)]
-    subsample = getattr(args, "subsample_train_rows", None)
+    subsample = context_cap(args)
     queue = arena.dataset_queue(grid, subsample)
     host_bytes = {}
     if host_estimate is not None and queue:
-        host_bytes = host_state_bytes(grid, arena.split_rows(context, subsample), host_estimate)
+        host_bytes = host_state_bytes(
+            grid, arena.split_rows(context, subsample), host_estimate, subsample
+        )
     jobs = shard_jobs(queue, out_dir, args.suite, cache_id, host_bytes)
     if not jobs:  # no splits to run: only score (all imputed)
         return []
@@ -1288,6 +1498,12 @@ def log_arena_mlflow(args, summary: dict, out_dir: Path, factories: dict) -> Non
             **{f"n_estimators_{t}": f.n_estimators for t, f in factories.items()},
             "subsample_train_rows": args.subsample_train_rows,
             "member_kinds": getattr(args, "member_kinds", None) or "default",
+            **(
+                {"state_device_gb": args.state_device_gb}
+                if getattr(args, "state_device_gb", None) is not None
+                else {}
+            ),
+            **({"datetime_features": True} if getattr(args, "datetime_features", False) else {}),
             **inference_options(args),
             **applied_inference_params(factories),
         }

@@ -228,6 +228,10 @@ def test_report_warns_when_the_runs_were_evaluated_differently():
         "subsample_train_rows: a None, b 1024",
         "inference_classification.member_kinds: a ['standard', 'power'], b ['standard']",
     ]
+    # logged only when on: a run without the param had no calendar features
+    calendar = {**a, "datetime_features": "True"}
+    assert script.settings_differences(calendar, a) == ["datetime_features: a True, b None"]
+    assert script.settings_differences(calendar, dict(calendar)) == []
     # a run from before the applied settings were logged cannot be compared
     old = {"seed": "0", "subsample_train_rows": "None"}
     assert script.settings_differences(a, old) == ["inference_classification is not logged by b"]

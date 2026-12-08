@@ -51,7 +51,7 @@ The wrappers and job specs of the four external benchmarks are not in this repos
 - The pool's first eight: Kumo-Tabular 1426, Kumo-Tabular-Medium 1373, TabPFN-3.5 1372, Causilo (1.0) 1323, TabPFN-3.5-Fast 1317, Kumo-Tabular-Small 1316, TabSil 1.5 1297, LimiX-2 1288. Causilo 1.5 and TabPFN-4 are not in the package's pool; their vendors report 1455 and 1521.
 - Each subset is its own Elo fit, as on the public board, so the subset values are not on one scale.
 - Time: 3 h 37 min on 8×H100 (29 H100-hours). Prediction on the largest test sets takes most of it: 76 minutes for the one split of `maps_router_eta_1m`, 62 for `home_credit_default_stability_1m`.
-- Reproduce: `training/scripts/eval.py --suite beyondarena --subsample-train-rows 200000 --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5 --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5 --shards 8` (job spec `training/scripts/eval_arena.yaml` with `TABSIL_SUITE=beyondarena`).
+- Reproduce: `training/scripts/eval.py --suite beyondarena --subsample-train-rows 200000 --max-context-rows 0 --classifier-path hf://aiden-jeon/tabsil-1-5@v1.5 --regressor-path hf://aiden-jeon/tabsil-1-5@v1.5 --shards 8` (job spec `training/scripts/eval_arena.yaml` with `TABSIL_SUITE=beyondarena`). `--max-context-rows 0` is for the table's run: the script gives the ensembles the estimators' default for large tables, which that run did not have. Without the two flags it runs the tabsil 0.2.3 setting.
 
 ## RamanBench v1
 

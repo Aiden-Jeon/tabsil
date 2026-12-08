@@ -19,7 +19,7 @@ Three parts, all on split 0 of the 51 Lite datasets (38 classification, 13 regre
 
 Inputs and sources:
 - TabSil runs: MLflow eval artifact `eval/tabarena-lite/results_per_split.csv` of each run
-  (experiment <experiment_id>; default runs <run_id> (#14) and <run_id> (v1.1)). Read with
+  (the project's MLflow experiment; the runs are given with `--run`). Read with
   `paired.load_splits`, which refuses imputed or missing splits.
 - The live board: Hugging Face Space `TabArena/leaderboard`, current `main` revision (its commit
   sha is recorded in the summary). Files: `data/pages.sqlite` (the per-dataset explorer page of
@@ -45,9 +45,10 @@ The downloads go to `--cache-dir`, which must be a new directory outside the rep
 From the repository root (MLflow needs the Databricks profile):
   DATABRICKS_CONFIG_PROFILE=<workspace> MLFLOW_TRACKING_URI=databricks \\
     uv run --frozen --package tabsil-train python training/scripts/gap_report.py \\
-    --cache-dir /tmp/top5-gap-data --out-dir /tmp/top5-gap-out
+    --cache-dir /tmp/top5-gap-data --out-dir /tmp/top5-gap-out \\
+    --run "TabSil #14=<run id>" --run "TabSil v1.1=<run id>"
+  (`--run` is needed at least once and can be repeated: no run id is kept in the repository)
   ... --offline                           (after one online run; no network needed)
-  ... --run "TabSil #14=<run id>"         (repeat to replace the default two runs)
   ... --space-revision <sha>              (the board at a fixed commit; v2-top5-plan.md uses
                                            a525fe89b5824325055ad58ff3de5590047a2877)
 
@@ -91,12 +92,8 @@ TASK_METADATA = "sources/data/TabArena-v0.1_tasks_metadata.csv"
 CURATED_METADATA = "data/curated_tabarena_dataset_metadata.csv"
 OPENML_FEATURES = "https://www.openml.org/api/v1/json/data/features/{did}"
 ARTIFACT = "eval/tabarena-lite/results_per_split.csv"
-EXPERIMENT_NOTE = "experiment <experiment_id> on profile <workspace>"
+EXPERIMENT_NOTE = "the project's MLflow experiment"
 
-DEFAULT_RUNS = (
-    ("TabSil #14", "<run_id>"),
-    ("TabSil v1.1", "<run_id>"),
-)
 PUBLISHED_TABSIL = "TabSil (default)"
 CALIBRATION = "RandomForest (default)"
 CALIBRATION_ELO = 1000
@@ -843,7 +840,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--run",
         action="append",
         metavar="LABEL=RUN_ID",
-        help="a TabSil run (repeat); default: TabSil #14 and TabSil v1.1",
+        help="a TabSil run (repeat; at least one), e.g. the runs of TabSil #14 and TabSil v1.1",
     )
     parser.add_argument(
         "--space-revision",
@@ -874,7 +871,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             runs.append((label, run_id))
         args.runs = tuple(runs)
     else:
-        args.runs = DEFAULT_RUNS
+        parser.error("give at least one --run LABEL=RUN_ID (no run id is kept in the repository)")
     return args
 
 

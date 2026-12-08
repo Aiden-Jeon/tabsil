@@ -21,7 +21,8 @@ the column shuffle), fitted on the train rows. The model never sees a real table
   class permutations); an eval row of a class the train rows lack gets `IGNORE_INDEX`. A subsample
   whose train rows hold one class is drawn again. Regression: standardized over all rows, or over
   the train rows with `target_train_rows`, as the graph SCM prior does.
-- **The corpus** is the MLflow artifact `CORPUS_URI`, pinned by the digest of its manifest
+- **The corpus** is an MLflow artifact whose location the environment gives (`CORPUS_URI`, from
+  `TABSIL_REAL_TABLES_CORPUS_URI`), pinned by the digest of its manifest
   (`MANIFEST_SHA256`; the manifest holds each table's digest, checked on load). It is downloaded
   once per machine into a folder named by that digest, under a file lock, so the processes of one
   node share one copy. The name `real_tables` therefore fixes the data, as every registered prior
@@ -60,7 +61,10 @@ from tabsil_train.priors.base import IGNORE_INDEX, PriorBatch
 # SHA-256
 # (MLflow run `tabsil-real-corpus` in the `tabsil` experiment: 79 tables, binary 15, multiclass 12,
 # regression 52; built by training/scripts/real_corpus.py at 1ee94c9)
-CORPUS_URI = "runs:/<run_id>/corpus"
+# The repository keeps no run id: the location comes from the environment, as
+# `runs:/<run id>/corpus`. The digest below is what fixes the data, whatever the location.
+CORPUS_URI_ENV = "TABSIL_REAL_TABLES_CORPUS_URI"
+CORPUS_URI = os.environ.get(CORPUS_URI_ENV, "")
 MANIFEST_SHA256 = "fb5ba33b345c769859ae4bbe39bbe13b0be0172bd658960867d16d1f82d6a1ec"
 MAX_CLASSES = 10  # the corpus keeps tables of 2 to 10 classes (the graph SCM prior's maximum)
 CATEGORIES = "counts"  # many-category columns as at inference (`--categories counts`)
@@ -86,6 +90,11 @@ def corpus_folder() -> Path:
     """The local corpus folder: `CORPUS_URI` downloaded once per machine (module docstring)."""
     from tabsil_train.hub import download_artifact
 
+    if not CORPUS_URI:
+        raise RuntimeError(
+            f"real_tables needs the location of its corpus: set {CORPUS_URI_ENV} to the MLflow "
+            "artifact URI (runs:/<run id>/corpus) before the process starts"
+        )
     root = Path(os.environ.get("TMPDIR", "/tmp")) / "tabsil-real-tables" / MANIFEST_SHA256[:16]
     root.mkdir(parents=True, exist_ok=True)
     with open(root / "lock", "w") as lock:

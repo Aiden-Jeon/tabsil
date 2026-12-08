@@ -14,7 +14,7 @@ Training, the synthetic-data prior, and the benchmark evaluation of [TabSil](../
 | `hub/` | `push_to_hub.py`, `sync_hub_card.py`: upload weights from a training run and the model card; `convert_minipfn.py`: a checkpoint written by minipfn (the v1 stage-1 runs) as a `save_pretrained` folder, checked bit for bit, optionally logged to MLflow for `--init-hub runs:/...` |
 | `tests/` | training, prior, evaluation and upload tests |
 
-The research records of the project are not in this repository: the plans, results and reviews of its studies (the v2 plan, the top-5 plan) and the scripts that only those studies used. A comment or a text here that names `v2-experiment-plan.md`, `v2-top5-results.md` or another document of that kind refers to those records.
+The research records of the project are not in this repository: the plans, results and reviews of its studies (the v2 plan, the top-5 plan, the research on the weaknesses of the 1.5 weights) and the scripts that only those studies used. A comment or a text here that names `v2-experiment-plan.md`, `v2-top5-results.md`, `large-table-research.md` or another document of that kind refers to those records.
 
 The Databricks job specs upload `src/` and `training/src/` and put them on `PYTHONPATH`; their `environment.dependencies` add what the AI v6 base environment does not have (`tabicl` for training, `openml` for AMLB, `tabarena` for the arenas).
 
