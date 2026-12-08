@@ -12,7 +12,7 @@ import pytest
 import torch
 from train_helpers import load_script, tiny_model
 
-from tabsil import TabSilRegressor, recipe
+from tabsil import TabSilClassifier, TabSilRegressor, recipe
 from tabsil.inference.ensemble import EnsembleClassifier, EnsembleRegressor
 from tabsil_train.benchmarks.tabular.subsample import SubsampledEstimator
 
@@ -140,9 +140,10 @@ def test_eval_without_flags_gives_the_ensembles_the_package_default_context(monk
     assert fingerprints[0] == fingerprints[1]
 
 
-def test_eval_without_flags_predicts_as_the_package_estimator(monkeypatch, tmp_path):
-    # above the size (set to 25 rows here) the script's regressor predicts exactly as
-    # `TabSilRegressor`, and `--max-context-rows 0` as the regressor without the cap
+@pytest.mark.parametrize("name", ["classification", "regression"])
+def test_eval_without_flags_predicts_as_the_package_estimator(name, monkeypatch, tmp_path):
+    # above the size (set to 25 rows here) the script's estimator predicts exactly as
+    # `TabSilClassifier` / `TabSilRegressor`, and `--max-context-rows 0` as these without the cap
     script = _eval_script()
     model = _tiny_model()
     borders = torch.linspace(-4, 4, 33)
@@ -152,17 +153,25 @@ def test_eval_without_flags_predicts_as_the_package_estimator(monkeypatch, tmp_p
     )
     g = np.random.default_rng(3)
     X = g.normal(size=(60, 3))
-    y = X[:, 0] + 0.1 * g.normal(size=60)
-    base = ["--regressor-path", "unused", "--out-dir", str(tmp_path), "--device", "cpu"]
+    if name == "classification":
+        y, flag, predict = g.choice(3, 60), "--classifier-path", "predict_proba"
+    else:
+        y, flag, predict = X[:, 0] + 0.1 * g.normal(size=60), "--regressor-path", "predict"
+    base = [flag, "unused", "--out-dir", str(tmp_path), "--device", "cpu"]
     task = types.SimpleNamespace(categorical_indices=[])
     predictions = {}
-    for name, extra, cap in (("default", [], {}), ("off", ["--max-context-rows", "0"], None)):
-        est = script.make_estimator_factory("regression", script.parse_args([*base, *extra]))(task)
-        ours = est.fit(X, y).predict(X[:20])
-        kw = {} if cap == {} else {"max_context_rows": cap}
-        package = TabSilRegressor(model, borders, device="cpu", random_state=0, **kw)
-        assert np.array_equal(ours, package.fit(X, y).predict(X[:20]))
-        predictions[name] = ours
+    for case, extra, kw in (
+        ("default", [], {}),
+        ("off", ["--max-context-rows", "0"], {"max_context_rows": None}),
+    ):
+        est = script.make_estimator_factory(name, script.parse_args([*base, *extra]))(task)
+        ours = getattr(est.fit(X, y), predict)(X[:20])
+        if name == "classification":
+            package = TabSilClassifier(model, device="cpu", random_state=0, **kw)
+        else:
+            package = TabSilRegressor(model, borders, device="cpu", random_state=0, **kw)
+        assert np.array_equal(ours, getattr(package.fit(X, y), predict)(X[:20]))
+        predictions[case] = ours
     assert not np.array_equal(predictions["default"], predictions["off"])
 
 
@@ -190,6 +199,13 @@ def test_eval_context_rows_per_task(monkeypatch, tmp_path):
     assert script.make_estimator_factory("classification", no_clf)(task).max_context_rows is None
     assert script.make_estimator_factory("regression", no_clf)(task).max_context_rows == 50
     assert script.context_cap(no_clf) is None  # classification keeps every row
-    for bad in ("-1", "ranking=5", "regression=-5", "regression=many"):
+    for bad in ("-1", "ranking=5", "regression=-5", "regression=many", "regression=5,regression=0"):
         with pytest.raises(SystemExit):
             script.parse_args([*base, "--max-context-rows", bad])
+    # the sampling needs a cap on a task that is evaluated: classification's default cap does
+    # not count when only the regressor is given
+    only_regressor = ["--regressor-path", "unused", "--out-dir", str(tmp_path)]
+    capless = ["--max-context-rows", "regression=0", "--context-sampling", "shared"]
+    with pytest.raises(SystemExit):
+        script.parse_args([*only_regressor, *capless])
+    assert script.parse_args([*base, *capless]).context_sampling == "shared"

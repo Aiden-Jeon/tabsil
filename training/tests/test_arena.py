@@ -892,6 +892,16 @@ def test_text_features_option_reaches_the_estimators_and_the_cache_key(monkeypat
         )
         keys[option] = script.arena_fingerprint(args, paths, factories)
     assert len(set(keys.values())) == 3
+    # the AMLB suites write their own fit records to the same file: no wrapper there
+    args = script.parse_args(
+        ["--suite", "all", "--classifier-path", hub, "--text-features", "tfidf"]
+        + ["--out-dir", str(tmp_path)]
+    )
+    plain = script.make_estimator_factory("classification", args)(
+        types.SimpleNamespace(categorical_indices=[])
+    )
+    assert not isinstance(plain, script.RecordedEstimator) and plain.text_features == "tfidf"
+    assert isinstance(make("binary", []), script.RecordedEstimator)
     # the TabArena embedding is for the arena suites only
     with pytest.raises(SystemExit):
         script.parse_args(["--suite", "all", "--text-features", "tabarena-embedding"])

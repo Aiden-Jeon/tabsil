@@ -4,8 +4,9 @@ one process: the suite's tables, splits and metrics (`tabsil_train.benchmarks.un
 12 tables x 3 seeds, the contaminated training rows as the context, test AUROC and AUPRC), with the
 seconds of each score per (table, split).
 
-    PYTHONPATH=src:training/src python training/scripts/adbench_context_score.py --device cuda \\
-        --out-dir /tmp/adbench_context [--datasets yeast,cardio] [--holdout thyroid,pendigits]
+    uv run --package tabsil-train python training/scripts/adbench_context_score.py \\
+        --device cuda --out-dir /tmp/adbench_context [--datasets yeast,cardio] \\
+        [--holdout thyroid,pendigits]
 
 `--holdout` adds ADBench Classical tables outside the suite's 12 (downloaded from the same commit,
 their sha256 printed, not pinned), as a check of the setting chosen on the 12. `--context-rows`
@@ -49,7 +50,10 @@ def load_holdout(name: str) -> tuple[np.ndarray, np.ndarray]:
     path = adbench.cache_dir() / f"{HOLDOUT[name]}.npz"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(f"{adbench.ADBENCH_URL}/{HOLDOUT[name]}.npz", path)
+        # to a `.part` file first: an interrupted download is not taken for the cached file
+        part = path.with_name(path.name + ".part")
+        urllib.request.urlretrieve(f"{adbench.ADBENCH_URL}/{HOLDOUT[name]}.npz", part)
+        part.replace(path)
     print(f"[holdout] {name}: sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}", flush=True)
     d = np.load(path, allow_pickle=False)
     return np.asarray(d["X"], dtype=float), np.asarray(d["y"]).astype(int)

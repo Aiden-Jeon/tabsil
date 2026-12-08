@@ -74,7 +74,10 @@ for both tasks, or `regression=30000,classification=0` for the tasks named) and
 did before the default (recorded runs from then: add `--max-context-rows 0`, and to a run that
 gave a size without `--context-sampling`, `--context-sampling shared`). The sizes and the sampling
 a task ran with are in its `inference_*` MLflow param and in the arena cache key; a task without a
-cap has neither, so `--max-context-rows 0` finds the caches of runs from before the default.
+cap has neither, so `--max-context-rows 0` finds the caches of runs from before the default. The
+two flags are read by the classification / regression suites and the arenas. The task suites
+(`fev`, `adbench`, `impute`, `causal`) build the package's task classes, which have the default
+themselves, and do not read them.
 
 `--text-features` turns text columns into numeric features (`tabsil.inference.text`; default: off,
 text columns are categorical codes): `tfidf` (TF-IDF of character n-grams and a 30-component SVD
@@ -82,7 +85,8 @@ fitted on the training rows), `drop` (the text columns are removed), or, on TabA
 only, `tabarena-embedding`: the embedding TabArena's own preprocessing gives every other method
 (the task's cached Qwen3-Embedding-8B vectors, 32 dimensions per text column;
 `_arena_system.tabarena_text_embedding`). Text columns are found by TabArena's rule
-(`tabsil.inference.text.text_columns`); the fit records (`fits_<suite>.jsonl`) name them.
+(`tabsil.inference.text.text_columns`); on the arena suites the fit records
+(`fits_<suite>.jsonl`) name them.
 
 `--suite fev` is time series forecasting on 10 fev-bench tasks
 (`tabsil_train.benchmarks.forecast.fevbench`, needs the `fev` extra, installed apart from the dev
@@ -396,8 +400,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--state-device-gb",
         type=float,
         default=None,
-        help="the model's `interleaved_state_device_bytes` in GB: chunked inference keeps a"
-        " cell state up to this size on the GPU instead of the CPU (default: the model's, 16 GiB)."
+        help="the model's `interleaved_state_device_bytes` in GB (1e9 bytes): chunked inference"
+        " keeps a cell state up to this size on the GPU instead of the CPU (default: the model's,"
+        " 16 GiB, which is 17.2 here)."
         " A speed setting: the values agree to float rounding",
     )
     parser.add_argument(
@@ -455,8 +460,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--max-features-per-member must be >= 0 (0: off).")
     if args.subsample_train_rows is not None and args.subsample_train_rows < 1:
         parser.error("--subsample-train-rows must be >= 1.")
-    if args.context_sampling is not None and not any(context_options(args).values()):
-        parser.error("--context-sampling has no effect without a context cap.")
+    if args.context_sampling is not None:
+        paths = {"classification": args.classifier_path, "regression": args.regressor_path}
+        capped = [t for t, context in context_options(args).items() if context and paths[t]]
+        if not capped:
+            parser.error("--context-sampling has no effect: no evaluated task has a context cap.")
     if args.fev_windows is not None and args.fev_windows < 1:
         parser.error("--fev-windows must be >= 1.")
     if args.text_features == TABARENA_EMBEDDING and args.suite not in ARENA_SUITES:
@@ -527,8 +535,11 @@ def make_estimator_factory(suite: str, args: argparse.Namespace):
         else:
             estimator = EnsembleRegressor(model, borders, **kw)
         # fit records: with --latency, or with --text-features (they name the text columns found;
-        # no one-row timing, which reruns the training rows when a train context does not fit)
-        if args.latency or getattr(args, "text_features", None) is not None:
+        # no one-row timing, which reruns the training rows when a train context does not fit).
+        # Arena suites only: the AMLB suites write their own line per fold to the same file
+        # (`write_amlb_fits`)
+        text_records = getattr(args, "text_features", None) is not None
+        if args.latency or (text_records and args.suite in ARENA_SUITES):
             record = {"suite": args.suite, "task": suite, "dataset": getattr(task, "name", None)}
             estimator = RecordedEstimator(estimator, record, fits_log, latency=args.latency)
         if args.subsample_train_rows is not None:
@@ -621,6 +632,8 @@ def context_rows_arg(value: str) -> dict[str, int | None]:
         rows = int(rows)
         if rows < 0:
             raise argparse.ArgumentTypeError(f"--max-context-rows must be >= 0: {value}")
+        if task in out:
+            raise argparse.ArgumentTypeError(f"--max-context-rows names {task} twice: {value}")
         out[task] = rows or None
     return out
 
@@ -1229,8 +1242,10 @@ def host_state_estimator(factories: dict, caps: dict):
     `inference_host_state_bytes` gets the member's input column count: the original columns (per
     member cap `caps`), up to the one-hot cap (`max_one_hot_width`) when there are categorical
     columns, plus the sample identifier. With the train rows it counts only the part of the state
-    the offload keeps (the row chunks with train rows); without them, the whole state. None when no
-    factory has a model (the queue then does not budget host memory)."""
+    the offload keeps (the row chunks with train rows); without them, the whole state. The columns
+    that `--text-features` (30 or 32 per text column) and `--datetime-features` (13 per datetime
+    column) add are not counted: with them it is not an upper estimate. None when no factory has a
+    model (the queue then does not budget host memory)."""
     models = [getattr(f, "model", None) for f in factories.values()]
     if all(m is None for m in models):
         return None

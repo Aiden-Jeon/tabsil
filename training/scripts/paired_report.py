@@ -14,10 +14,11 @@ runs need `DATABRICKS_CONFIG_PROFILE=<profile> MLFLOW_TRACKING_URI=databricks`.
 
 G measures the weights alone only if a and b were evaluated the same way (plan §3). For MLflow
 runs the report compares the evaluation seed, the fold count, the context cap
-(`subsample_train_rows`) and the applied inference settings (`inference_classification`,
-`inference_regression`) of a and b, and prints a warning line for each that differs. Runs that
-are averaged must agree in these settings (an error). Local files carry no settings and are not
-checked.
+(`subsample_train_rows`), the applied inference settings (`inference_classification`,
+`inference_regression`, which hold the context of large tables and the text features) and the
+calendar features (`datetime_features`) of a and b, and prints a warning line for each that
+differs. Runs that are averaged must agree in these settings (an error). Local files carry no
+settings and are not checked.
 
 From the repository root:
   uv run --package tabsil-train python training/scripts/paired_report.py \
@@ -49,7 +50,10 @@ SETTINGS = (
     "subsample_train_rows",
     "inference_classification",
     "inference_regression",
+    "datetime_features",
 )
+# settings a run logs only when they are on: a run without the param had them off
+OFF_WHEN_ABSENT = ("datetime_features",)
 
 
 class Run:
@@ -124,7 +128,7 @@ def settings_differences(a: dict, b: dict) -> list[str]:
         value_a, value_b = a.get(key), b.get(key)
         if value_a == value_b:
             continue
-        if value_a is None or value_b is None:
+        if (value_a is None or value_b is None) and key not in OFF_WHEN_ABSENT:
             out.append(f"{key} {NOT_LOGGED} {'a' if value_a is None else 'b'}")
             continue
         if key.startswith("inference_"):

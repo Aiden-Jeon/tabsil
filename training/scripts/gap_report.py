@@ -45,9 +45,10 @@ The downloads go to `--cache-dir`, which must be a new directory outside the rep
 From the repository root (MLflow needs the Databricks profile):
   DATABRICKS_CONFIG_PROFILE=<workspace> MLFLOW_TRACKING_URI=databricks \\
     uv run --frozen --package tabsil-train python training/scripts/gap_report.py \\
-    --cache-dir /tmp/top5-gap-data --out-dir /tmp/top5-gap-out
+    --cache-dir /tmp/top5-gap-data --out-dir /tmp/top5-gap-out \\
+    --run "TabSil #14=<run id>" --run "TabSil v1.1=<run id>"
+  (`--run` is needed at least once and can be repeated: no run id is kept in the repository)
   ... --offline                           (after one online run; no network needed)
-  ... --run "TabSil #14=<run id>"         (repeat to replace the default two runs)
   ... --space-revision <sha>              (the board at a fixed commit; v2-top5-plan.md uses
                                            a525fe89b5824325055ad58ff3de5590047a2877)
 
