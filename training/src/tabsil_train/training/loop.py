@@ -150,6 +150,10 @@ def _validate(
         kwargs = {"task": task}
         if inference_rows is not None and x.shape[1] > inference_rows:
             kwargs["inference"] = True
+        config = getattr(getattr(model, "module", model), "config", None)  # DDP wraps the model
+        ordered = getattr(batch, "ordered", None)
+        if getattr(config, "icl_row_positions", False) and ordered is not None:
+            kwargs["ordered"] = ordered.to(device)
         with autocast():
             logits = model(x, y[:, : batch.n_train], **kwargs)
         y_eval = y[:, batch.n_train :]
@@ -265,6 +269,24 @@ def _resume_lr_scale(state: dict, config: TrainConfig) -> float:
     return float(state["scheduler"]["base_lrs"][0]) / config.lr
 
 
+# The model config fields of the row ICL positions (`TrainConfig.icl_row_positions`), and the
+# parameter they add to each row ICL layer
+ROW_POSITION_FIELDS = ("icl_row_positions", "icl_rope_base")
+ROW_POSITION_PARAMETER = "attention.position_gate"
+
+
+def load_init_weights(model: torch.nn.Module, weights: dict) -> None:
+    """`model.load_state_dict(weights)` for the weights a run starts from. Weights without row ICL
+    positions may start a model with them: then the gates they lack are the only missing keys,
+    and they keep their initial 0."""
+    missing, unexpected = model.load_state_dict(weights, strict=False)
+    stray = [k for k in missing if not k.endswith(ROW_POSITION_PARAMETER)]
+    if stray or unexpected:
+        raise RuntimeError(
+            f"init weights do not match the model: missing {stray}, unexpected {list(unexpected)}"
+        )
+
+
 def check_checkpoint(state: dict, config: TrainConfig, name: str) -> None:
     """Check that `state` (a training checkpoint or a `save_checkpoint` file) has the same task
     and model as `config`.
@@ -291,6 +313,14 @@ def check_checkpoint(state: dict, config: TrainConfig, name: str) -> None:
     expected = config.model_config().to_dict()
     # fields unrelated to weight shapes (features seen in training etc.) may change on resume
     skip = set(info_fields(saved_type))
+    if (
+        name == "init_from"
+        and expected.get("icl_row_positions")
+        and not saved.get("icl_row_positions")
+    ):
+        # weights without row ICL positions start a run with them: the gates the positions add
+        # start at 0 (`load_init_weights`), so the start computes what the weights did
+        skip |= set(ROW_POSITION_FIELDS)
     diff = {
         k: (saved.get(k), v) for k, v in expected.items() if k not in skip and saved.get(k) != v
     }
@@ -450,7 +480,7 @@ def _train(
     if init_from is not None:
         state = torch.load(init_from, map_location=device, weights_only=True)
         check_checkpoint(state, config, "init_from")
-        model.load_state_dict(state_weights(state))
+        load_init_weights(model, state_weights(state))
         borders = state["borders"]
     if resume_from is not None:
         state = torch.load(resume_from, map_location=device, weights_only=True)
@@ -661,15 +691,17 @@ def _train(
         micro_info = []
         for micro in range(accumulation):
             t_wait = time.time()
-            x, y, n_train = next(batches[task])
+            x, y, n_train, ordered = next(batches[task])
             x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+            # row ICL positions for the tables in order (only a model with them gets the flags)
+            order = {"ordered": ordered.to(device)} if config.icl_row_positions else {}
             window_wait += time.time() - t_wait
             sync = micro == accumulation - 1 or d.world_size == 1
             ctx = contextlib.nullcontext() if sync else ddp_model.no_sync()
             marks = (timing.mark(),) if timing is not None else ()
             with ctx:
                 with autocast():
-                    logits = train_forward(x, y[:, :n_train], task=task)
+                    logits = train_forward(x, y[:, :n_train], task=task, **order)
                 loss = prior_loss(logits, y[:, n_train:], task) / accumulation
                 if timing is not None:
                     marks += (timing.mark(),)

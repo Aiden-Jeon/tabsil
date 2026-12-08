@@ -136,6 +136,15 @@ class ColumnRowTransformerConfig:
     rope_base: float = 100_000.0
     nlayers: int = 24  # row ICL layers
     nhead: int = 16  # row ICL heads
+    # Positions over the row order in the row ICL (off in the published weights): rotary
+    # positions on q and k of every row ICL layer, for the tables a forward marks as ordered (a
+    # forecaster's context and horizon; sorted-split training tables), at the angle position x
+    # base^(-2i/d) x a learned per-layer gate that starts at 0. While the gate is 0 the rotation
+    # is the identity, so weights trained without positions compute what they did. One gate per
+    # layer, not per head: the test rows' heads share the first head's keys (multi-query), and a
+    # shared angle keeps the logits a function of the distance between rows
+    icl_row_positions: bool = False
+    icl_rope_base: float = 10_000.0
     ff_factor: int = 2
     decoder_heads: int = 6  # classification retrieval decoder
     decoder_head_dim: int = 64
@@ -164,6 +173,8 @@ class ColumnRowTransformerConfig:
                 raise ValueError(f"{name} {heads} does not divide the width {dim}")
         if (self.emsize // self.row_heads) % 2:
             raise ValueError("RoPE needs an even row-stage head dim")
+        if self.icl_row_positions and (self.icl_dim // self.nhead) % 2:
+            raise ValueError("row ICL positions need an even row ICL head dim")
 
     @property
     def icl_dim(self) -> int:
@@ -260,6 +271,20 @@ def _rope(t: torch.Tensor, base: float) -> torch.Tensor:
     return torch.cat([a * cos - b * sin, a * sin + b * cos], dim=-1)
 
 
+def _rope_positions(
+    t: torch.Tensor, positions: torch.Tensor, base: float, scale: torch.Tensor
+) -> torch.Tensor:
+    # t: (N, H, L, d); positions: (N, L), each row's place in its table's order (0 for every row
+    # of a table not marked as ordered); scale: the layer's gate. Rotate-half as `_rope`, at the
+    # angle scale x position x base^(-2i/d). With scale 0 the values are t's (cos 1, sin 0)
+    d = t.shape[-1]
+    inv = base ** (-torch.arange(0, d, 2, device=t.device, dtype=torch.float32) / d)
+    angle = (scale.float() * positions.float())[:, None, :, None] * inv
+    cos, sin = angle.cos().to(t.dtype), angle.sin().to(t.dtype)
+    a, b = t[..., : d // 2], t[..., d // 2 :]
+    return torch.cat([a * cos - b * sin, a * sin + b * cos], dim=-1)
+
+
 class LogScale(nn.Module):
     """q ← q · a_h · log n (module docstring, attention temperatures). a_h (`head_scale`) is a
     learned per-head scalar drawn from U(0, 1). With `gated`, q is also multiplied by
@@ -319,6 +344,9 @@ class Attention(nn.Module):
     - q and k get an RMSNorm without gain; `temperature` (`TEMPERATURES`, module docstring) scales
       q through the `log_scale` module (`gate_hidden`: its gate MLP width)
     - `rope_base`: RoPE on q and k
+    - `row_positions` (a RoPE base): rotary positions given per call (`positions`) on q and k,
+      at an angle scaled by `position_gate`, a parameter that starts at 0 (the row ICL positions
+      of `ColumnRowTransformerConfig.icl_row_positions`)
     - `zero_out`: the output layer starts at 0 (at first it adds nothing to the residual)
     """
 
@@ -330,10 +358,13 @@ class Attention(nn.Module):
         temperature: str = "none",
         gate_hidden: int = 64,
         rope_base: float | None = None,
+        row_positions: float | None = None,
         zero_out: bool = True,
     ) -> None:
         super().__init__()
         self.nhead, self.rope_base = nhead, rope_base
+        self.row_rope_base = row_positions
+        self.position_gate = None if row_positions is None else nn.Parameter(torch.zeros(()))
         self.qkv = nn.Linear(dim, 3 * dim, bias=False)
         self.out = nn.Linear(dim, dim, bias=False)
         self.q_norm = nn.RMSNorm(dim // nhead, elementwise_affine=False)
@@ -346,11 +377,18 @@ class Attention(nn.Module):
         n, length, dim = t.shape
         return t.view(n, length, self.nhead, dim // self.nhead).transpose(1, 2)  # (N, H, L, d)
 
+    def _positions(self, t: torch.Tensor, positions: torch.Tensor | None) -> torch.Tensor:
+        # q or k at the given row positions (row ICL positions), or as it is
+        if positions is None or self.position_gate is None:
+            return t
+        return _rope_positions(t, positions, self.row_rope_base, self.position_gate)
+
     def forward(
         self,
         x: torch.Tensor,
         context: torch.Tensor | None = None,
         n_context: int | None = None,
+        positions: torch.Tensor | None = None,
     ) -> torch.Tensor:
         n, length, dim = x.shape
         w = self.qkv.weight
@@ -364,6 +402,9 @@ class Attention(nn.Module):
         if self.rope_base is not None:
             # Even when the queries are a prefix (CLS), their positions start at 0 like the keys
             q, k = _rope(q, self.rope_base), _rope(k, self.rope_base)
+        if positions is not None:
+            # self-attention: the keys are the first k.shape[2] rows
+            q, k = self._positions(q, positions), self._positions(k, positions[:, : k.shape[2]])
         q = _scale_query(self, q, k.shape[2])
         if n_context is None:
             out = _batched_sdpa(q, k, v)
@@ -383,11 +424,14 @@ class Attention(nn.Module):
     # and the query rows after them, for inference with a train context
     # (`ColumnRowTransformer.train_context`). They compute the same formulas as `forward`
 
-    def forward_context(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def forward_context(
+        self, x: torch.Tensor, positions: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """`forward(x, n_context=len)` when every row is a context row (train rows only), and the
         keys and values of the first head (N, 1, L, d) that later query rows attend to (multi-query,
         `forward_queries`). The keys and values are cast to the dtype the attention kernel gets
-        (bfloat16 under autocast), so storing them changes no value."""
+        (bfloat16 under autocast), so storing them changes no value. With `positions` the keys are
+        stored rotated, as `forward` uses them."""
         n, length, dim = x.shape
         w = self.qkv.weight
         q = self._heads(F.linear(x, w[:dim]))
@@ -396,6 +440,7 @@ class Attention(nn.Module):
         q, k = self.q_norm(q), self.k_norm(k)
         if self.rope_base is not None:
             q, k = _rope(q, self.rope_base), _rope(k, self.rope_base)
+        q, k = self._positions(q, positions), self._positions(k, positions)
         q = _scale_query(self, q, k.shape[2])
         out = _batched_sdpa(q, k, v)
         dtype = _attention_dtype(v)
@@ -404,15 +449,22 @@ class Attention(nn.Module):
         return self.out(out.transpose(1, 2).reshape(n, length, dim)), *first
 
     def forward_queries(
-        self, x: torch.Tensor, k: torch.Tensor, v: torch.Tensor, n_keys: int
+        self,
+        x: torch.Tensor,
+        k: torch.Tensor,
+        v: torch.Tensor,
+        n_keys: int,
+        positions: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """The query rows after the context rows (test rows) of `forward(x, n_context=...)`: every
         query head attends to the first head's keys and values `k`, `v` (N, 1, n_keys, d) of the
-        context rows (`forward_context`)."""
+        context rows (`forward_context`). `positions` (N, L): the query rows' places in the
+        table's order (row ICL positions)."""
         if self.rope_base is not None:
             raise ValueError("RoPE attention has no query-only form (positions follow the keys)")
         n, length, dim = x.shape
-        q = _scale_query(self, self.q_norm(self._heads(F.linear(x, self.qkv.weight[:dim]))), n_keys)
+        q = self._positions(self.q_norm(self._heads(F.linear(x, self.qkv.weight[:dim]))), positions)
+        q = _scale_query(self, q, n_keys)
         h, t, d = q.shape[1:]
         out = _batched_sdpa(q.reshape(n, 1, h * t, d), k, v).view(n, h, t, d)
         return self.out(out.transpose(1, 2).reshape(n, length, dim))
@@ -601,30 +653,42 @@ class Block(nn.Module):
         self.mlp_norm = nn.RMSNorm(dim)
 
     def forward(
-        self, h: torch.Tensor, n_context: int | None = None, n_queries: int | None = None
+        self,
+        h: torch.Tensor,
+        n_context: int | None = None,
+        n_queries: int | None = None,
+        positions: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """With `n_queries`, only the first n_queries tokens are queries and only their outputs are
-        returned (keys and values are all tokens; the CLS tokens of the last row block)."""
+        returned (keys and values are all tokens; the CLS tokens of the last row block).
+        `positions`: the row ICL positions (`Attention`)."""
         normed = self.attention_norm(h)
         if n_queries is None:
-            h = h + self.attention(normed, n_context=n_context)
+            h = h + self.attention(normed, n_context=n_context, positions=positions)
         else:
             h = h[:, :n_queries] + self.attention(normed[:, :n_queries], context=normed)
         return h + self.mlp(self.mlp_norm(h))
 
-    def forward_context(self, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def forward_context(
+        self, h: torch.Tensor, positions: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """`forward(h, n_context=len)` for context rows only (row ICL train rows), and the first
         head's keys and values the query rows attend to (`Attention.forward_context`)."""
-        out, k, v = self.attention.forward_context(self.attention_norm(h))
+        out, k, v = self.attention.forward_context(self.attention_norm(h), positions)
         h = h + out
         return h + self.mlp(self.mlp_norm(h)), k, v
 
     def forward_queries(
-        self, h: torch.Tensor, k: torch.Tensor, v: torch.Tensor, n_keys: int
+        self,
+        h: torch.Tensor,
+        k: torch.Tensor,
+        v: torch.Tensor,
+        n_keys: int,
+        positions: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """The query rows (row ICL test rows) of `forward(h, n_context=...)`, attending to the
         stored keys and values of the context rows (`forward_context`)."""
-        h = h + self.attention.forward_queries(self.attention_norm(h), k, v, n_keys)
+        h = h + self.attention.forward_queries(self.attention_norm(h), k, v, n_keys, positions)
         return h + self.mlp(self.mlp_norm(h))
 
 
@@ -1106,6 +1170,9 @@ class TrainContext:
     icl_kv: list[tuple[torch.Tensor, torch.Tensor]]
     decoder_keys: torch.Tensor | None = None
     labels: torch.Tensor | None = None
+    # (B,) bool: the tables whose test rows get row ICL positions after the train rows (None:
+    # none, or a model without them)
+    ordered: torch.Tensor | None = None
 
     @property
     def batch(self) -> int:
@@ -1126,6 +1193,7 @@ class TrainContext:
             [(batch_first(k), batch_first(v)) for k, v in self.icl_kv],
             opt(self.decoder_keys),
             opt(self.labels),
+            opt(self.ordered),
         )
 
     def to(
@@ -1190,12 +1258,13 @@ class TrainContext:
             ],
             stack(lambda c: c.decoder_keys),
             stack(lambda c: c.labels),
+            stack(lambda c: c.ordered),
         )
 
     def tensors(self) -> list[torch.Tensor]:
         out = [getattr(self.stats, n) for n in _CellStats.FIELDS] + list(self.summaries)
         out += [t for kv in self.icl_kv for t in kv]
-        return out + [t for t in (self.decoder_keys, self.labels) if t is not None]
+        return out + [t for t in (self.decoder_keys, self.labels, self.ordered) if t is not None]
 
     @property
     def nbytes(self) -> int:
@@ -1267,8 +1336,16 @@ class ColumnRowTransformer(nn.Module):
             for _ in range(config.row_blocks)
         )
         self.row_norm = nn.RMSNorm(e)
+        positions = config.icl_rope_base if config.icl_row_positions else None
         self.icl_layers = nn.ModuleList(
-            Block(d, config.nhead, config.ff_factor, temperature="logscale", gate_hidden=hidden)
+            Block(
+                d,
+                config.nhead,
+                config.ff_factor,
+                temperature="logscale",
+                gate_hidden=hidden,
+                row_positions=positions,
+            )
             for _ in range(config.nlayers)
         )
         self.icl_norm = nn.RMSNorm(d)
@@ -1362,6 +1439,7 @@ class ColumnRowTransformer(nn.Module):
         y_classes: torch.Tensor | None = None,
         n_classes: int | None = None,
         inference: bool = False,
+        ordered: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Test-row logits (B, R - n_train, outputs).
 
@@ -1381,6 +1459,10 @@ class ColumnRowTransformer(nn.Module):
           (`_rows_interleaved_chunked`), and the classification decoder skips the score matrix.
           Test rows do not see each other, so the values are the same (only the computation order
           differs)
+
+        `ordered` (B,) bool: the tables whose rows are in order (a forecaster's context then its
+        horizon; sorted-split training tables). With `icl_row_positions`, their rows get row ICL
+        positions 0..R-1 (`_row_positions`); otherwise it is not used.
         """
         self._check_targets(y_train, task, y_classes, n_classes)
         b, r, c = x.shape
@@ -1393,8 +1475,12 @@ class ColumnRowTransformer(nn.Module):
 
         # 3) Row ICL: add a second target embedding to the train row vectors
         rows = rows + self._target("icl", task, y_train, r, rows)
+        positions = self._row_positions(ordered, b, r, x.device)
         for layer in self.icl_layers:
-            rows = _call(layer, ckpt, rows, n_context=n_train)
+            if positions is None:
+                rows = _call(layer, ckpt, rows, n_context=n_train)
+            else:
+                rows = _call(layer, ckpt, rows, n_context=n_train, positions=positions)
         rows = self.icl_norm(rows)
 
         # 4) Output
@@ -1404,6 +1490,20 @@ class ColumnRowTransformer(nn.Module):
             fused = inference or (ckpt and CHECKPOINT_FUSED_DECODER)
             return self.heads[task](rows, labels, n_train, n_classes=n_classes, fused=fused)
         return self.heads[task](rows[:, n_train:])
+
+    def _row_positions(
+        self, ordered: torch.Tensor | None, b: int, n: int, device: torch.device, start: int = 0
+    ) -> torch.Tensor | None:
+        """Row ICL positions (B, n) of n rows from row `start` of each table: start..start+n-1 for
+        a table marked in `ordered`, 0 for the others. None without `icl_row_positions` or
+        `ordered`."""
+        if ordered is None or not self.config.icl_row_positions:
+            return None
+        ordered = torch.as_tensor(ordered, device=device).reshape(-1).bool()
+        if ordered.shape[0] != b:
+            raise ValueError(f"ordered has {ordered.shape[0]} entries for {b} tables")
+        steps = torch.arange(start, start + n, device=device, dtype=torch.float32)
+        return steps[None, :] * ordered[:, None].float()
 
     def _check_targets(
         self,
@@ -1453,11 +1553,13 @@ class ColumnRowTransformer(nn.Module):
         *,
         y_classes: torch.Tensor | None = None,
         n_classes: int | None = None,
+        ordered: torch.Tensor | None = None,
     ) -> TrainContext:
         """What the test rows of `forward(x, y_train, task, inference=True)` read from the train
         rows x_train (B, n_train, C) (`TrainContext`), for `forward_test`. The arguments are those
         of `forward` (inference). The train rows take the same path as in `forward`: in row chunks
-        (and with the cell state on the CPU) when they are too many for the device."""
+        (and with the cell state on the CPU) when they are too many for the device. With `ordered`
+        (row ICL positions), the test rows of `forward_test` continue the train rows' order."""
         self._check_targets(y_train, task, y_classes, n_classes)
         b, n, c = x_train.shape
         summaries: list[torch.Tensor] = []
@@ -1466,9 +1568,10 @@ class ColumnRowTransformer(nn.Module):
         else:
             rows = self._rows(x_train, y_train, task, summaries=summaries)
         rows = rows + self._target("icl", task, y_train, n, rows)
+        positions = self._row_positions(ordered, b, n, x_train.device)
         icl_kv = []
         for layer in self.icl_layers:
-            rows, k, v = layer.forward_context(rows)
+            rows, k, v = layer.forward_context(rows, positions)
             icl_kv.append((k, v))
         keys = labels = None
         if task == "classification":
@@ -1477,7 +1580,11 @@ class ColumnRowTransformer(nn.Module):
             width = n_classes or decoder.n_classes
             classes = y_train if y_classes is None else y_classes
             labels = F.one_hot(classes.long().clamp(0, width - 1), width).float()
-        return TrainContext(task, n, c, _CellStats(x_train, n), summaries, icl_kv, keys, labels)
+        marked = None
+        if positions is not None:
+            marked = torch.as_tensor(ordered, device=x_train.device).reshape(-1).bool()
+        stats = _CellStats(x_train, n)
+        return TrainContext(task, n, c, stats, summaries, icl_kv, keys, labels, marked)
 
     def forward_test(self, x_test: torch.Tensor, context: TrainContext) -> torch.Tensor:
         """Test-row outputs (B, T, outputs), the values of `forward(x, y_train, task,
@@ -1498,12 +1605,15 @@ class ColumnRowTransformer(nn.Module):
             )
             return x_test.new_zeros(b, 0, width)
         step = max(1, self.inference_chunk_cells // (b * c))
-        parts = [self._test_rows(x_test[:, r0 : r0 + step], context) for r0 in range(0, t, step)]
+        parts = [
+            self._test_rows(x_test[:, r0 : r0 + step], context, r0) for r0 in range(0, t, step)
+        ]
         return parts[0] if len(parts) == 1 else torch.cat(parts, dim=1)
 
-    def _test_rows(self, x: torch.Tensor, context: TrainContext) -> torch.Tensor:
-        # `forward_test` on one chunk of test rows: stages 0-2 with the stored column summaries,
-        # row ICL against the stored train keys/values, then the output head
+    def _test_rows(self, x: torch.Tensor, context: TrainContext, start: int = 0) -> torch.Tensor:
+        # `forward_test` on one chunk of test rows (test rows start.. of the tables): stages 0-2
+        # with the stored column summaries, row ICL against the stored train keys/values, then the
+        # output head
         cfg, task = self.config, context.task
         b, t, _ = x.shape
         h = self._encode_cells(*context.stats.features(x, None))  # (B, t, C, E)
@@ -1515,8 +1625,9 @@ class ColumnRowTransformer(nn.Module):
             if new is not None:
                 h = new.to(h.dtype)
         rows = self.row_norm(cls).reshape(b, t, cfg.icl_dim)
+        positions = self._row_positions(context.ordered, b, t, x.device, context.n_train + start)
         for layer, (k, v) in zip(self.icl_layers, context.icl_kv, strict=True):
-            rows = layer.forward_queries(rows, k, v, context.n_train)
+            rows = layer.forward_queries(rows, k, v, context.n_train, positions)
         rows = self.pre_head[task](self.icl_norm(rows))
         if task == "classification":
             decoder = self.heads[task]

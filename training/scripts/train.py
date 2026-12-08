@@ -47,6 +47,9 @@ and the checkpoint intervals: another one is an error. A run that takes only the
 Training recipe options of the v2 experiments (`TrainConfig` comments; off by default, and a
 resumed run keeps the original run's values): `--target-train-rows` (`TABSIL_TARGET_TRAIN_ROWS=1`)
 standardizes the regression target again with the train rows, as inference does.
+`--icl-row-positions` (`TABSIL_ICL_ROW_POSITIONS=1`) gives the tables the prior marks as ordered
+(sorted splits) row ICL positions behind gates that start at 0; weights without them can start such
+a run (`--init-run-id`), and a resumed run must have them too.
 `--prior-type` (`TABSIL_PRIOR_TYPE`) trains on another registered prior (`tabsil_train.priors.
 PRIOR_TYPES`, e.g. `graph_scm_hicard_missing`); unset, the preset's (`graph_scm`). A resumed run
 keeps the prior it was trained on (a different `--prior-type` is an error); a run that takes only
@@ -261,6 +264,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--target-train-rows",
         action="store_true",
         default=_env_flag("TABSIL_TARGET_TRAIN_ROWS"),
+    )
+    # Row ICL positions for the tables the prior marks as ordered (`TrainConfig.icl_row_positions`;
+    # part of the model's structure, so a resumed run must have them too)
+    parser.add_argument(
+        "--icl-row-positions",
+        action="store_true",
+        default=_env_flag("TABSIL_ICL_ROW_POSITIONS"),
     )
     # For short comparison runs: the seed changes the initial weights, training data and validation
     # set, and the warmup replaces the preset's length. A resumed run keeps the original run's
@@ -591,6 +601,15 @@ def build_config(
     _check_structure(base)
     if source is None:
         return _overrides(base, args)
+    # Row ICL positions are not the preset's structure: a run taking only the weights gets them
+    # from the flag (weights without them start at gates 0), a resumed run keeps its own value,
+    # and turning them on for a resumed run that had none is refused
+    positions = bool(source.get("icl_row_positions", False))
+    if args.resume_run_id:
+        if args.icl_row_positions and not positions:
+            raise SystemExit("--icl-row-positions is off in the resumed run")
+        args.icl_row_positions = positions
+    source = {k: v for k, v in source.items() if k != "icl_row_positions"}
     differ = {k: (getattr(base, k), v) for k, v in source.items() if getattr(base, k) != v}
     if differ:
         raise SystemExit(
@@ -682,6 +701,7 @@ def _override_values(args: argparse.Namespace) -> dict:
                 "rank_timing",
                 "filter_unpredictable",
                 "target_train_rows",
+                "icl_row_positions",
             )
             if getattr(args, name)
         },

@@ -5,7 +5,9 @@ Splitting seeds so that every worker, GPU and resume point sees different datase
 concern, so it lives here; a prior only needs to be built from a single seed.
 
 - `PriorBatches`: for the shared training loop (`tabsil_train.training.loop`). One `PriorBatch` from
-  the prior's `sample_batch` is one forward batch (the prior decides the number of train rows)
+  the prior's `sample_batch` is one forward batch (the prior decides the number of train rows),
+  yielded as (x, y, n_train, ordered): `ordered` (B,) bool marks the tables whose rows are in
+  order, all False when the prior marks none
 """
 
 from __future__ import annotations
@@ -35,4 +37,7 @@ class PriorBatches(IterableDataset):
         prior = self.config.make_prior(self.task, seed)
         while True:
             batch = prior.sample_batch(self.config.micro_batch)
-            yield batch.x, batch.y, batch.n_train
+            ordered = batch.ordered
+            if ordered is None:
+                ordered = torch.zeros(batch.x.shape[0], dtype=torch.bool)
+            yield batch.x, batch.y, batch.n_train, ordered

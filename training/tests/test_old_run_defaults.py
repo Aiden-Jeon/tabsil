@@ -40,6 +40,7 @@ OLD_RUN_STRUCTURE = {
     "row_blocks": 6,
     "column_heads": 4,
     "row_heads": 4,
+    "icl_row_positions": False,
 }
 OLD_RUN_RECIPE = {"target_train_rows": False, "optimizer": "muon"}
 OLD_RUN_PRIOR = "graph_scm"

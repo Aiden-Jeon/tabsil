@@ -31,6 +31,8 @@ their own.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import torch
 
@@ -144,11 +146,13 @@ class SortedSplit:
     def __call__(self, group: Group, rng: Rng) -> Group | None:
         r = rng.numpy
         xs, ys = [], []
+        ordered = group.ordered_flags().clone()
         for d in range(group.y.shape[1]):
             x, y = group.x[:, d], group.y[:, d]
             if r.random() < self.prob:
+                x_np = x.double().cpu().numpy()
                 out = sorted_split(
-                    x.double().cpu().numpy(),
+                    x_np,
                     y.double().cpu().numpy(),
                     group.n_train,
                     r,
@@ -157,11 +161,15 @@ class SortedSplit:
                 )
                 if out is None:
                     return None
+                # a table without a column to order by comes back as it was (`sorted_split`);
+                # no random draw here, so the tables are those of the code without the flags
+                ordered[d] = bool(len(ordering_columns(x_np)))
                 x = torch.as_tensor(out[0], dtype=x.dtype, device=x.device)
                 y = torch.as_tensor(out[1], dtype=y.dtype, device=y.device)
             xs.append(x)
             ys.append(y)
-        return group.with_tensors(torch.stack(xs, 1), torch.stack(ys, 1))
+        out = group.with_tensors(torch.stack(xs, 1), torch.stack(ys, 1))
+        return replace(out, ordered=ordered)
 
 
 # ---------------------------------------------------------------------------

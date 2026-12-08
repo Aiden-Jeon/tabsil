@@ -94,6 +94,11 @@ class TrainConfig:
     # train-row sd is at most 0.1 are drawn again (`priors.transforms.TrainRowTargetScale`,
     # Kumo-Tabular's loader). The regression borders follow it. Off by default (v1)
     target_train_rows: bool = False
+    # Row ICL positions over the row order for the tables the prior marks as ordered (sorted
+    # splits), behind a per-layer gate that starts at 0 (`tabsil.models.column_row_transformer.
+    # ColumnRowTransformerConfig.icl_row_positions`, copied to the model by `model_config`). Weights
+    # without them can start such a run (`check_checkpoint`): the gates start at 0. Off by default
+    icl_row_positions: bool = False
     missing_dataset_prob: float = 0.3
     border_datasets: int = 20_000  # datasets sampled to set the regression borders (our choice)
     # optimization (Muon on all parameters or Muon + AdamW, `optimizer`; warmup + cosine)

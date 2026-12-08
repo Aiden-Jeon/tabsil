@@ -22,7 +22,7 @@ The graph SCM, in one folder:
 - `graph_scm.variants`: the prior with some of its options at fixed values, each under its own
   name
 
-Registered priors (`PRIOR_TYPES`; the four after `graph_scm` are its variants):
+Registered priors (`PRIOR_TYPES`; the five after `graph_scm` are its variants):
 
 - `graph_scm`: graph SCM generator + table size rule + missing values (TabSil's training prior)
 - `graph_scm_hicard_missing`: `graph_scm` with high-cardinality categorical columns and structured
@@ -39,6 +39,9 @@ Registered priors (`PRIOR_TYPES`; the four after `graph_scm` are its variants):
   rows with hidden anomalies against reference rows), for a short fine-tuning that asks whether
   such tables move a task metric. Not a prior for weights meant for classification and
   regression: no ordinary table is left
+- `graph_scm_sorted_mix`: `graph_scm_hicard_missing` with half of its regression tables sorted
+  splits and its classification tables unchanged, for a short fine-tuning that asks whether a
+  share of such tables gives the forecaster a gain without costing ordinary tables
 - `real_tables`: subsamples of the OpenML tables of a pinned corpus with their own targets, through
   the preprocessing of one inference member (`real_tables`); it continues a model and takes the
   regression borders of its start checkpoint
@@ -84,6 +87,7 @@ PRIOR_TYPES: dict[str, str] = {
     "graph_scm_realism": "tabsil_train.priors.graph_scm.variants:REALISM",
     "graph_scm_base_realism": "tabsil_train.priors.graph_scm.variants:BASE_REALISM",
     "graph_scm_task_probe": "tabsil_train.priors.graph_scm.variants:TASK_PROBE",
+    "graph_scm_sorted_mix": "tabsil_train.priors.graph_scm.variants:SORTED_MIX",
     "real_tables": "tabsil_train.priors.real_tables",
 }
 # old name -> current name, accepted when reading older training runs whose params still use it

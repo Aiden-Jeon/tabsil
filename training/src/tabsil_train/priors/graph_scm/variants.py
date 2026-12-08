@@ -198,4 +198,29 @@ TASK_PROBE = Variant(
     }
 )
 
-__all__ = ["BASE_REALISM", "HICARD_MISSING", "REALISM", "TASK_PROBE", "Variant"]
+# ---------------------------------------------------------------------------
+# graph_scm_sorted_mix
+# ---------------------------------------------------------------------------
+# Graph SCM prior in which half of the regression tables are sorted splits (prior axis,
+# `prior_type="graph_scm_sorted_mix"`): B3 of the forecasting study of tabsil-research
+# (`studies/v2/2026-12-forecasting/plan.md`, R3), a short fine-tuning of the 1.5 weights against
+# the same steps on `graph_scm_hicard_missing`.
+#
+# It is `graph_scm_hicard_missing` (`HICARD_MISSING`, the prior of 1.5's stage 2) with
+# `sorted_split_prob` 0.5 (`transforms.SortedSplit`): half of the regression tables have their
+# rows ordered by one column before the cut and their target standardized with the train rows,
+# as a forecast horizon lies beyond its context. Classification tables are unchanged (no outlier
+# tables): the forecaster reads regression only, and the pilot's TabArena loss came mostly from
+# its outlier tables. The share is 0.5 so that the expected gain, about half the pilot's, is above
+# what the suite resolves (the plan's R3).
+#
+# The regression borders are the base prior's, as for `graph_scm_task_probe`: the fine-tuning
+# takes its borders from the weights it starts from.
+SORTED_MIX = Variant(
+    {
+        **HICARD_MISSING.OPTIONS,
+        "sorted_split_prob": 0.5,
+    }
+)
+
+__all__ = ["BASE_REALISM", "HICARD_MISSING", "REALISM", "SORTED_MIX", "TASK_PROBE", "Variant"]
