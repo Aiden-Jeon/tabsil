@@ -22,7 +22,7 @@ The graph SCM, in one folder:
 - `graph_scm.variants`: the prior with some of its options at fixed values, each under its own
   name
 
-Registered priors (`PRIOR_TYPES`; the three after `graph_scm` are its variants):
+Registered priors (`PRIOR_TYPES`; the five after `graph_scm` are its variants):
 
 - `graph_scm`: graph SCM generator + table size rule + missing values (TabSil's training prior)
 - `graph_scm_hicard_missing`: `graph_scm` with high-cardinality categorical columns and structured
@@ -34,6 +34,10 @@ Registered priors (`PRIOR_TYPES`; the three after `graph_scm` are its variants):
   its stage-1 values (Kumaraswamy-warped columns, up to 200 categories, correlated column blocks,
   structured missing values, random missing cells in 1% of the tables, too-easy tables drawn
   again)
+- `graph_scm_hicard_missing_nontrivial`: `graph_scm_hicard_missing` with the near-deterministic
+  (too-easy) tables drawn again
+- `graph_scm_hicard_missing_tails`: `graph_scm_hicard_missing` with heavy-tailed regression targets
+  (Kumo-Tabular's stage-3 target warp) in 20% of the regression tables
 - `real_tables`: subsamples of the OpenML tables of a pinned corpus with their own targets, through
   the preprocessing of one inference member (`real_tables`); it continues a model and takes the
   regression borders of its start checkpoint
@@ -78,6 +82,10 @@ PRIOR_TYPES: dict[str, str] = {
     "graph_scm_hicard_missing": "tabsil_train.priors.graph_scm.variants:HICARD_MISSING",
     "graph_scm_realism": "tabsil_train.priors.graph_scm.variants:REALISM",
     "graph_scm_base_realism": "tabsil_train.priors.graph_scm.variants:BASE_REALISM",
+    "graph_scm_hicard_missing_nontrivial": (
+        "tabsil_train.priors.graph_scm.variants:HICARD_MISSING_NONTRIVIAL"
+    ),
+    "graph_scm_hicard_missing_tails": "tabsil_train.priors.graph_scm.variants:HICARD_MISSING_TAILS",
     "real_tables": "tabsil_train.priors.real_tables",
 }
 # old name -> current name, accepted when reading older training runs whose params still use it

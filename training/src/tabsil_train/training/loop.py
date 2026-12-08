@@ -451,7 +451,8 @@ def _train(
         state = torch.load(init_from, map_location=device, weights_only=True)
         check_checkpoint(state, config, "init_from")
         model.load_state_dict(state_weights(state))
-        borders = state["borders"]
+        # with `redraw_borders`, `_borders` draws them from this run's prior below
+        borders = None if config.redraw_borders else state["borders"]
     if resume_from is not None:
         state = torch.load(resume_from, map_location=device, weights_only=True)
         check_checkpoint(state, config, "resume_from")

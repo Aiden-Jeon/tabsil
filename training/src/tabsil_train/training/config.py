@@ -96,6 +96,13 @@ class TrainConfig:
     target_train_rows: bool = False
     missing_dataset_prob: float = 0.3
     border_datasets: int = 20_000  # datasets sampled to set the regression borders (our choice)
+    # A run that starts from another run's weights (`init_from`: `--init-run-id`, `--init-hub`)
+    # takes that checkpoint's regression borders by default. With this on it draws its own from its
+    # prior instead, for a prior whose targets reach where the inherited borders have few buckets
+    # (`graph_scm_hicard_missing_tails`). The borders are only the inference grid of the quantile
+    # outputs (the pinball loss does not use them), so training is the same either way. A resumed
+    # run keeps its own checkpoint's borders whatever this says. Off by default
+    redraw_borders: bool = False
     # optimization (Muon on all parameters or Muon + AdamW, `optimizer`; warmup + cosine)
     batch_size: int = 256
     micro_batch: int = 4

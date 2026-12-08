@@ -51,6 +51,9 @@ standardizes the regression target again with the train rows, as inference does.
 PRIOR_TYPES`, e.g. `graph_scm_hicard_missing`); unset, the preset's (`graph_scm`). A resumed run
 keeps the prior it was trained on (a different `--prior-type` is an error); a run that takes only
 the weights (`--init-run-id`) uses the preset's or the given one.
+`--redraw-borders` (`TABSIL_REDRAW_BORDERS=1`): a run that takes another run's weights
+(`--init-run-id`, `--init-hub`) draws its regression borders from its own prior instead of taking
+that checkpoint's (`TrainConfig.redraw_borders`); a resumed run keeps its own borders either way.
 `--reference-val-tables N` (`TABSIL_REFERENCE_VAL_TABLES`) adds a validation set of N tables per
 task that depends neither on the run's seed nor on its prior (`tabsil_train.training.reference`,
 metrics `ref_*`), so that runs of different seeds and priors can be compared on it; a resumed run
@@ -261,6 +264,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--target-train-rows",
         action="store_true",
         default=_env_flag("TABSIL_TARGET_TRAIN_ROWS"),
+    )
+    # A run from another run's weights draws its own regression borders (TrainConfig comment)
+    parser.add_argument(
+        "--redraw-borders",
+        action="store_true",
+        default=_env_flag("TABSIL_REDRAW_BORDERS"),
     )
     # For short comparison runs: the seed changes the initial weights, training data and validation
     # set, and the warmup replaces the preset's length. A resumed run keeps the original run's
@@ -682,6 +691,7 @@ def _override_values(args: argparse.Namespace) -> dict:
                 "rank_timing",
                 "filter_unpredictable",
                 "target_train_rows",
+                "redraw_borders",
             )
             if getattr(args, name)
         },
