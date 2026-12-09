@@ -51,10 +51,14 @@ quantile that lands there is coarse.
 A series whose kept context target has no negative value gets its point forecast and every
 quantile clipped at 0 (`clip_nonnegative=True`, the default, as Chronos-3's `clip_nonnegative`;
 `False` turns it off). Where the truth is non-negative this cannot raise the quantile loss: a
-quantile below 0 moved to 0 stays at or below the truth, and its loss falls. On fev-bench's
-10-task suite with the v1.2 weights it lowered SQL by 0.07% (ratio 0.9993, window interval 0.9989
-to 0.9996), and no task got worse (tabsil-research, `studies/v2/2026-12-forecast-recipe/`, check
-C7).
+quantile below 0 moved to 0 stays at or below the truth, and its loss falls. The rule reads the
+kept context only, after filling: a negative value older than `max_context_length` rows does not
+stop the clipping. With `point_forecast="mean"` the point is the mean clipped at 0, which is at
+most the mean of the clipped distribution; the measurement below is of the median point. On
+fev-bench's 10-task suite with the v1.2 weights it lowered SQL by 0.07% (ratio 0.9993, window
+interval 0.9989 to 0.9996), and no task got worse (tabsil-research,
+`studies/v2/2026-12-forecast-recipe/`, check C7). There every series' kept context was
+non-negative, so the measurement does not test which series the rule picks.
 """
 
 from __future__ import annotations

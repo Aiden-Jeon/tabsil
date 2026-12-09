@@ -110,10 +110,17 @@ def test_eval_suite_fev_runs_the_benchmark_with_the_forecaster(tmp_path, monkeyp
     assert seen["out_dir"] == out / "fev"
     forecaster = seen["forecaster"]
     assert isinstance(forecaster, TabSilForecaster) and forecaster.max_context_length == 64
+    assert forecaster.clip_nonnegative  # the forecaster's default
     assert (forecaster.n_estimators, forecaster.random_state, forecaster.device) == (2, 3, "cpu")
     printed = capsys.readouterr().out
     assert "task mean SQL" in printed and "Elo (Seasonal Naive = 1000)" in printed
     assert "TabSil time 1s, total 2s" in printed
+    # `--no-clip-nonnegative` reaches the forecaster
+    script.main(["--suite", "fev", "--datasets", "ecdc_ili", "--fev-windows", "2",
+                 "--out-dir", str(tmp_path / "eval-raw"), "--regressor-path", model,
+                 "--device", "cpu", "--no-clip-nonnegative"])  # fmt: skip
+    assert seen["forecaster"].clip_nonnegative is False
+    assert "clip at 0 False" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="regressor-path"):
         script.main(args)
     # a window count below 1 is refused with the arguments, before the model is loaded and the

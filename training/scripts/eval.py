@@ -96,8 +96,10 @@ with the `--regressor-path` model on every rolling window, scored with fev's SQL
 an Elo pool (Seasonal Naive = 1000) with the per-window results fm-agent-bench recorded for 7
 methods. Our Seasonal Naive is recomputed on the same windows and must match those. `--datasets`
 picks tasks, `--fev-windows N` only the last N windows of each (a quick check; the task-mean Elo
-pool then drops out). A failed series, window or task stops the run (nothing is imputed). Results go
-to `<out-dir>/fev/`.
+pool then drops out). `--no-clip-nonnegative` turns off the forecaster's clipping at 0
+(`clip_nonnegative`, on by default; the fev snapshots in `docs/task-results.md` are from before
+it, and the run logs the setting). A failed series, window or task stops the run (nothing is
+imputed). Results go to `<out-dir>/fev/`.
 
   $RUN --no-dev --extra fev --group arena-dev python $EVAL --suite fev \
     --regressor-path hf://aiden-jeon/tabsil@v1 --datasets ecdc_ili --fev-windows 2
@@ -301,6 +303,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="fev: context rows per series (default: TabSilForecaster's, 4096; 0: up to the"
         " supported size)",
+    )
+    parser.add_argument(
+        "--no-clip-nonnegative",
+        dest="clip_nonnegative",
+        action="store_false",
+        help="fev: do not clip the forecasts at 0 of series whose kept context has no negative"
+        " value (TabSilForecaster's clip_nonnegative, on by default; the snapshots in"
+        " docs/task-results.md are from before it)",
     )
     parser.add_argument(
         "--adbench-splits",
