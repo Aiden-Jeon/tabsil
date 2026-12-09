@@ -42,6 +42,9 @@ Registered priors (`PRIOR_TYPES`; the five after `graph_scm` are its variants):
 - `graph_scm_sorted_mix`: `graph_scm_hicard_missing` with half of its regression tables sorted
   splits and its classification tables unchanged, for a short fine-tuning that asks whether a
   share of such tables gives the forecaster a gain without costing ordinary tables
+- `graph_scm_series_mix`: `graph_scm_hicard_missing` with a quarter of its regression tables sorted
+  splits and a quarter synthetic series in the forecaster's columns (`transforms.series`), read
+  against `graph_scm_sorted_mix` for what the series add at the same share of forecasting tables
 - `real_tables`: subsamples of the OpenML tables of a pinned corpus with their own targets, through
   the preprocessing of one inference member (`real_tables`); it continues a model and takes the
   regression borders of its start checkpoint
@@ -88,6 +91,7 @@ PRIOR_TYPES: dict[str, str] = {
     "graph_scm_base_realism": "tabsil_train.priors.graph_scm.variants:BASE_REALISM",
     "graph_scm_task_probe": "tabsil_train.priors.graph_scm.variants:TASK_PROBE",
     "graph_scm_sorted_mix": "tabsil_train.priors.graph_scm.variants:SORTED_MIX",
+    "graph_scm_series_mix": "tabsil_train.priors.graph_scm.variants:SERIES_MIX",
     "real_tables": "tabsil_train.priors.real_tables",
 }
 # old name -> current name, accepted when reading older training runs whose params still use it

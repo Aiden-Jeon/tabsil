@@ -10,6 +10,9 @@ the v1 training data) with some of its options turned on, at fixed values. Each 
   every stage
 - `TASK_PROBE` (`graph_scm_task_probe`): `HICARD_MISSING` with every table task-shaped, for a
   short fine-tuning that asks whether such tables move a task metric
+- `SORTED_MIX` (`graph_scm_sorted_mix`): half of the regression tables sorted splits
+- `SERIES_MIX` (`graph_scm_series_mix`): a quarter of the regression tables sorted splits and a
+  quarter synthetic series in the forecaster's columns
 
     TrainConfig(prior_type="graph_scm_hicard_missing")
 
@@ -223,4 +226,33 @@ SORTED_MIX = Variant(
     }
 )
 
-__all__ = ["BASE_REALISM", "HICARD_MISSING", "REALISM", "SORTED_MIX", "TASK_PROBE", "Variant"]
+# ---------------------------------------------------------------------------
+# graph_scm_series_mix
+# ---------------------------------------------------------------------------
+# Graph SCM prior in which half of the regression tables are forecasting tables, half of those
+# sorted splits and half synthetic series in the forecaster's columns (prior axis,
+# `prior_type="graph_scm_series_mix"`): arm (ii) of the forecast-prior study of tabsil-research
+# (`studies/v2/2026-12-forecast-prior/plan.md`), read against `graph_scm_sorted_mix` at the same
+# share of forecasting tables, so that the difference is what the series add over sorted splits.
+#
+# It is `graph_scm_hicard_missing` with `sorted_split_prob` 0.25 and `series_table_prob` 1/3 of the
+# tables left unsorted (`transforms.SeriesTable`), so that about a quarter of the regression tables
+# are each kind and half are ordinary. Classification tables are unchanged, as in
+# `graph_scm_sorted_mix`. The regression borders are the base prior's.
+SERIES_MIX = Variant(
+    {
+        **HICARD_MISSING.OPTIONS,
+        "sorted_split_prob": 0.25,
+        "series_table_prob": 1.0 / 3.0,
+    }
+)
+
+__all__ = [
+    "BASE_REALISM",
+    "HICARD_MISSING",
+    "REALISM",
+    "SERIES_MIX",
+    "SORTED_MIX",
+    "TASK_PROBE",
+    "Variant",
+]

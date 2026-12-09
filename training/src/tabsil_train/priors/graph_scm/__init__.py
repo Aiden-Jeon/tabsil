@@ -57,6 +57,10 @@ They rearrange a finished table, so they run last in step 2:
 - `outlier_table_prob` (`transforms.OutlierTable`, classification): data rows with hidden
   anomalies labeled 0 and reference rows labeled 1 in the train rows, data rows with their true
   label in the eval rows
+- `series_table_prob` (`transforms.SeriesTable`, regression): a regression table that is not a
+  sorted split is replaced, with this probability, by a synthetic series in the forecaster's own
+  columns (`transforms.series`). It runs after every other transform, missing values included, so
+  the table is the forecaster's form. The regression borders are not drawn with it either
 
 Regression target scaling, off by default: with `target_train_rows`
 (`transforms.TrainRowTargetScale`, a training config field like `filter_unpredictable`), the
@@ -93,6 +97,7 @@ from tabsil_train.priors.transforms import (
     Missing,
     OutlierTable,
     Relabel,
+    SeriesTable,
     SortedSplit,
     StructuredMissing,
     TrainRowTargetScale,
@@ -163,6 +168,7 @@ class GraphSCMPrior:
         reject_trivial_prob: float = 0.0,
         sorted_split_prob: float = 0.0,
         outlier_table_prob: float = 0.0,
+        series_table_prob: float = 0.0,
     ) -> None:
         self._task = task
         self.min_train_rows = MIN_TRAIN_ROWS[task]
@@ -236,11 +242,16 @@ class GraphSCMPrior:
                 )
             )
         self.realism = tuple(realism)
+        # Series tables replace a finished table, after the missing values (the module docstring)
+        series = (
+            [SeriesTable(series_table_prob)] if series_table_prob and not classification else []
+        )
+        self.series = tuple(series)
         self.pipeline = Pipeline(
             generator,
             rng=self.rng,
             hyperparameters=hyperparameters,
-            transforms=[*self._accept, *realism, self._missing],
+            transforms=[*self._accept, *realism, self._missing, *series],
             max_attempts=MAX_ATTEMPTS,
         )
 
@@ -318,7 +329,7 @@ REALISM_FIELDS = (
 )
 # Task-shaped tables, off by default (module docstring). Fixed by a variant, like REALISM_FIELDS.
 # They change y, but the regression borders are not drawn with them
-TASK_FIELDS = ("sorted_split_prob", "outlier_table_prob")
+TASK_FIELDS = ("sorted_split_prob", "outlier_table_prob", "series_table_prob")
 # The MCAR missing values (step 3; x only). missing_dataset_prob is a training config field; a
 # variant may fix it and the rates instead (then the config value is not used)
 MISSING_FIELDS = ("missing_dataset_prob", "max_missing_rate", "min_missing_rate")
