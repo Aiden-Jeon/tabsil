@@ -51,7 +51,7 @@ Both average an ensemble of 8 preprocessing members (column subsets, four numeri
 
 ### Forecasting
 
-(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`). On fev-bench the 1.5 weights score below the v1.2 weights (SQL Elo 1507 against 1583, [docs/task-results.md](docs/task-results.md#forecasting-fev-bench)), so from tabsil 0.2.3 `TabSilForecaster()` downloads the v1.2 weights; with 0.2.2 pass them as `TabSilForecaster("aiden-jeon/tabsil@v1.2")`. `TabSilForecaster("aiden-jeon/tabsil-1-5@v1.5")` uses the 1.5 weights.
+(tabsil ≥ 0.1.2) Zero-shot, as TabPFN-TS: each time step is a row of time features (index, calendar, FFT-detected seasonality; no lags), and the quantiles come from the regressor. Each series is fit on its last 4,096 rows (`max_context_length`). On fev-bench the 1.5 weights score below the v1.2 weights (SQL Elo 1507 against 1583, [docs/task-results.md](docs/task-results.md#forecasting-fev-bench)), so from tabsil 0.2.3 `TabSilForecaster()` downloads the v1.2 weights; with 0.2.2 pass them as `TabSilForecaster("aiden-jeon/tabsil@v1.2")`. `TabSilForecaster("aiden-jeon/tabsil-1-5@v1.5")` uses the 1.5 weights. The forecasts of a series whose kept context has no negative value are clipped at 0 (`clip_nonnegative=False` turns it off; `eval.py --suite fev --no-clip-nonnegative`).
 
 ```python
 from tabsil import TabSilForecaster

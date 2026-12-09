@@ -47,6 +47,18 @@ median of that distribution (`point_forecast="median"`, the forecast MASE and fe
 assume) or the regressor's mean (`"mean"`, `TabSilRegressor.predict`). The two outermost buckets
 of TabSil's borders are wide (z beyond about ±4.3, up to ±22.6 of the context target), so a
 quantile that lands there is coarse.
+
+A series whose kept context target has no negative value gets its point forecast and every
+quantile clipped at 0 (`clip_nonnegative=True`, the default, as Chronos-3's `clip_nonnegative`;
+`False` turns it off). Where the truth is non-negative this cannot raise the quantile loss: a
+quantile below 0 moved to 0 stays at or below the truth, and its loss falls. The rule reads the
+kept context only, after filling: a negative value older than `max_context_length` rows does not
+stop the clipping. With `point_forecast="mean"` the point is the mean clipped at 0, which is at
+most the mean of the clipped distribution; the measurement below is of the median point. On
+fev-bench's 10-task suite with the v1.2 weights it lowered SQL by 0.07% (ratio 0.9993, window
+interval 0.9989 to 0.9996), and no task got worse (tabsil-research,
+`studies/v2/2026-12-forecast-recipe/`, check C7). There every series' kept context was
+non-negative, so the measurement does not test which series the rule picks.
 """
 
 from __future__ import annotations
@@ -187,7 +199,7 @@ def _fill(frame: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
 
 class TabSilForecaster:
     """Zero-shot forecasting with TabSil regression (module docstring for the features, context
-    handling and quantiles).
+    handling, quantiles and the clipping at 0 of `clip_nonnegative`).
 
     `model` and `borders` are given as for `TabSilRegressor` (None: the forecaster's default
     weights, `tabsil.recipe.HUB_REPOS["forecast"]`, the v1.2 weights; a Hub repo id such as
@@ -207,6 +219,7 @@ class TabSilForecaster:
         *,
         max_context_length: int | None = DEFAULT_MAX_CONTEXT_LENGTH,
         point_forecast: str = "median",
+        clip_nonnegative: bool = True,
         n_estimators: int | None = None,
         device: str = "cpu",
         random_state: int = 0,
@@ -234,6 +247,7 @@ class TabSilForecaster:
         self.borders = borders
         self.max_context_length = int(max_context_length)
         self.point_forecast = point_forecast
+        self.clip_nonnegative = bool(clip_nonnegative)
         self.n_estimators = n_estimators
         self.device = device
         self.random_state = random_state
@@ -375,4 +389,8 @@ class TabSilForecaster:
             )
         quantiles = bucket_quantiles(log_probs, borders, [*levels, 0.5])
         point = mean if self.point_forecast == "mean" else quantiles[:, -1]
-        return np.asarray(point, dtype=float), quantiles[:, :-1]
+        point, quantiles = np.asarray(point, dtype=float), quantiles[:, :-1]
+        if self.clip_nonnegative and y.min() >= 0:
+            # a context without a negative value: no forecast below 0 (module docstring)
+            point, quantiles = np.maximum(point, 0.0), np.maximum(quantiles, 0.0)
+        return point, quantiles

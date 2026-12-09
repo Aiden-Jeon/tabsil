@@ -35,12 +35,14 @@ def run_fev(args: argparse.Namespace, out_dir: Path, use_mlflow: bool) -> None:
         n_estimators=args.n_estimators,
         device=args.device,
         random_state=args.seed,
+        clip_nonnegative=args.clip_nonnegative,
         **context,
     )
     windows = "all" if args.fev_windows is None else args.fev_windows
     print(
         f"fev: tasks {tasks or list(fevbench.TASKS)}, windows {windows},"
-        f" context {forecaster.max_context_length}, device {args.device}",
+        f" context {forecaster.max_context_length}, clip at 0 {forecaster.clip_nonnegative},"
+        f" device {args.device}",
         flush=True,
     )
     if use_mlflow:
@@ -52,6 +54,7 @@ def run_fev(args: argparse.Namespace, out_dir: Path, use_mlflow: bool) -> None:
                 "n_estimators": args.n_estimators
                 or default_inference(model, "regression")["n_estimators"],
                 "max_context_length": forecaster.max_context_length,
+                "clip_nonnegative": forecaster.clip_nonnegative,
                 "fev_windows": windows,
                 "fev_tasks": ",".join(tasks or fevbench.TASKS),
             }
