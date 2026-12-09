@@ -63,6 +63,35 @@ def test_mean_point_forecast_is_the_regressor_mean():
     assert not np.allclose(median["predictions"], mean["predictions"])
 
 
+def _non_negative_context(length: int = 60) -> pd.DataFrame:
+    """One series of counts that are mostly 0, so that unclipped lower quantiles go below 0."""
+    rng = np.random.default_rng(1)
+    y = np.where(rng.random(length) < 0.7, 0.0, rng.integers(1, 6, length).astype(float))
+    ts = pd.date_range("2024-01-01", periods=length, freq="D")
+    return pd.DataFrame({"item_id": "s0", "timestamp": ts, "target": y})
+
+
+@pytest.mark.parametrize("point_forecast", ["median", "mean"])
+def test_a_non_negative_context_is_clipped_at_zero(point_forecast):
+    context = _non_negative_context()
+    columns = ["predictions", *LEVELS]
+    clipped = _forecaster(point_forecast=point_forecast).fit(context).predict(8)[columns]
+    raw = _forecaster(point_forecast=point_forecast, clip_nonnegative=False).fit(context)
+    raw = raw.predict(8)[columns]
+    assert (raw.to_numpy() < 0).any()  # the case the clipping is for
+    np.testing.assert_array_equal(clipped.to_numpy(), np.maximum(raw.to_numpy(), 0.0))
+    assert (np.diff(clipped[LEVELS].to_numpy(), axis=1) >= -1e-9).all()
+
+
+def test_a_context_with_a_negative_value_is_not_clipped():
+    context = _non_negative_context()
+    context.loc[10, "target"] = -1.0
+    columns = ["predictions", *LEVELS]
+    default = _forecaster().fit(context).predict(8)[columns]
+    raw = _forecaster(clip_nonnegative=False).fit(context).predict(8)[columns]
+    pd.testing.assert_frame_equal(default, raw)
+
+
 def test_same_seed_gives_the_same_forecast():
     context = _context()
     a = _forecaster(random_state=3).fit(context).predict(4)
