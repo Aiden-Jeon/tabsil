@@ -173,12 +173,14 @@ def default_context(task: str) -> dict:
 
 
 def with_caller_kwargs(defaults: dict, kwargs: dict) -> dict:
-    """The estimator arguments: `defaults` (`inference_kwargs`) with the caller's `kwargs` in their
-    place. A caller's `max_context_rows` without a `context_threshold` applies above its own size
-    (`context_threshold=None`): the package's threshold belongs to the package's cap."""
+    """The estimator arguments: `defaults` (`inference_kwargs`, or `default_context`) with the
+    caller's `kwargs` in their place. A caller's `max_context_rows` without a `context_threshold`
+    applies above its own size: the package's threshold belongs to the package's cap, so it is
+    left out (the ensemble's default, None). `training/scripts/eval.py --max-context-rows` goes
+    through here too."""
     out = {**defaults, **kwargs}
     if "max_context_rows" in kwargs and "context_threshold" not in kwargs:
-        out["context_threshold"] = None
+        out.pop("context_threshold", None)
     return out
 
 

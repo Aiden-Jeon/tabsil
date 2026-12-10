@@ -47,7 +47,9 @@ y_pred = reg.predict(X_test)
 
 Both average an ensemble of 8 preprocessing members (column subsets, four numeric transforms, count columns for high-cardinality categories). `fit` runs the training rows through the model once, so `predict` runs only the test rows.
 
-(tabsil ≥ 0.2.3) On a table with more than 50,000 (regression) or 200,000 (classification) training rows, each member reads its own subset of 50,000 rows, so the 8 members together cover up to 8 times as many; smaller tables predict as before. (In 0.2.3 a classification member read 200,000; 50,000 was as accurate on the 8 BeyondArena tables measured and is about 4 times faster.) `max_context_rows=None` gives every member every row, and `max_context_rows=<n>` sets another size, which then applies above that many rows. The members' preprocessing runs in threads (`n_jobs`, the same values), and a table of up to 10,000,000 training rows is supported (a 10M × 500 table fits and predicts in about 3.5 minutes on one H100).
+(tabsil ≥ 0.2.3) On a table with more than 50,000 (regression) or 200,000 (classification) training rows, each member reads its own subset of that many rows, so the 8 members together cover up to 8 times as many; smaller tables predict as before. `max_context_rows=None` gives every member every row, and `max_context_rows=<n>` sets another size.
+
+(tabsil ≥ 0.2.4) Above 200,000 training rows a classification member reads 50,000 rows instead of 200,000: as accurate on the 8 BeyondArena tables measured, and about 4 times faster. A `max_context_rows=<n>` of the caller applies above that many rows. The members' preprocessing runs in threads (`n_jobs`, the same values; at most the CPUs the process may use, and fewer members at once on very large contexts or test sets), and a table of up to 10,000,000 training rows is supported (a 10M × 500 table fits and predicts in about 3.5 minutes on one H100).
 
 (tabsil ≥ 0.2.3) `text_features="tfidf"` replaces free-text columns by TF-IDF features; it is off by default. On BeyondArena's 16 datasets with text columns it lowers the error by a tenth (geometric mean ratio 0.895) and takes 2.7 times as long.
 

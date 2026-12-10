@@ -1,6 +1,8 @@
 """Preprocessing member ensemble (`EnsembleClassifier`·`EnsembleRegressor`) and TabSil inference
 class tests, run on a tiny randomized `ColumnRowTransformer`."""
 
+import contextlib
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -628,19 +630,20 @@ def test_test_row_predictions_do_not_depend_on_the_other_test_rows(table, chunke
     assert (clf.contexts_ is not None) == train_context
     # The model inputs of a test row are the same bits alone, in another order or next to a copy
     for est in (clf, reg):
-        inputs = {
-            name: est._test_inputs(rows)
-            for name, rows in {
-                "full": X[60:],
-                "alone": X[60:61],
-                "reversed": X[60:].iloc[::-1],
-                "twin": pd.concat([X[60:61], X[60:]]),
-            }.items()
-        }
-        for i in range(len(est.preprocessors_)):
-            full, alone, rev, twin = (get(i) for get in inputs.values())
-            for same in (alone[0], full[0]), (twin[1:], full), (rev[::-1], full):
-                np.testing.assert_array_equal(*same)  # NaN cells (missing) compare equal
+        with contextlib.ExitStack() as stack:
+            inputs = {
+                name: stack.enter_context(est._test_inputs(rows))
+                for name, rows in {
+                    "full": X[60:],
+                    "alone": X[60:61],
+                    "reversed": X[60:].iloc[::-1],
+                    "twin": pd.concat([X[60:61], X[60:]]),
+                }.items()
+            }
+            for i in range(len(est.preprocessors_)):
+                full, alone, rev, twin = (get(i) for get in inputs.values())
+                for same in (alone[0], full[0]), (twin[1:], full), (rev[::-1], full):
+                    np.testing.assert_array_equal(*same)  # NaN cells (missing) compare equal
     # So predictions differ only by float32 rounding, which depends on the batch shape (up to
     # about 2e-6 on this tiny random model, more with the row-chunked forward); a
     # position-dependent identifier changed them by 1e-3 to 4e-2

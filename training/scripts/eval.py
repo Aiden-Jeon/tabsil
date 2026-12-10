@@ -66,7 +66,7 @@ one row per class, drawn with `--seed`, the same rows for every member). `--max-
 splits by their original training row count.
 
 Large tables: the ensembles get the package's default context, as `TabSilClassifier` and
-`TabSilRegressor` do (`tabsil.recipe.default_context`, tabsil 0.2.3): on a table with more than
+`TabSilRegressor` do (`tabsil.recipe.default_context`, tabsil 0.2.4): on a table with more than
 50,000 (regression) or 200,000 (classification) training rows each member reads its own subset of
 50,000 rows; smaller tables are not changed. `--max-context-rows` sets another size (one number
 for both tasks, or `regression=30000,classification=0` for the tasks named) and
@@ -198,6 +198,7 @@ from tabsil.recipe import (
     default_context,
     default_inference,
     resolve_member_kinds,
+    with_caller_kwargs,
 )
 from tabsil_train.benchmarks.tabular import amlb as bm
 from tabsil_train.benchmarks.tabular import uncertainty as unc
@@ -656,7 +657,7 @@ def context_options(args: argparse.Namespace) -> dict[str, dict]:
     each member its own 50,000 rows, for classification above 200,000 training rows), which
     `TabSilClassifier` and `TabSilRegressor` use, with the parts `--max-context-rows` and
     `--context-sampling` give in their place (a `--max-context-rows` cap applies above its own
-    size, as a caller's `max_context_rows` does in `tabsil.recipe.with_caller_kwargs`). A task
+    size: `tabsil.recipe.with_caller_kwargs`, as for a caller's `max_context_rows`). A task
     without a cap (`--max-context-rows 0`) has no arguments: the ensemble's own default, every
     member reads every row."""
     given = getattr(args, "max_context_rows", None) or {}
@@ -665,8 +666,7 @@ def context_options(args: argparse.Namespace) -> dict[str, dict]:
     for task in TASK_NAMES:
         context = default_context(task)
         if task in given:
-            context["max_context_rows"] = given[task]
-            context.pop("context_threshold", None)
+            context = with_caller_kwargs(context, {"max_context_rows": given[task]})
         if sampling is not None:
             context["context_sampling"] = sampling
         out[task] = context if context["max_context_rows"] is not None else {}
@@ -690,15 +690,19 @@ def inference_options(args: argparse.Namespace, suite: str | None = None) -> dic
     return out
 
 
+def member_rows(context: dict) -> int | None:
+    """The training rows one member reads at most with the context arguments `context`
+    (`context_options`; None: every row). Below its threshold a table keeps every row, so a task
+    with a threshold reads at most that many."""
+    return context.get("context_threshold") or context.get("max_context_rows")
+
+
 def context_cap(args: argparse.Namespace) -> int | None:
     """The training rows one fit's members keep at most (`--subsample-train-rows`, and the context
     cap of the task with the larger one, `context_options`; None: all), for the queue's cost order
     and host memory estimate (an upper bound across the tasks: below its threshold a table keeps
     every row, so a task with a threshold keeps at most that many)."""
-    caps = [
-        context.get("context_threshold") or context.get("max_context_rows")
-        for context in context_options(args).values()
-    ]
+    caps = [member_rows(context) for context in context_options(args).values()]
     per_task = None if any(cap is None for cap in caps) else max(caps)
     given = [c for c in (getattr(args, "subsample_train_rows", None), per_task) if c is not None]
     return min(given) if given else None
@@ -830,19 +834,20 @@ def arena_suite(name: str):
 def arena_limits(models: dict, args: argparse.Namespace, caps: dict | None = None) -> dict:
     """Limits of the splits to run per problem type. A task without a checkpoint
     (classification / regression) is left out (imputed). Sizes are TabSil's supported size
-    (`tabsil.recipe.SUPPORTED_SIZE`; for a task without per-member contexts, `--max-context-rows
-    0`, the rows of a context read whole, `WHOLE_CONTEXT_ROWS`), the class count is what the
-    model takes (`max_classes_of`: the output count; column_row_transformer groups label
-    embeddings up to `MAX_CLASSES`). Tasks
-    with a columns-per-member cap (`caps`, per task; `--max-features-per-member` if not given)
-    have no feature limit."""
+    (`tabsil.recipe.SUPPORTED_SIZE`; for a task whose members may read more than
+    `WHOLE_CONTEXT_ROWS` rows each, the rows of a context read whole: `--max-context-rows 0`, or
+    a cap or threshold above it, `member_rows`), the class count is what the model takes
+    (`max_classes_of`: the output count; column_row_transformer groups label embeddings up to
+    `MAX_CLASSES`). Tasks with a columns-per-member cap (`caps`, per task;
+    `--max-features-per-member` if not given) have no feature limit."""
     from tabsil_train.benchmarks.tabular.arena import ModelLimits
 
     limits = {}
     contexts = context_options(args)
     for task, (model, _) in models.items():
         size = dict(SUPPORTED_SIZE)
-        if not contexts.get(task):  # no per-member contexts: every member reads every row
+        rows = member_rows(contexts.get(task, {}))
+        if rows is None or rows > WHOLE_CONTEXT_ROWS:  # a member may read more than a context
             size["max_train_rows"] = WHOLE_CONTEXT_ROWS
         if args.max_train_rows is not None:
             size["max_train_rows"] = args.max_train_rows

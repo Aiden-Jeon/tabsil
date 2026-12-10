@@ -402,6 +402,14 @@ def test_eval_script_limits_follow_the_supported_size():
     limits = script.arena_limits({"classification": (clf, None), "regression": (reg, "b")}, whole)
     assert limits["regression"] == arena.ModelLimits(WHOLE_CONTEXT_ROWS, features)
     assert limits["binary"].max_train_rows == rows
+    # the limit follows the rows a member may read, not whether there is a cap: a cap above a
+    # whole context's rows keeps that limit, one at or below it gets the supported size
+    for cap, want in ((5_000_000, WHOLE_CONTEXT_ROWS), (WHOLE_CONTEXT_ROWS, rows), (30_000, rows)):
+        given = argparse.Namespace(
+            max_train_rows=None, max_features=None, max_context_rows={"regression": cap}
+        )
+        limits = script.arena_limits({"regression": (reg, "b")}, given)
+        assert limits["regression"].max_train_rows == want, cap
     only = script.arena_limits(
         {"regression": (reg, "b")}, argparse.Namespace(max_train_rows=2048, max_features=None)
     )
