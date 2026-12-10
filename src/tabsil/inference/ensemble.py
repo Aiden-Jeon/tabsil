@@ -43,8 +43,9 @@ before the move.
   column is a categorical column of codes. The text feature columns do not count toward
   `max_one_hot_width`, so the one-hot choices are those of the table without its text columns
 - (with `max_context_rows`, off by default here; `TabSilClassifier` and `TabSilRegressor` set
-  200,000 and 50,000 rows, `"per_member"`) on tables with more training rows than that, each
-  member's context (the training rows it fits its preprocessing on and reads at prediction) is
+  50,000 rows, `"per_member"`, and for classification `context_threshold` 200,000) on tables with
+  more training rows than `context_threshold` (None: than `max_context_rows`), each member's
+  context (the training rows it fits its preprocessing on and reads at prediction) is
   that many rows: `context_sampling="shared"` draws one random subset for every member,
   `"per_member"` gives each member its own, from one shuffled row order taken in consecutive
   slices with wrap-around, so every training row is in about the same number of members (the rule
@@ -81,6 +82,11 @@ Choices for the regression prediction (the mean):
 from __future__ import annotations
 
 import contextlib
+import math
+import os
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -128,9 +134,11 @@ def context_rows(
     max_rows: int | None,
     sampling: str,
     rng: np.random.Generator,
+    threshold: int | None = None,
 ) -> list[np.ndarray | None]:
     """Each member's context: sorted training-row positions, or None for all rows (at most
-    `max_rows` rows, or no cap).
+    `max_rows` rows, or no cap). The cap applies to tables with more than `threshold` training
+    rows (None: `max_rows`); a table at or below it keeps every row in every member.
 
     `"shared"`: one random subset for every member. `"per_member"`: one random row order, member i
     taking positions i·max_rows to (i + 1)·max_rows − 1 of it, wrapping around (distinct rows within
@@ -141,7 +149,8 @@ def context_rows(
         raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {sampling}")
     if max_rows is not None and max_rows < 1:
         raise ValueError(f"max_context_rows must be at least 1: {max_rows}")
-    if max_rows is None or n_rows <= max_rows:
+    _check_threshold(max_rows, threshold)
+    if max_rows is None or n_rows <= (max_rows if threshold is None else threshold):
         return [None] * n_members
     order = rng.permutation(n_rows)
     if sampling == "shared":
@@ -155,6 +164,60 @@ def context_rows(
             rows = _with_every_class(rows, labels, rng)
         out.append(rows)
     return out
+
+
+# cgroup v2, then v1 (quota and period): the CPU time this container may use (`available_cpus`)
+CGROUP_CPU_FILES = (
+    "/sys/fs/cgroup/cpu.max",
+    "/sys/fs/cgroup/cpu/cpu.cfs_quota_us",
+    "/sys/fs/cgroup/cpu/cpu.cfs_period_us",
+)
+
+
+def available_cpus(
+    environ: dict[str, str] | None = None, files: tuple[str, str, str] = CGROUP_CPU_FILES
+) -> int:
+    """The CPUs this process may use, for the default thread count of the members' preprocessing
+    (`n_jobs=None`): the CPUs it may run on (`os.sched_getaffinity` where available, else
+    `os.cpu_count`), at most the container's CPU quota (cgroup v2 `cpu.max`, or v1's quota and
+    period, rounded up), and at most `OMP_NUM_THREADS` when that is set (a process given a share
+    of the CPUs, as `training/scripts/eval.py` gives its shard workers). At least 1."""
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except AttributeError:  # macOS
+        cpus = os.cpu_count() or 1
+    quota = _cgroup_cpu_quota(files)
+    if quota is not None:
+        cpus = min(cpus, quota)
+    omp = (os.environ if environ is None else environ).get("OMP_NUM_THREADS", "")
+    first = omp.split(",")[0].strip()  # a list gives the threads per nesting level
+    if first.isdigit() and int(first) > 0:
+        cpus = min(cpus, int(first))
+    return max(1, cpus)
+
+
+def _cgroup_cpu_quota(files: tuple[str, str, str]) -> int | None:
+    """The container's CPU quota in CPUs, rounded up; None if unreadable or unlimited."""
+    v2, v1_quota, v1_period = files
+    try:
+        quota, _, period = Path(v2).read_text().strip().partition(" ")
+    except OSError:
+        try:
+            quota = Path(v1_quota).read_text().strip()
+            period = Path(v1_period).read_text().strip()
+        except OSError:
+            return None
+    if not (quota.isdigit() and period.strip().isdigit()) or int(period) == 0:
+        return None  # "max" (v2), or -1 (v1): no quota
+    return max(1, math.ceil(int(quota) / int(period)))
+
+
+def _check_threshold(max_rows: int | None, threshold: int | None) -> None:
+    """A context threshold is at least the cap: below the cap the contexts would be every row."""
+    if threshold is not None and max_rows is not None and threshold < max_rows:
+        raise ValueError(
+            f"context_threshold ({threshold}) must be at least max_context_rows ({max_rows})"
+        )
 
 
 def _with_every_class(rows: np.ndarray, labels: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -225,6 +288,15 @@ class _Base:
     train_context_device_bytes = 16 << 30
     # Test inputs and logits of the members predicted in one forward (`_iter_logits`)
     predict_batch_bytes = 2 << 30
+    # Inputs of the members preprocessed at once by the threads (`n_jobs`; `_members_at_once`),
+    # counted as float64 values (rows x columns x 8 bytes); the others wait. One member's
+    # preprocessing holds 3 to 10 times its input at its peak (the selected columns, float64
+    # intermediates, its output; 3.0 for "standard", 9.5 for "power" on a 20,000 x 100 table), so
+    # this bounds the threads' extra memory at about 20 GB. The 50,000-row contexts of large tables
+    # at 500 columns (0.2 GB each) run all 8 members at once, as measured (tabsil-research
+    # `studies/v1-5/2026-12-inference-speed`, A15); a 200,000 x 500 context runs 2 at once, and a
+    # 1,000,000 x 500 context or test set 1
+    preprocess_batch_bytes = 2 << 30
     # CUDA forwards whose row ICL attention (query rows x train rows, over the batch) is smaller
     # than this do not use cuDNN attention: it builds a plan for every new input shape (about
     # 0.2 s per forward on an H100, paid by every table), and it is faster than the other kernels
@@ -248,17 +320,29 @@ class _Base:
         categories: str = "codes",
         max_context_rows: int | None = None,
         context_sampling: str = "shared",
+        context_threshold: int | None = None,
         text_features: str | Any | None = None,
         text_features_indices: list[int] | None = None,
+        n_jobs: int | None = None,
     ) -> None:
         if context_sampling not in CONTEXT_SAMPLINGS:
             raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {context_sampling}")
         if max_context_rows is not None and max_context_rows < 1:
             raise ValueError(f"max_context_rows must be at least 1: {max_context_rows}")
-        # cap on the training rows of one member's context (None: all) and how the contexts are
-        # drawn (module docstring, `context_rows`)
+        _check_threshold(max_context_rows, context_threshold)
+        if n_jobs is not None and n_jobs < 1:
+            raise ValueError(f"n_jobs must be at least 1: {n_jobs}")
+        # cap on the training rows of one member's context (None: all), how the contexts are
+        # drawn, and the training-row count above which the cap applies (None: the cap; module
+        # docstring, `context_rows`)
         self.max_context_rows = max_context_rows
         self.context_sampling = context_sampling
+        self.context_threshold = context_threshold
+        # threads for the members' CPU preprocessing (None: the CPUs this process may use,
+        # `available_cpus`; 1: one member after another, without threads). At most one per
+        # member, and at most `preprocess_batch_bytes` of inputs at once (`_fit_members`,
+        # `_test_inputs`)
+        self.n_jobs = n_jobs
         if feature_subsampling not in FEATURE_SUBSAMPLINGS:
             raise ValueError(
                 f"feature_subsampling is one of {FEATURE_SUBSAMPLINGS}: {feature_subsampling}"
@@ -319,7 +403,13 @@ class _Base:
         stream (the members' seeds are drawn as without a cap)."""
         rng = np.random.default_rng([self.random_state, 0xC0])
         self.context_rows_ = context_rows(
-            labels, n_rows, n_members, self.max_context_rows, self.context_sampling, rng
+            labels,
+            n_rows,
+            n_members,
+            self.max_context_rows,
+            self.context_sampling,
+            rng,
+            getattr(self, "context_threshold", None),
         )
 
     def _member_rows(self, i: int, values: np.ndarray) -> np.ndarray:
@@ -348,17 +438,51 @@ class _Base:
                 feature_subset(X_num.shape[1], self.max_features_per_member, m.seed + 4)
                 for m in members
             ]
-        self.preprocessors_ = []
-        self.X_trains_ = []
-        for i, (m, cols) in enumerate(zip(members, self.feature_subsets_, strict=True)):
+
+        def fit_member(i: int) -> tuple[MemberPreprocessor, np.ndarray]:
+            m, cols = members[i], self.feature_subsets_[i]
             x, cat_ix = select_features(self._member_rows(i, X_num), self.cat_ix_, cols)
             # text feature columns do not count toward the one-hot width (module docstring)
             n_text_member = len(text_ix) if cols is None else int(np.isin(cols, text_ix).sum())
             prep = MemberPreprocessor(m, cat_ix, self.max_one_hot_width + n_text_member).fit(x)
-            self.preprocessors_.append(prep)
             # the transformed training rows do not change, so compute them once per member
             identifier = np.random.default_rng(m.seed + 2).standard_normal((x.shape[0], 1))
-            self.X_trains_.append(prep.transform(x, identifier))
+            return prep, prep.transform(x, identifier)
+
+        # the members are independent and seeded by themselves, so a pool of threads (`n_jobs`)
+        # gives the same preprocessors as one member after another
+        n = len(members)
+        rows = [len(X_num) if c is None else len(c) for c in self._member_contexts(n)]
+        widths = [X_num.shape[1] if c is None else len(c) for c in self.feature_subsets_]
+        largest = max(r * w for r, w in zip(rows, widths, strict=True))
+        at_once = self._members_at_once(n, largest * 8)
+        if at_once == 1:
+            done = [fit_member(i) for i in range(n)]
+        else:
+            pool = ThreadPoolExecutor(at_once)
+            try:
+                done = list(pool.map(fit_member, range(n)))
+            finally:
+                # after an error the members not started are dropped, and the running ones are
+                # waited for (at most `at_once`)
+                pool.shutdown(wait=True, cancel_futures=True)
+        self.preprocessors_ = [prep for prep, _ in done]
+        self.X_trains_ = [x for _, x in done]
+
+    def _member_contexts(self, n_members: int) -> list:
+        """Each member's context rows (`context_rows_`; None: every training row)."""
+        rows = getattr(self, "context_rows_", None)
+        return [None] * n_members if rows is None else list(rows)
+
+    def _threads(self) -> int:
+        """Threads for the members' preprocessing (`n_jobs`; None: `available_cpus`)."""
+        return getattr(self, "n_jobs", None) or available_cpus()
+
+    def _members_at_once(self, n_members: int, member_bytes: int) -> int:
+        """Members preprocessed at once: at most `_threads`, at most `n_members`, and as many
+        inputs of `member_bytes` (float64) as `preprocess_batch_bytes` holds; at least 1."""
+        fit = self.preprocess_batch_bytes // max(1, member_bytes)
+        return max(1, min(n_members, self._threads(), fit))
 
     def _model_targets(self, y: torch.Tensor) -> tuple[torch.Tensor, dict]:
         """The training-row targets for the model (1, train rows) and extra forward kwargs."""
@@ -374,29 +498,59 @@ class _Base:
         kinds = self.member_kinds
         return {"kind": kinds[self._kind_index(i) % len(kinds)], "categories": self.categories}
 
-    def _test_inputs(self, X: Any):
-        """A function `inputs(i)`: member i's model input columns of the test rows X (T, F_i)."""
+    @contextlib.contextmanager
+    def _test_inputs(self, X: Any) -> Iterator[Callable[[int], np.ndarray]]:
+        """A function `inputs(i)`, used inside the context: member i's model input columns of the
+        test rows X (T, F_i), asked for in member order.
+
+        With more than one thread (`n_jobs`), the members after the one asked for are prepared in
+        a pool of threads while the caller works on it: as many as `_members_at_once` allows for
+        the test rows (at least 1). Each member's inputs are dropped by the pool once returned,
+        so the pool holds at most that many members' inputs beyond the caller's. On exit, also
+        on an exception, the members not started are dropped and the running ones waited for."""
         X_test = apply_encoder(pd.DataFrame(self._apply_text(X)), self.cat_ix_, self.encoder_)
         # a test row's identifier depends on that row only (not on the batch or row order): a hash
         # of all its encoded values, hashed once and mixed with each member's seed
         hashes = row_hashes(X_test)
 
-        def inputs(i: int) -> np.ndarray:
+        def transform(i: int) -> np.ndarray:
             prep = self.preprocessors_[i]
             x_test, _ = select_features(X_test, self.cat_ix_, self.feature_subsets_[i])
             return prep.transform(x_test, row_identifier(hashes, prep.member.seed + 3))
 
-        return inputs
+        n = len(self.preprocessors_)
+        if n < 2 or self._threads() == 1:
+            yield transform
+            return
+        widths = [X_test.shape[1] if c is None else len(c) for c in self.feature_subsets_]
+        ahead = self._members_at_once(n - 1, len(X_test) * max(widths) * 8)
+        pool = ThreadPoolExecutor(ahead)
+        futures: dict[int, Future] = {}
+        submitted = 0
+
+        def inputs(i: int) -> np.ndarray:
+            nonlocal submitted
+            # members i to i + ahead are started (in order); i's result leaves the pool here
+            while submitted < min(n, i + 1 + ahead):
+                futures[submitted] = pool.submit(transform, submitted)
+                submitted += 1
+            future = futures.pop(i, None)
+            return transform(i) if future is None else future.result()
+
+        try:
+            yield inputs
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
 
     def _iter_inputs(self, X: Any, y_trains: list[np.ndarray]):
         """Per member (index, model input x (1, train + test rows, F), y_train (1, train rows))
         (prediction without a train context)."""
-        inputs = self._test_inputs(X)
-        for i, y_train in enumerate(y_trains):
-            x = np.concatenate([self.X_trains_[i], inputs(i)])
-            x = torch.as_tensor(x, dtype=torch.float32, device=self.device).unsqueeze(0)
-            y = torch.as_tensor(y_train, dtype=torch.float32, device=self.device).unsqueeze(0)
-            yield i, x, y
+        with self._test_inputs(X) as inputs:
+            for i, y_train in enumerate(y_trains):
+                x = np.concatenate([self.X_trains_[i], inputs(i)])
+                x = torch.as_tensor(x, dtype=torch.float32, device=self.device).unsqueeze(0)
+                y = torch.as_tensor(y_train, dtype=torch.float32, device=self.device).unsqueeze(0)
+                yield i, x, y
 
     def _device_model(self) -> nn.Module:
         return self.model.to(self.device).eval()
@@ -502,24 +656,25 @@ class _Base:
             yield from self._iter_logits_joint(X, y_trains)
             return
         model = self._device_model()
-        inputs = self._test_inputs(X)
         n_test = len(X)
-        for start, stop, context in self._device_contexts():
-            # members per forward: their test inputs and logits stay within `predict_batch_bytes`
-            per_member = n_test * (context.n_columns + PREDICT_OUTPUT_WIDTH) * 4
-            step = max(1, min(stop - start, self.predict_batch_bytes // max(1, per_member)))
-            for a in range(start, stop, step):
-                b = min(a + step, stop)
-                x = np.stack([inputs(i) for i in range(a, b)])
-                x = torch.as_tensor(x, dtype=torch.float32, device=self.device)
-                with self._forward_mode((b - a) * n_test * context.n_train):
-                    logits = model.forward_test(x, context.select(a - start, b - start)).float()
-                del x
-                # yielded outside autocast: the consumer's math (e.g. the regression mean matmul)
-                # runs in float32
-                for j in range(b - a):
-                    yield a + j, logits[j]
-                del logits
+        with self._test_inputs(X) as inputs:
+            for start, stop, context in self._device_contexts():
+                # members per forward: their test inputs and logits stay within
+                # `predict_batch_bytes`
+                per_member = n_test * (context.n_columns + PREDICT_OUTPUT_WIDTH) * 4
+                step = max(1, min(stop - start, self.predict_batch_bytes // max(1, per_member)))
+                for a in range(start, stop, step):
+                    b = min(a + step, stop)
+                    x = np.stack([inputs(i) for i in range(a, b)])
+                    x = torch.as_tensor(x, dtype=torch.float32, device=self.device)
+                    with self._forward_mode((b - a) * n_test * context.n_train):
+                        logits = model.forward_test(x, context.select(a - start, b - start)).float()
+                    del x
+                    # yielded outside autocast: the consumer's math (e.g. the regression mean
+                    # matmul) runs in float32
+                    for j in range(b - a):
+                        yield a + j, logits[j]
+                    del logits
 
     def _iter_logits_joint(self, X: Any, y_trains: list[np.ndarray]):
         # prediction without a train context: per member, the training and test rows together

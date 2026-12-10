@@ -24,7 +24,7 @@ used `standard` members only, no count columns and temperature 0.9).
 
 Large tables (`CONTEXT`, `default_context`): on a table with more than 50,000 (regression) or
 200,000 (classification) training rows, `TabSilClassifier` and `TabSilRegressor` give each member
-its own context of that many rows; smaller tables predict as without it. `max_context_rows=None`
+its own context of 50,000 rows; smaller tables predict as without it. `max_context_rows=None`
 turns it off.
 
 The non-size parts listed above (Fourier + ECDF encoder, gain-free q/k RMSNorm and the
@@ -66,9 +66,17 @@ STRUCTURE = {
     "n_inducing": 256,
     "n_cls": 4,
 }
-# Largest table TabSil is evaluated on (TabArena and BeyondArena skip larger splits). Same as the
-# TabPFN-3.5 recommended limits, since the row ICL and everything after it are the same
-SUPPORTED_SIZE = {"max_train_rows": 1_000_000, "max_features": 6_000}
+# Largest table TabSil is evaluated on (TabArena and BeyondArena skip larger splits). With the
+# per-member contexts (`CONTEXT`) a member reads at most 200,000 of the rows, so the rows above
+# that cost their conversion on the CPU only (tabsil-research `studies/v1-5/2026-12-inference-
+# speed`, A21): a synthetic 10,000,000 x 500 table fits and predicts in 204 s (regression) and
+# 203 s (classification) on one H100 node, with 141 GB of host memory, 163 s with the members'
+# preprocessing in threads (`n_jobs`, the default from 0.2.4; R6 of that study), and
+# BeyondArena's `amex_non_iid_1m` (1,000,350 rows) runs. A context read whole
+# (`WHOLE_CONTEXT_ROWS`: the forecaster, `max_context_rows=None`) keeps the TabPFN-3.5
+# recommended limit, since the row ICL and everything after it are the same
+SUPPORTED_SIZE = {"max_train_rows": 10_000_000, "max_features": 6_000}
+WHOLE_CONTEXT_ROWS = 1_000_000
 
 
 # ---------------------------------------------------------------------------
@@ -132,26 +140,49 @@ def default_inference(model: nn.Module, task: str) -> dict:
 # error ratio 0.966 (95% interval 0.938 to 0.985), lower on 14 and higher on 3; regression 0.927
 # (lower on 9 of 9), classification 0.993; 0.44 of the fit and predict time. Tables below the
 # sizes predict as before (TabArena-Lite Elo is the same to the last digit). The sizes are the
-# package's and apply to whatever weights are loaded; only the 1.5 weights were measured
+# package's and apply to whatever weights are loaded; only the 1.5 weights were measured.
+# Classification above `context_threshold` (200,000 rows) gives each member 50,000 rows, not
+# 200,000 (tabsil-research `studies/v1-5/2026-12-inference-speed`, A14): on the 8 BeyondArena
+# classification datasets above 200,000 rows, 1,990 s of fit and predict against 8,155 s at
+# 200,000 per member, error ratio 1.001 (lower on 4, higher on 4); a synthetic 10M x 500 table in
+# 203 s against 1,324 s on one H100. Classification tables of 50,000 to 200,000 rows keep every row
 CONTEXT = {
-    "max_context_rows": {"classification": 200_000, "regression": 50_000},
+    "max_context_rows": {"classification": 50_000, "regression": 50_000},
+    "context_threshold": {"classification": 200_000, "regression": None},
     "context_sampling": "per_member",
 }
 
 
 def default_context(task: str) -> dict:
     """The context arguments `TabSilClassifier` / `TabSilRegressor` get for `task` on large tables
-    (`CONTEXT`): `{"max_context_rows", "context_sampling"}`, arguments of `EnsembleClassifier` /
-    `EnsembleRegressor`.
+    (`CONTEXT`): `{"max_context_rows", "context_sampling"}` and, where the cap applies above
+    another size, `"context_threshold"`; arguments of `EnsembleClassifier` / `EnsembleRegressor`.
 
     They are the same for any weights and are not read from the settings saved with them
     (`default_inference`): config.json holds one `inference` entry for both tasks, and the sizes
     differ by task. For weights that need another size the caller passes `max_context_rows`
     (None: no cap)."""
-    return {
+    out = {
         "max_context_rows": CONTEXT["max_context_rows"][task],
         "context_sampling": CONTEXT["context_sampling"],
     }
+    # only where it differs from the cap, so a task without one has the arguments it had before
+    # (the harness's cache keys hold them)
+    if CONTEXT["context_threshold"][task] is not None:
+        out["context_threshold"] = CONTEXT["context_threshold"][task]
+    return out
+
+
+def with_caller_kwargs(defaults: dict, kwargs: dict) -> dict:
+    """The estimator arguments: `defaults` (`inference_kwargs`, or `default_context`) with the
+    caller's `kwargs` in their place. A caller's `max_context_rows` without a `context_threshold`
+    applies above its own size: the package's threshold belongs to the package's cap, so it is
+    left out (the ensemble's default, None). `training/scripts/eval.py --max-context-rows` goes
+    through here too."""
+    out = {**defaults, **kwargs}
+    if "max_context_rows" in kwargs and "context_threshold" not in kwargs:
+        out.pop("context_threshold", None)
+    return out
 
 
 def inference_kwargs(

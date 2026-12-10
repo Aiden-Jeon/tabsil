@@ -31,8 +31,9 @@ Context handling (our choices, following the TabPFN-TS fev wrapper where it has 
   and within the horizon, and stay missing (NaN, which TabSil accepts) if a series has none
 - a series uses at most its last `max_context_length` rows as context (default
   `DEFAULT_MAX_CONTEXT_LENGTH` = 4096, as TabPFN-TS and the TabICL forecaster). `None` uses up to
-  TabSil's supported size (`tabsil.recipe.SUPPORTED_SIZE`, 1,000,000 training rows); a larger
-  value is an error. The running index and the seasonal periods are computed on the kept rows.
+  TabSil's limit for a context read whole (`tabsil.recipe.WHOLE_CONTEXT_ROWS`, 1,000,000 training
+  rows); a larger value is an error. The running index and the seasonal periods are computed on
+  the kept rows.
   Every member reads all of them: the regressor's default for large tables
   (`tabsil.recipe.CONTEXT`, a random subset of the rows per member) is off here, since it would
   drop recent steps; `max_context_rows=<n>` among the keyword arguments turns it on
@@ -225,18 +226,18 @@ class TabSilForecaster:
         random_state: int = 0,
         **regressor_kwargs: Any,
     ) -> None:
-        from tabsil.recipe import HUB_REPOS, SUPPORTED_SIZE
+        from tabsil.recipe import HUB_REPOS, WHOLE_CONTEXT_ROWS
         from tabsil.tasks.regression import check_borders
 
         if point_forecast not in POINT_FORECASTS:
             raise ValueError(f"point_forecast is one of {POINT_FORECASTS}: {point_forecast}")
-        limit = SUPPORTED_SIZE["max_train_rows"]
+        limit = WHOLE_CONTEXT_ROWS
         if max_context_length is None:
             max_context_length = limit
         if not 1 <= max_context_length <= limit:
             raise ValueError(
-                f"max_context_length must be between 1 and TabSil's supported size ({limit}"
-                f" training rows): {max_context_length}"
+                f"max_context_length must be between 1 and TabSil's supported size for a context"
+                f" read whole ({limit} training rows): {max_context_length}"
             )
         check_borders(model, borders)
         if not isinstance(model, nn.Module):

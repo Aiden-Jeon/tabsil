@@ -18,7 +18,12 @@ def test_default_context_gives_each_member_its_own_rows_on_large_tables():
 
     model = Model()
     per_member = {"context_sampling": "per_member"}
-    assert recipe.default_context("classification") == {"max_context_rows": 200_000, **per_member}
+    # classification: 50,000 rows per member above 200,000 training rows (A14)
+    assert recipe.default_context("classification") == {
+        "max_context_rows": 50_000,
+        "context_threshold": 200_000,
+        **per_member,
+    }
     assert recipe.default_context("regression") == {"max_context_rows": 50_000, **per_member}
     # the estimators get them with the model's other settings
     for task in ("classification", "regression"):
@@ -58,7 +63,8 @@ def test_default_inference_prefers_the_saved_settings():
     # the context settings on large tables are not among them (`default_context`)
     assert "max_context_rows" not in recipe.default_inference(model, "regression")
     assert recipe.resolve_member_kinds(recipe.NAME) == recipe.NUMERIC_CYCLE
-    assert recipe.SUPPORTED_SIZE == {"max_train_rows": 1_000_000, "max_features": 6_000}
+    assert recipe.SUPPORTED_SIZE == {"max_train_rows": 10_000_000, "max_features": 6_000}
+    assert recipe.WHOLE_CONTEXT_ROWS == 1_000_000
     # the one place that pins what this release downloads by default
     assert (recipe.HUB_REPO, recipe.HUB_REVISION) == ("aiden-jeon/tabsil-1-5", "v1.5")
     assert recipe.HUB_DEFAULT == "aiden-jeon/tabsil-1-5@v1.5"

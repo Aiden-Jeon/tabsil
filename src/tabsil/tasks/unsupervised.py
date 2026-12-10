@@ -289,7 +289,7 @@ class TabSilUnsupervised:
     rows). `n_estimators` and the other keyword arguments go to every `TabSilClassifier` and
     `TabSilRegressor` (`device`, `max_features_per_member`, ...). Their default for large tables
     applies (`tabsil.recipe.CONTEXT`: above 50,000 fit rows a numeric column's members read
-    50,000 rows each, above 200,000 a categorical column's 200,000); `max_context_rows=None`
+    50,000 rows each, above 200,000 a categorical column's 50,000); `max_context_rows=None`
     turns it off. It was measured on classification and regression tables, not on densities.
 
     Fitting only stores the rows (the context); every density call fits and predicts with them.

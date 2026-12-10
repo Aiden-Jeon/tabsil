@@ -8,7 +8,7 @@ import torch
 from helpers import tiny_model
 
 from tabsil.models.quantile_distribution import bucket_quantiles
-from tabsil.recipe import SUPPORTED_SIZE
+from tabsil.recipe import WHOLE_CONTEXT_ROWS
 from tabsil.tasks.forecast import (
     DEFAULT_QUANTILE_LEVELS,
     TabSilForecaster,
@@ -133,7 +133,7 @@ def test_every_member_reads_the_whole_context(monkeypatch):
 
 def test_context_limit_cannot_exceed_the_supported_size():
     with pytest.raises(ValueError, match="supported size"):
-        _forecaster(max_context_length=SUPPORTED_SIZE["max_train_rows"] + 1)
+        _forecaster(max_context_length=WHOLE_CONTEXT_ROWS + 1)
     with pytest.raises(ValueError, match="supported size"):
         _forecaster(max_context_length=0)
 

@@ -89,6 +89,17 @@ SDPA_MAX_BATCH = 65_535
 # off the GPU kernel (CPU): the batch is split above it (each batch element is independent, so the
 # values are the same). 2^28 logits = 1 GiB of float32
 LSE_CHUNK_LOGITS = 1 << 28
+# The cell state kept on the GPU in chunked inference when `ColumnRowTransformer.
+# interleaved_state_device_bytes` is None (`state_device_budget`): at most this share of the GPU's
+# memory, and at most what leaves the headroom free of the memory this process can still use on
+# it; never below the floor (the budget before it followed the GPU). The share and the headroom
+# are those of the measured runs: 48 GB of state on an 80 GB H100 (85.5 GB), which left 37.6 GB
+# for the model, the train contexts and the forward's chunks (tabsil-research
+# `studies/v1-5/2026-12-inference-speed`, A26). A GPU of 40 or 48 GB, or one that is shared or
+# holds other tensors, keeps the floor
+STATE_DEVICE_FLOOR = 16 << 30
+STATE_DEVICE_SHARE = 0.56
+STATE_DEVICE_HEADROOM = 35 << 30
 # Whether the classification retrieval decoder skips the score matrix (`fused` of
 # `RetrievalDecoder`) in training forwards with activation checkpointing on
 # (`ColumnRowTransformer.activation_checkpointing_rows`). On a 60,000-row table that matrix is
@@ -1214,8 +1225,13 @@ class ColumnRowTransformer(nn.Module):
     # When the cell state (B, R, C, E) of chunked inference (`_rows_interleaved_chunked`) is larger
     # than this, only the state of the row chunks with train rows is carried, and it is kept on the
     # CPU and moved to the device per chunk if it is also larger than this
-    # (`_rows_interleaved_offload`; bounds the GPU memory on very large tables)
-    interleaved_state_device_bytes = 16 << 30
+    # (`_rows_interleaved_offload`; bounds the GPU memory on very large tables). None: from the
+    # GPU's memory at the forward (`state_device_budget`: about 47 GB on an otherwise empty 80 GB
+    # H100, near the 48 GB the harness measured: the values agree to rounding with the state on
+    # the CPU, and a wide 50,000-row context avoids about 40 s of copies per member;
+    # tabsil-research `studies/v1-5/2026-12-inference-speed`, A26; 16 GiB on smaller or busy
+    # GPUs). A number is that many bytes
+    interleaved_state_device_bytes: int | None = None
     # Register the CPU cell state as pinned in place (`_host_state`; with False, copies go from
     # pageable memory. Same values)
     interleaved_state_pin = True
@@ -1875,7 +1891,22 @@ class ColumnRowTransformer(nn.Module):
     def _offload_interleaved_state(self, device: torch.device, size: int) -> bool:
         """Whether the cell state (`size` bytes) of `_rows_interleaved_chunked` is too large for the
         device (then `_rows_interleaved_offload`, which asks again for the state it carries)."""
-        return device.type == "cuda" and size > self.interleaved_state_device_bytes
+        return device.type == "cuda" and size > self.state_device_budget(device)
+
+    def state_device_budget(self, device: torch.device) -> int:
+        """Bytes of cell state the forward on `device` keeps there
+        (`interleaved_state_device_bytes`; None: from the device's memory now, `STATE_DEVICE_SHARE`
+        of it and at most the memory this process can still use on it (free, and its allocator's
+        unused cache) less `STATE_DEVICE_HEADROOM`, never below `STATE_DEVICE_FLOOR`; the floor
+        off CUDA)."""
+        if self.interleaved_state_device_bytes is not None:
+            return int(self.interleaved_state_device_bytes)
+        if device.type != "cuda":
+            return STATE_DEVICE_FLOOR
+        free, total = torch.cuda.mem_get_info(device)
+        usable = free + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+        room = min(int(STATE_DEVICE_SHARE * total), usable - STATE_DEVICE_HEADROOM)
+        return max(STATE_DEVICE_FLOOR, room)
 
     def _held_rows(self, rows: int, n_train: int, step: int) -> int:
         """Rows of the cell state `_rows_interleaved_offload` carries across block pairs: the row
@@ -1904,18 +1935,28 @@ class ColumnRowTransformer(nn.Module):
         part does not fit on the device either. With `train_rows` (the forward's train rows, which
         come first) this is exact; without it, the whole state (an upper bound). `itemsize` is the
         size of the cell token dtype: 4, because the cell encoder outputs float32 even under
-        bfloat16 autocast (so the state is float32 too; checked on H100)."""
+        bfloat16 autocast (so the state is float32 too; checked on H100).
+
+        "Fits on the device" is `interleaved_state_device_bytes`, or `STATE_DEVICE_FLOOR` when it is
+        None: the default budget is read from the GPU at the forward (`state_device_budget`) and is
+        never below the floor, so a state above the floor is counted on the CPU (an upper
+        estimate). This does not touch CUDA: the eval queue calls it in its parent process, which
+        may have no GPU or another one than the worker's. A state within the budget that the device
+        has no room for at the forward also goes to the CPU (`_device_state`); that is not
+        counted."""
         cells = batch * rows * columns
         if cells <= self.inference_chunk_cells:
             return 0
         token = self.config.emsize * itemsize
-        if cells * token <= self.interleaved_state_device_bytes:
+        budget = self.interleaved_state_device_bytes
+        budget = STATE_DEVICE_FLOOR if budget is None else int(budget)
+        if cells * token <= budget:
             return 0
         if train_rows is None:
             return cells * token
         step = max(1, self.inference_chunk_cells // (batch * columns))
         held = batch * self._held_rows(rows, train_rows, step) * columns * token
-        return held if held > self.interleaved_state_device_bytes else 0
+        return held if held > budget else 0
 
     def _encode_cells(self, z, indicator, u) -> torch.Tensor:
         """Cell values (`_CellStats.features`) of all C columns -> tokens (B, rows, C, E); the

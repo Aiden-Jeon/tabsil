@@ -164,15 +164,17 @@ def test_default_arena_fingerprint_and_run_id_are_pinned(monkeypatch, tmp_path):
             "classification": {
                 **common,
                 "softmax_temperature": 1.0,
-                "max_context_rows": 200_000,
+                "max_context_rows": 50_000,
+                "context_threshold": 200_000,
                 **per_member,
             },
             "regression": {**common, "max_context_rows": 50_000, **per_member},
         },
         **rest,
     }
-    # the id follows the fingerprint's text (key order, separators), not only its content
-    assert arena._run_id(fingerprint, "tabsil") == "e5a14a8a2dd0"
+    # the id follows the fingerprint's text (key order, separators), not only its content. It
+    # changed with classification's 50,000 rows per member above 200,000 (it was e5a14a8a2dd0)
+    assert arena._run_id(fingerprint, "tabsil") == "a1fdb13e245f"
     # without the cap: the fingerprint and the id that were the default's before it, so the
     # caches of those runs are found by `--max-context-rows 0`
     args = script.parse_args([*argv, "--max-context-rows", "0", "--out-dir", str(tmp_path)])
@@ -390,6 +392,24 @@ def test_eval_script_limits_follow_the_supported_size():
     assert limits["binary"] == arena.ModelLimits(rows, features, max_classes_of(clf))
     assert limits["multiclass"] is limits["binary"]
     assert limits["regression"] == arena.ModelLimits(rows, features)
+    # without per-member contexts (`--max-context-rows 0`) a member reads every row: the limit of a
+    # context read whole
+    from tabsil.recipe import WHOLE_CONTEXT_ROWS
+
+    whole = argparse.Namespace(
+        max_train_rows=None, max_features=None, max_context_rows={"regression": None}
+    )
+    limits = script.arena_limits({"classification": (clf, None), "regression": (reg, "b")}, whole)
+    assert limits["regression"] == arena.ModelLimits(WHOLE_CONTEXT_ROWS, features)
+    assert limits["binary"].max_train_rows == rows
+    # the limit follows the rows a member may read, not whether there is a cap: a cap above a
+    # whole context's rows keeps that limit, one at or below it gets the supported size
+    for cap, want in ((5_000_000, WHOLE_CONTEXT_ROWS), (WHOLE_CONTEXT_ROWS, rows), (30_000, rows)):
+        given = argparse.Namespace(
+            max_train_rows=None, max_features=None, max_context_rows={"regression": cap}
+        )
+        limits = script.arena_limits({"regression": (reg, "b")}, given)
+        assert limits["regression"].max_train_rows == want, cap
     only = script.arena_limits(
         {"regression": (reg, "b")}, argparse.Namespace(max_train_rows=2048, max_features=None)
     )

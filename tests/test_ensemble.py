@@ -1,6 +1,8 @@
 """Preprocessing member ensemble (`EnsembleClassifier`·`EnsembleRegressor`) and TabSil inference
 class tests, run on a tiny randomized `ColumnRowTransformer`."""
 
+import contextlib
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -423,12 +425,23 @@ def test_tabsil_inference_defaults_come_from_the_model():
 
 
 def test_tabsil_estimators_cap_each_members_context_on_large_tables():
-    # `tabsil.recipe.CONTEXT`: per-member contexts of 200,000 (classification) and 50,000
-    # (regression) rows; an argument overrides them and None turns the cap off
+    # `tabsil.recipe.CONTEXT`: per-member contexts of 50,000 rows, for classification above
+    # 200,000 training rows; an argument overrides them and None turns the cap off
     borders = torch.linspace(-4, 4, 33)
     clf, reg = TabSilClassifier(_tiny_model()), TabSilRegressor(_tiny_model(), borders)
-    assert (clf.max_context_rows, clf.context_sampling) == (200_000, "per_member")
-    assert (reg.max_context_rows, reg.context_sampling) == (50_000, "per_member")
+    assert (clf.max_context_rows, clf.context_threshold, clf.context_sampling) == (
+        50_000,
+        200_000,
+        "per_member",
+    )
+    assert (reg.max_context_rows, reg.context_threshold, reg.context_sampling) == (
+        50_000,
+        None,
+        "per_member",
+    )
+    # a cap given alone applies above its own size (the default threshold is the default cap's)
+    clf = TabSilClassifier(_tiny_model(), max_context_rows=300_000)
+    assert (clf.max_context_rows, clf.context_threshold) == (300_000, None)
     assert TabSilClassifier(_tiny_model(), max_context_rows=None).max_context_rows is None
     assert TabSilRegressor(_tiny_model(), borders, max_context_rows=None).max_context_rows is None
     reg = TabSilRegressor(_tiny_model(), borders, max_context_rows=7, context_sampling="shared")
@@ -463,6 +476,10 @@ def test_tabsil_estimators_default_context_below_and_above_the_size(task, monkey
 
     sizes = {"classification": 25, "regression": 25}
     monkeypatch.setitem(recipe.CONTEXT, "max_context_rows", sizes)
+    # the classification threshold (200,000) lowered with them: the cap applies above 25 rows
+    monkeypatch.setitem(
+        recipe.CONTEXT, "context_threshold", {"classification": None, "regression": None}
+    )
     above = make().fit(X, y)
     assert all(len(rows) == 25 for rows in above.context_rows_)
     assert len(np.unique(np.concatenate(above.context_rows_))) == 80  # every row in a member
@@ -613,19 +630,20 @@ def test_test_row_predictions_do_not_depend_on_the_other_test_rows(table, chunke
     assert (clf.contexts_ is not None) == train_context
     # The model inputs of a test row are the same bits alone, in another order or next to a copy
     for est in (clf, reg):
-        inputs = {
-            name: est._test_inputs(rows)
-            for name, rows in {
-                "full": X[60:],
-                "alone": X[60:61],
-                "reversed": X[60:].iloc[::-1],
-                "twin": pd.concat([X[60:61], X[60:]]),
-            }.items()
-        }
-        for i in range(len(est.preprocessors_)):
-            full, alone, rev, twin = (get(i) for get in inputs.values())
-            for same in (alone[0], full[0]), (twin[1:], full), (rev[::-1], full):
-                np.testing.assert_array_equal(*same)  # NaN cells (missing) compare equal
+        with contextlib.ExitStack() as stack:
+            inputs = {
+                name: stack.enter_context(est._test_inputs(rows))
+                for name, rows in {
+                    "full": X[60:],
+                    "alone": X[60:61],
+                    "reversed": X[60:].iloc[::-1],
+                    "twin": pd.concat([X[60:61], X[60:]]),
+                }.items()
+            }
+            for i in range(len(est.preprocessors_)):
+                full, alone, rev, twin = (get(i) for get in inputs.values())
+                for same in (alone[0], full[0]), (twin[1:], full), (rev[::-1], full):
+                    np.testing.assert_array_equal(*same)  # NaN cells (missing) compare equal
     # So predictions differ only by float32 rounding, which depends on the batch shape (up to
     # about 2e-6 on this tiny random model, more with the row-chunked forward); a
     # position-dependent identifier changed them by 1e-3 to 4e-2
