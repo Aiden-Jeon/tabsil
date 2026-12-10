@@ -70,10 +70,11 @@ STRUCTURE = {
 # per-member contexts (`CONTEXT`) a member reads at most 200,000 of the rows, so the rows above
 # that cost their conversion on the CPU only (tabsil-research `studies/v1-5/2026-12-inference-
 # speed`, A21): a synthetic 10,000,000 x 500 table fits and predicts in 204 s (regression) and
-# 203 s (classification) on one H100 node, with 141 GB of host memory, and BeyondArena's
-# `amex_non_iid_1m` (1,000,350 rows) runs. A context read whole (`WHOLE_CONTEXT_ROWS`: the
-# forecaster, `max_context_rows=None`) keeps the TabPFN-3.5 recommended limit, since the row ICL
-# and everything after it are the same
+# 203 s (classification) on one H100 node, with 141 GB of host memory, 163 s with the members'
+# preprocessing in threads (`n_jobs`, the default from 0.2.4; R6 of that study), and
+# BeyondArena's `amex_non_iid_1m` (1,000,350 rows) runs. A context read whole
+# (`WHOLE_CONTEXT_ROWS`: the forecaster, `max_context_rows=None`) keeps the TabPFN-3.5
+# recommended limit, since the row ICL and everything after it are the same
 SUPPORTED_SIZE = {"max_train_rows": 10_000_000, "max_features": 6_000}
 WHOLE_CONTEXT_ROWS = 1_000_000
 
