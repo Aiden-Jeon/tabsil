@@ -18,6 +18,8 @@ This repository has everything needed to reproduce TabSil. It holds two packages
 
 The weights (1.5) and the model card are on the Hugging Face Hub: [aiden-jeon/tabsil-1-5](https://huggingface.co/aiden-jeon/tabsil-1-5). The earlier weights stay in [aiden-jeon/tabsil](https://huggingface.co/aiden-jeon/tabsil): v1.2 at its tag `v1.2`, v1 at `v1.1` and `v1`.
 
+The technical report describes the model, its training, what is taken from which published method, and the evaluation: [TabSil 1.5: Reproducing a Tabular Foundation Model from Published Methods](docs/tabsil-1-5-report.pdf) (PDF, 23 pages).
+
 ## Install
 
 ```bash
