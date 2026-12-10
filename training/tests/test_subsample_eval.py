@@ -121,7 +121,9 @@ def test_eval_without_flags_gives_the_ensembles_the_package_default_context(monk
     monkeypatch.setattr(script, "weights_digest", lambda model, borders=None: "0" * 40)
     paths = {"classification": "unused", "regression": "unused"}
     base = ["--classifier-path", "unused", "--regressor-path", "unused", "--out-dir", str(tmp_path)]
-    flags = ["--max-context-rows", "regression=50000,classification=200000"]
+    # the regression default given by flag; classification's default (50,000 rows per member
+    # above 200,000) is the package's threshold too, which a flag's cap does not carry
+    flags = ["--max-context-rows", "regression=50000"]
     task = types.SimpleNamespace(categorical_indices=[])
     fingerprints = []
     for argv in (base, [*base, *flags, "--context-sampling", "per_member"]):
@@ -133,6 +135,8 @@ def test_eval_without_flags_gives_the_ensembles_the_package_default_context(monk
                 "max_context_rows": est.max_context_rows,
                 "context_sampling": est.context_sampling,
             }
+            if est.context_threshold is not None:
+                context["context_threshold"] = est.context_threshold
             assert context == recipe.default_context(name)
             assert {k: factory.inference[k] for k in context} == context
         assert script.context_cap(args) == 200_000
@@ -150,6 +154,10 @@ def test_eval_without_flags_predicts_as_the_package_estimator(name, monkeypatch,
     monkeypatch.setattr(script, "load_model", lambda *a, **k: (model, borders))
     monkeypatch.setitem(
         recipe.CONTEXT, "max_context_rows", {"classification": 25, "regression": 25}
+    )
+    # with the classification threshold lowered too: the cap applies above 25 rows
+    monkeypatch.setitem(
+        recipe.CONTEXT, "context_threshold", {"classification": None, "regression": None}
     )
     g = np.random.default_rng(3)
     X = g.normal(size=(60, 3))
@@ -193,7 +201,8 @@ def test_eval_context_rows_per_task(monkeypatch, tmp_path):
     assert only.max_context_rows == {"regression": 50}
     clf = script.make_estimator_factory("classification", only)(task)
     assert clf.max_context_rows == recipe.CONTEXT["max_context_rows"]["classification"]
-    assert script.context_cap(only) == clf.max_context_rows
+    # below its threshold a classification table keeps every row: the threshold bounds a member
+    assert script.context_cap(only) == recipe.CONTEXT["context_threshold"]["classification"]
     no_clf = script.parse_args([*base, "--max-context-rows", "regression=50,classification=0"])
     assert no_clf.max_context_rows == {"classification": None, "regression": 50}
     assert script.make_estimator_factory("classification", no_clf)(task).max_context_rows is None

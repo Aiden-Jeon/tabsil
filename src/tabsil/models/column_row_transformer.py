@@ -89,6 +89,11 @@ SDPA_MAX_BATCH = 65_535
 # off the GPU kernel (CPU): the batch is split above it (each batch element is independent, so the
 # values are the same). 2^28 logits = 1 GiB of float32
 LSE_CHUNK_LOGITS = 1 << 28
+# The cell state kept on the GPU in chunked inference when `ColumnRowTransformer.
+# interleaved_state_device_bytes` is None: the larger of the floor and this share of the GPU's
+# memory (`state_device_budget`)
+STATE_DEVICE_FLOOR = 16 << 30
+STATE_DEVICE_SHARE = 0.56
 # Whether the classification retrieval decoder skips the score matrix (`fused` of
 # `RetrievalDecoder`) in training forwards with activation checkpointing on
 # (`ColumnRowTransformer.activation_checkpointing_rows`). On a 60,000-row table that matrix is
@@ -1214,8 +1219,12 @@ class ColumnRowTransformer(nn.Module):
     # When the cell state (B, R, C, E) of chunked inference (`_rows_interleaved_chunked`) is larger
     # than this, only the state of the row chunks with train rows is carried, and it is kept on the
     # CPU and moved to the device per chunk if it is also larger than this
-    # (`_rows_interleaved_offload`; bounds the GPU memory on very large tables)
-    interleaved_state_device_bytes = 16 << 30
+    # (`_rows_interleaved_offload`; bounds the GPU memory on very large tables). None: the larger
+    # of 16 GiB and 56% of the GPU's memory (`state_device_budget`; 48 GB on an 80 GB H100, the
+    # budget the harness measured: the values agree to rounding with the state on the CPU, and a
+    # wide 50,000-row context avoids about 40 s of copies per member; tabsil-research
+    # `studies/v1-5/2026-12-inference-speed`, A26). A number is that many bytes
+    interleaved_state_device_bytes: int | None = None
     # Register the CPU cell state as pinned in place (`_host_state`; with False, copies go from
     # pageable memory. Same values)
     interleaved_state_pin = True
@@ -1875,7 +1884,20 @@ class ColumnRowTransformer(nn.Module):
     def _offload_interleaved_state(self, device: torch.device, size: int) -> bool:
         """Whether the cell state (`size` bytes) of `_rows_interleaved_chunked` is too large for the
         device (then `_rows_interleaved_offload`, which asks again for the state it carries)."""
-        return device.type == "cuda" and size > self.interleaved_state_device_bytes
+        return device.type == "cuda" and size > self.state_device_budget(device)
+
+    def state_device_budget(self, device: torch.device | None = None) -> int:
+        """Bytes of cell state kept on the GPU (`interleaved_state_device_bytes`; None: the larger
+        of `STATE_DEVICE_FLOOR` and `STATE_DEVICE_SHARE` of `device`'s memory, the current CUDA
+        device without one, and the floor without CUDA)."""
+        if self.interleaved_state_device_bytes is not None:
+            return int(self.interleaved_state_device_bytes)
+        if device is None and torch.cuda.is_available():
+            device = torch.device("cuda", torch.cuda.current_device())
+        if device is None or device.type != "cuda":
+            return STATE_DEVICE_FLOOR
+        total = torch.cuda.get_device_properties(device).total_memory
+        return max(STATE_DEVICE_FLOOR, int(STATE_DEVICE_SHARE * total))
 
     def _held_rows(self, rows: int, n_train: int, step: int) -> int:
         """Rows of the cell state `_rows_interleaved_offload` carries across block pairs: the row
@@ -1909,13 +1931,14 @@ class ColumnRowTransformer(nn.Module):
         if cells <= self.inference_chunk_cells:
             return 0
         token = self.config.emsize * itemsize
-        if cells * token <= self.interleaved_state_device_bytes:
+        budget = self.state_device_budget()
+        if cells * token <= budget:
             return 0
         if train_rows is None:
             return cells * token
         step = max(1, self.inference_chunk_cells // (batch * columns))
         held = batch * self._held_rows(rows, train_rows, step) * columns * token
-        return held if held > self.interleaved_state_device_bytes else 0
+        return held if held > budget else 0
 
     def _encode_cells(self, z, indicator, u) -> torch.Tensor:
         """Cell values (`_CellStats.features`) of all C columns -> tokens (B, rows, C, E); the

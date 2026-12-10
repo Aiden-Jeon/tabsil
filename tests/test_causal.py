@@ -67,7 +67,8 @@ def test_base_models_get_the_large_table_default_and_the_callers_context_argumen
     X, t, y, _ = _data(n=50)
     est = _tiny(learner="x").fit(X, t, y)
     assert {est.mu0_.max_context_rows, est.tau1_.max_context_rows} == {50_000}
-    assert est.propensity_.max_context_rows == 200_000
+    assert est.propensity_.max_context_rows == 50_000
+    assert est.propensity_.context_threshold == 200_000
     est = _tiny(learner="x", max_context_rows=None).fit(X, t, y)
     assert est.mu0_.max_context_rows is None and est.propensity_.max_context_rows is None
 

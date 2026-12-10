@@ -43,8 +43,9 @@ before the move.
   column is a categorical column of codes. The text feature columns do not count toward
   `max_one_hot_width`, so the one-hot choices are those of the table without its text columns
 - (with `max_context_rows`, off by default here; `TabSilClassifier` and `TabSilRegressor` set
-  200,000 and 50,000 rows, `"per_member"`) on tables with more training rows than that, each
-  member's context (the training rows it fits its preprocessing on and reads at prediction) is
+  50,000 rows, `"per_member"`, and for classification `context_threshold` 200,000) on tables with
+  more training rows than `context_threshold` (None: than `max_context_rows`), each member's
+  context (the training rows it fits its preprocessing on and reads at prediction) is
   that many rows: `context_sampling="shared"` draws one random subset for every member,
   `"per_member"` gives each member its own, from one shuffled row order taken in consecutive
   slices with wrap-around, so every training row is in about the same number of members (the rule
@@ -81,6 +82,8 @@ Choices for the regression prediction (the mean):
 from __future__ import annotations
 
 import contextlib
+import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
@@ -128,9 +131,11 @@ def context_rows(
     max_rows: int | None,
     sampling: str,
     rng: np.random.Generator,
+    threshold: int | None = None,
 ) -> list[np.ndarray | None]:
     """Each member's context: sorted training-row positions, or None for all rows (at most
-    `max_rows` rows, or no cap).
+    `max_rows` rows, or no cap). The cap applies to tables with more than `threshold` training
+    rows (None: `max_rows`); a table at or below it keeps every row in every member.
 
     `"shared"`: one random subset for every member. `"per_member"`: one random row order, member i
     taking positions i·max_rows to (i + 1)·max_rows − 1 of it, wrapping around (distinct rows within
@@ -141,7 +146,8 @@ def context_rows(
         raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {sampling}")
     if max_rows is not None and max_rows < 1:
         raise ValueError(f"max_context_rows must be at least 1: {max_rows}")
-    if max_rows is None or n_rows <= max_rows:
+    _check_threshold(max_rows, threshold)
+    if max_rows is None or n_rows <= (max_rows if threshold is None else threshold):
         return [None] * n_members
     order = rng.permutation(n_rows)
     if sampling == "shared":
@@ -155,6 +161,14 @@ def context_rows(
             rows = _with_every_class(rows, labels, rng)
         out.append(rows)
     return out
+
+
+def _check_threshold(max_rows: int | None, threshold: int | None) -> None:
+    """A context threshold is at least the cap: below the cap the contexts would be every row."""
+    if threshold is not None and max_rows is not None and threshold < max_rows:
+        raise ValueError(
+            f"context_threshold ({threshold}) must be at least max_context_rows ({max_rows})"
+        )
 
 
 def _with_every_class(rows: np.ndarray, labels: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -248,17 +262,27 @@ class _Base:
         categories: str = "codes",
         max_context_rows: int | None = None,
         context_sampling: str = "shared",
+        context_threshold: int | None = None,
         text_features: str | Any | None = None,
         text_features_indices: list[int] | None = None,
+        n_jobs: int | None = None,
     ) -> None:
         if context_sampling not in CONTEXT_SAMPLINGS:
             raise ValueError(f"context_sampling is one of {CONTEXT_SAMPLINGS}: {context_sampling}")
         if max_context_rows is not None and max_context_rows < 1:
             raise ValueError(f"max_context_rows must be at least 1: {max_context_rows}")
-        # cap on the training rows of one member's context (None: all) and how the contexts are
-        # drawn (module docstring, `context_rows`)
+        _check_threshold(max_context_rows, context_threshold)
+        if n_jobs is not None and n_jobs < 1:
+            raise ValueError(f"n_jobs must be at least 1: {n_jobs}")
+        # cap on the training rows of one member's context (None: all), how the contexts are
+        # drawn, and the training-row count above which the cap applies (None: the cap; module
+        # docstring, `context_rows`)
         self.max_context_rows = max_context_rows
         self.context_sampling = context_sampling
+        self.context_threshold = context_threshold
+        # threads for the members' CPU preprocessing (None: one per member, at most the CPU
+        # count; 1: one member after another; `_fit_members`, `_test_inputs`)
+        self.n_jobs = n_jobs
         if feature_subsampling not in FEATURE_SUBSAMPLINGS:
             raise ValueError(
                 f"feature_subsampling is one of {FEATURE_SUBSAMPLINGS}: {feature_subsampling}"
@@ -319,7 +343,13 @@ class _Base:
         stream (the members' seeds are drawn as without a cap)."""
         rng = np.random.default_rng([self.random_state, 0xC0])
         self.context_rows_ = context_rows(
-            labels, n_rows, n_members, self.max_context_rows, self.context_sampling, rng
+            labels,
+            n_rows,
+            n_members,
+            self.max_context_rows,
+            self.context_sampling,
+            rng,
+            getattr(self, "context_threshold", None),
         )
 
     def _member_rows(self, i: int, values: np.ndarray) -> np.ndarray:
@@ -348,17 +378,29 @@ class _Base:
                 feature_subset(X_num.shape[1], self.max_features_per_member, m.seed + 4)
                 for m in members
             ]
-        self.preprocessors_ = []
-        self.X_trains_ = []
-        for i, (m, cols) in enumerate(zip(members, self.feature_subsets_, strict=True)):
+
+        def fit_member(i: int) -> tuple[MemberPreprocessor, np.ndarray]:
+            m, cols = members[i], self.feature_subsets_[i]
             x, cat_ix = select_features(self._member_rows(i, X_num), self.cat_ix_, cols)
             # text feature columns do not count toward the one-hot width (module docstring)
             n_text_member = len(text_ix) if cols is None else int(np.isin(cols, text_ix).sum())
             prep = MemberPreprocessor(m, cat_ix, self.max_one_hot_width + n_text_member).fit(x)
-            self.preprocessors_.append(prep)
             # the transformed training rows do not change, so compute them once per member
             identifier = np.random.default_rng(m.seed + 2).standard_normal((x.shape[0], 1))
-            self.X_trains_.append(prep.transform(x, identifier))
+            return prep, prep.transform(x, identifier)
+
+        # the members are independent and seeded by themselves, so a pool of threads (`n_jobs`)
+        # gives the same preprocessors as one member after another
+        with ThreadPoolExecutor(self._n_jobs(len(members))) as pool:
+            done = list(pool.map(fit_member, range(len(members))))
+        self.preprocessors_ = [prep for prep, _ in done]
+        self.X_trains_ = [x for _, x in done]
+
+    def _n_jobs(self, n_members: int) -> int:
+        """Threads for the members' preprocessing (`n_jobs`; None: one per member, at most the
+        CPU count)."""
+        jobs = getattr(self, "n_jobs", None) or os.cpu_count() or 1
+        return max(1, min(n_members, jobs))
 
     def _model_targets(self, y: torch.Tensor) -> tuple[torch.Tensor, dict]:
         """The training-row targets for the model (1, train rows) and extra forward kwargs."""
@@ -381,10 +423,23 @@ class _Base:
         # of all its encoded values, hashed once and mixed with each member's seed
         hashes = row_hashes(X_test)
 
-        def inputs(i: int) -> np.ndarray:
+        def transform(i: int) -> np.ndarray:
             prep = self.preprocessors_[i]
             x_test, _ = select_features(X_test, self.cat_ix_, self.feature_subsets_[i])
             return prep.transform(x_test, row_identifier(hashes, prep.member.seed + 3))
+
+        n = len(self.preprocessors_)
+        jobs = self._n_jobs(n)
+        if jobs == 1:
+            return transform
+        # every member's inputs are started in a pool of threads at once; `inputs(i)` waits for
+        # member i's only, so the GPU starts on the first member while the others are prepared
+        pool = ThreadPoolExecutor(jobs)
+        futures = [pool.submit(transform, i) for i in range(n)]
+        pool.shutdown(wait=False)
+
+        def inputs(i: int) -> np.ndarray:
+            return futures[i].result()
 
         return inputs
 

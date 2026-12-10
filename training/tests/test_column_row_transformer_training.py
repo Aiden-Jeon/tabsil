@@ -210,19 +210,19 @@ def test_arena_limits_follow_the_recipe():
 
     from tabsil.recipe import SUPPORTED_SIZE
 
-    assert SUPPORTED_SIZE == {"max_train_rows": 1_000_000, "max_features": 6_000}
+    assert SUPPORTED_SIZE == {"max_train_rows": 10_000_000, "max_features": 6_000}
     script = _script("eval")
     args = _argparse.Namespace(max_train_rows=None, max_features=None)
     limits = script.arena_limits({"classification": (_model(), None)}, args)
     # Classes beyond the 10 target embeddings share embeddings, up to MAX_CLASSES (issue #66)
-    assert limits["binary"].max_train_rows == 1_000_000
+    assert limits["binary"].max_train_rows == 10_000_000
     assert limits["binary"].max_features == 6_000
     assert limits["binary"].max_classes == MAX_CLASSES == 160
     # With per-member feature selection there is no feature limit (--max-features sets one)
     wide = script.parse_args(["--max-features-per-member", "6000"])
     assert wide.max_features_per_member == 6000
     limits = script.arena_limits({"classification": (_model(), None)}, wide)
-    assert limits["binary"].max_features is None and limits["binary"].max_train_rows == 1_000_000
+    assert limits["binary"].max_features is None and limits["binary"].max_train_rows == 10_000_000
     wide.max_features = 9000
     limits = script.arena_limits({"classification": (_model(), None)}, wide)
     assert limits["binary"].max_features == 9000

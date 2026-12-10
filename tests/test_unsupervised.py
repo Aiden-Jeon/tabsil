@@ -160,7 +160,8 @@ def test_constant_column_and_checks():
 def test_estimators_get_the_large_table_default_and_the_callers_context_arguments():
     model = _model()
     assert model._estimator(False, []).max_context_rows == 50_000
-    assert model._estimator(True, []).max_context_rows == 200_000
+    assert model._estimator(True, []).max_context_rows == 50_000
+    assert model._estimator(True, []).context_threshold == 200_000
     model = _model(max_context_rows=None)
     assert model._estimator(False, []).max_context_rows is None
     assert model._estimator(True, []).max_context_rows is None

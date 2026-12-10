@@ -17,7 +17,7 @@ import torch
 from torch import nn
 
 from tabsil.inference.ensemble import EnsembleRegressor
-from tabsil.recipe import HUB_REPOS, inference_kwargs
+from tabsil.recipe import HUB_REPOS, inference_kwargs, with_caller_kwargs
 
 
 def check_borders(
@@ -69,4 +69,4 @@ class TabSilRegressor(EnsembleRegressor):
 
             model, borders = model_or_pretrained(model, self.hub_repos["regression"], "regression")
         inference = inference_kwargs(model, "regression", n_estimators, member_kinds)
-        super().__init__(model, borders, **{**inference, **kwargs})
+        super().__init__(model, borders, **with_caller_kwargs(inference, kwargs))

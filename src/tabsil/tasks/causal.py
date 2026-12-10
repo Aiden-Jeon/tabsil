@@ -140,7 +140,7 @@ class TabSilCATE:
     `device` and the other keyword arguments go to each `TabSilRegressor` / `TabSilClassifier`.
     Their default for large tables applies to each base model (`tabsil.recipe.CONTEXT`: above
     50,000 rows an outcome model's members read 50,000 rows each, above 200,000 a propensity
-    model's 200,000); `max_context_rows=None` turns it off. It was measured on classification
+    model's 50,000); `max_context_rows=None` turns it off. It was measured on classification
     and regression tables, not on treatment effects.
     `regressor` / `classifier` replace TabSil by a scikit-learn estimator (cloned per fit); when
     both replace it, or the learner needs no classifier, no TabSil weights are loaded.

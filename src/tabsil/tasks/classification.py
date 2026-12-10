@@ -16,7 +16,7 @@ from typing import Any
 from torch import nn
 
 from tabsil.inference.ensemble import EnsembleClassifier
-from tabsil.recipe import HUB_REPOS, inference_kwargs
+from tabsil.recipe import HUB_REPOS, inference_kwargs, with_caller_kwargs
 
 
 class TabSilClassifier(EnsembleClassifier):
@@ -26,9 +26,10 @@ class TabSilClassifier(EnsembleClassifier):
     tag or commit), a local folder, or a model. The member count and kinds default to the model's
     settings (`tabsil.recipe.default_inference`); arguments override them.
 
-    On a table with more than 200,000 training rows each member reads its own 200,000 rows
-    (`max_context_rows`, `context_sampling="per_member"`, `tabsil.recipe.default_context`);
-    `max_context_rows=None` gives every member every row.
+    On a table with more than 200,000 training rows each member reads its own 50,000 rows
+    (`max_context_rows`, `context_threshold`, `context_sampling="per_member"`,
+    `tabsil.recipe.default_context`); `max_context_rows=None` gives every member every row, and a
+    `max_context_rows` given alone applies above its own size.
 
         clf = TabSilClassifier().fit(x_train, y_train)
     """
@@ -51,4 +52,4 @@ class TabSilClassifier(EnsembleClassifier):
             repo = self.hub_repos["classification"]
             model, _ = model_or_pretrained(model, repo, "classification")
         inference = inference_kwargs(model, "classification", n_estimators, member_kinds)
-        super().__init__(model, **{**inference, **kwargs})
+        super().__init__(model, **with_caller_kwargs(inference, kwargs))
