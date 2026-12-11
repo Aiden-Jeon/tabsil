@@ -226,3 +226,112 @@ def test_the_host_state_estimate_does_not_touch_cuda(monkeypatch):
     assert model.inference_host_state_bytes(below, 100) == 0
     model.interleaved_state_device_bytes = 2 * crt.STATE_DEVICE_FLOOR
     assert model.inference_host_state_bytes(rows, 100) == 0
+
+
+def _compare_with_full_conversion(monkeypatch, predict):
+    """Run the 0.2.4 converter on the entire input before selecting any member's rows."""
+    with monkeypatch.context() as patch:
+        convert = ens.to_numeric
+        patch.setattr(ens, "to_numeric", lambda x, cat, **kwargs: convert(x, cat))
+        expected = np.asarray(predict())
+    actual = np.asarray(predict())
+    assert actual.shape == expected.shape and actual.dtype == expected.dtype
+    assert actual.tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+@pytest.mark.parametrize(
+    "table", ["float32", "wide", "numeric-frame", "explicit-cat", "mixed", "text"]
+)
+def test_sampled_fit_matches_full_conversion(monkeypatch, task, table):
+    import pandas as pd
+
+    rng = np.random.default_rng(42)
+    x = rng.standard_normal((80, 9), dtype=np.float32)
+    y = x[:, 0].copy()
+    x[::7, 1] = np.nan
+    kw = {"n_estimators": 4, "n_jobs": 2, "max_context_rows": 24, "device": "cpu"}
+    if table == "wide":
+        x = np.asfortranarray(x)[:, ::-1]
+        kw["max_features_per_member"] = 4
+    elif table == "explicit-cat":
+        x[:, 2] = rng.integers(0, 3, len(x))
+        kw["categorical_features_indices"] = [2]
+    elif table in ("numeric-frame", "mixed", "text"):
+        x = pd.DataFrame(x, index=np.arange(len(x))[::-1])
+        if table != "numeric-frame":
+            x["group"] = pd.Categorical(["a", "b", None, "c"] * 20)
+            x["notes"] = ["a red apple", None, "two green apples", "pear"] * 20
+            x.iloc[-1, -1] = "unseen"
+        if table == "text":
+            kw.update(text_features="tfidf", text_features_indices=[10])
+
+    def predict():
+        train, test = (
+            (x.iloc[:64], x.iloc[64:]) if isinstance(x, pd.DataFrame) else (x[:64], x[64:])
+        )
+        if task == "regression":
+            est = TabSilRegressor(tiny_model(), torch.linspace(-4, 4, 33), **kw)
+            return est.fit(train, y[:64]).predict(test)
+        est = TabSilClassifier(tiny_model(), **kw)
+        return est.fit(train, y[:64] > 0).predict_proba(test)
+
+    _compare_with_full_conversion(monkeypatch, predict)
+
+
+def test_sampled_float32_fit_casts_only_member_rows(monkeypatch):
+    x, y, _ = _table()
+    convert = ens.to_numeric
+    prep_fit = ens.MemberPreprocessor.fit
+    sizes = []
+
+    def table(values, *args, **kwargs):
+        encoded, cats, encoder = convert(values, *args, **kwargs)
+        assert encoded is x and cats == [] and encoder is None
+        return encoded, cats, encoder
+
+    def fit(prep, rows):
+        assert rows.dtype == np.float64 and rows.flags.c_contiguous
+        sizes.append(rows.shape)
+        return prep_fit(prep, rows)
+
+    monkeypatch.setattr(ens, "to_numeric", table)
+    monkeypatch.setattr(ens.MemberPreprocessor, "fit", fit)
+    TabSilRegressor(
+        tiny_model(), torch.linspace(-4, 4, 33), n_estimators=2, max_context_rows=24, n_jobs=1
+    ).fit(x, y)
+    assert sizes == [(24, 7), (24, 7)]
+
+
+@pytest.mark.parametrize("task", ["causal", "forecast", "impute"])
+def test_task_outputs_match_full_conversion(monkeypatch, task):
+    import pandas as pd
+
+    from tabsil.tasks.causal import TabSilCATE
+    from tabsil.tasks.forecast import TabSilForecaster
+    from tabsil.tasks.unsupervised import TabSilUnsupervised
+
+    x = np.random.default_rng(17).standard_normal((64, 3), dtype=np.float32)
+    borders = torch.linspace(-4, 4, 33)
+    options = {"n_estimators": 2, "max_context_rows": 16, "device": "cpu"}
+
+    def predict():
+        if task == "causal":
+            est = TabSilCATE(tiny_model(), borders, learner="t", **options)
+            return est.fit(x[:56], np.arange(56) % 2, x[:56, 1]).effect(x[56:])
+        if task == "forecast":
+            frame = pd.DataFrame(
+                {
+                    "item_id": "s",
+                    "timestamp": pd.date_range("2024-01-01", periods=64),
+                    "target": x[:, 0],
+                }
+            )
+            est = TabSilForecaster(tiny_model(), borders, **options)
+            return est.fit(frame).predict(3).select_dtypes("number").to_numpy()
+        est = TabSilUnsupervised(tiny_model(), borders, categorical_features=[], **options)
+        test = x[56:].copy()
+        test[:, 0] = np.nan
+        return est.fit(x[:56]).impute(test)
+
+    _compare_with_full_conversion(monkeypatch, predict)

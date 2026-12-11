@@ -55,9 +55,22 @@ POWER_BOUND = 100.0  # the "power" kind's standardized values stay within ±this
 FEATURE_SUBSAMPLINGS = ("random", "balanced")
 
 
-def to_numeric(X: Any, categorical: list[int] | None) -> tuple[np.ndarray, list[int], Any]:
+def to_numeric(
+    X: Any, categorical: list[int] | None, *, defer_float32: bool = False
+) -> tuple[np.ndarray, list[int], Any]:
     """Encode categorical and string columns as ordinal codes. Missing values stay NaN, and so do
-    categories not seen in these rows (when the encoder is applied to other rows)."""
+    categories not seen in these rows (when the encoder is applied to other rows).
+
+    For sampled contexts, a plain float32 matrix without categorical columns needs no encoder.
+    Its caller can defer the float64 cast until it has selected the rows of each member."""
+    if (
+        defer_float32
+        and type(X) is np.ndarray
+        and X.ndim == 2
+        and X.dtype == np.float32
+        and not categorical
+    ):
+        return X, [], None
     df = pd.DataFrame(X).reset_index(drop=True)
     cat = set(categorical or [])
     cat |= {i for i, dtype in enumerate(df.dtypes) if not pd.api.types.is_numeric_dtype(dtype)}

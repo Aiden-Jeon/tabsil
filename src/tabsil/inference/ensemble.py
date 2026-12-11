@@ -423,7 +423,10 @@ class _Base:
         # their feature columns are the last `n_text`. The text features and the encoder see every
         # training row; with `max_context_rows` each member's preprocessing sees its context only
         X, categorical = self._fit_text(X)
-        X_num, self.cat_ix_, self.encoder_ = to_numeric(X, categorical)
+        contexts = self._member_contexts(len(members))
+        X_num, self.cat_ix_, self.encoder_ = to_numeric(
+            X, categorical, defer_float32=all(rows is not None for rows in contexts)
+        )
         n_text = 0 if self.text_ is None else self.text_.n_features
         text_ix = np.arange(X_num.shape[1] - n_text, X_num.shape[1])
         # columns per member (only when features exceed the cap; set from the member seed, so a
@@ -441,7 +444,10 @@ class _Base:
 
         def fit_member(i: int) -> tuple[MemberPreprocessor, np.ndarray]:
             m, cols = members[i], self.feature_subsets_[i]
-            x, cat_ix = select_features(self._member_rows(i, X_num), self.cat_ix_, cols)
+            # Match the dtype and row-major layout of the original encoded table before selecting
+            # columns. On a sampled float32 matrix this conversion only touches the context.
+            x = np.asarray(self._member_rows(i, X_num), dtype=np.float64, order="C")
+            x, cat_ix = select_features(x, self.cat_ix_, cols)
             # text feature columns do not count toward the one-hot width (module docstring)
             n_text_member = len(text_ix) if cols is None else int(np.isin(cols, text_ix).sum())
             prep = MemberPreprocessor(m, cat_ix, self.max_one_hot_width + n_text_member).fit(x)
@@ -452,7 +458,7 @@ class _Base:
         # the members are independent and seeded by themselves, so a pool of threads (`n_jobs`)
         # gives the same preprocessors as one member after another
         n = len(members)
-        rows = [len(X_num) if c is None else len(c) for c in self._member_contexts(n)]
+        rows = [len(X_num) if c is None else len(c) for c in contexts]
         widths = [X_num.shape[1] if c is None else len(c) for c in self.feature_subsets_]
         largest = max(r * w for r, w in zip(rows, widths, strict=True))
         at_once = self._members_at_once(n, largest * 8)
