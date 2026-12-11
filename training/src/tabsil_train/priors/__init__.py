@@ -80,6 +80,7 @@ if TYPE_CHECKING:
 # use; graph_scm needs the tabicl package)
 PRIOR_TYPES: dict[str, str] = {
     "graph_scm": "tabsil_train.priors.graph_scm",
+    "graph_scm_panel_mix": "tabsil_train.priors.panel",
     "graph_scm_hicard_missing": "tabsil_train.priors.graph_scm.variants:HICARD_MISSING",
     "graph_scm_realism": "tabsil_train.priors.graph_scm.variants:REALISM",
     "graph_scm_base_realism": "tabsil_train.priors.graph_scm.variants:BASE_REALISM",

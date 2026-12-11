@@ -205,6 +205,37 @@ def _to_predictions(task, ids: list, rows: list[dict]):
     return datasets.DatasetDict({task.target_columns[0]: datasets.Dataset.from_list(rows)})
 
 
+def predict_panel(forecaster, task, window):
+    """Native item/field panels, returned in fev's per-target format and original item order."""
+    import datasets
+    import fev
+
+    past, future, _ = fev.convert_input_data(window, "pandas", as_univariate=False)
+    frames = forecaster.predict_panel(
+        past,
+        future,
+        id_column=task.id_column,
+        timestamp_column=task.timestamp_column,
+        targets=list(task.target_columns),
+        past_fields=list(task.past_dynamic_columns),
+        known_fields=list(task.known_dynamic_columns),
+        quantile_levels=QUANTILE_LEVELS,
+    )
+    columns = ["predictions", *(str(q) for q in QUANTILE_LEVELS)]
+    keys = [task.id_column, task.timestamp_column]
+    if list(frames) != list(task.target_columns):
+        raise ValueError(f"{task.task_name}: missing or reordered panel targets")
+    result = {}
+    for target, frame in frames.items():
+        if not pd.MultiIndex.from_frame(frame[keys]).equals(pd.MultiIndex.from_frame(future[keys])):
+            raise ValueError(f"{task.task_name}: missing or reordered panel rows")
+        if not np.isfinite(frame[columns].to_numpy()).all():
+            raise ValueError(f"{task.task_name}: non-finite panel output for {target!r}")
+        series = frame.groupby(task.id_column, sort=False)[columns].agg(list)
+        result[target] = datasets.Dataset.from_dict(series.to_dict(orient="list"))
+    return datasets.DatasetDict(result)
+
+
 def predict_tabsil(forecaster, task, window):
     """TabSil forecasts of one window: the context is the window's past (target and known dynamic
     covariates), the horizon its future rows."""
@@ -458,6 +489,8 @@ def run(
     windows: int | None = None,
     out_dir: str | Path = "tabsil_eval/fev",
     log: Callable[[str], None] = print,
+    *,
+    native_panel: bool = False,
 ) -> dict:
     """Evaluate `forecaster` (a `TabSilForecaster`) and our Seasonal Naive on `tasks` (default:
     all of `TASKS`), every window or the last `windows` of each. Writes `windows.csv` (per window),
@@ -470,8 +503,9 @@ def run(
     revision = check_datasets_revision()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    predict = predict_panel if native_panel else predict_tabsil
     methods = {
-        METHOD: lambda task, window: predict_tabsil(forecaster, task, window),
+        METHOD: lambda task, window: predict(forecaster, task, window),
         f"{ANCHOR} (ours)": seasonal_naive,
     }
     rows, seconds = [], {}

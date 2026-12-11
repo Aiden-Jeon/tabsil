@@ -72,7 +72,7 @@ from tabsil_train.training.diagnostics import (
     weight_norm_metrics,
     write_rank_timing,
 )
-from tabsil_train.training.losses import prior_loss
+from tabsil_train.training.losses import panel_loss, prior_loss
 from tabsil_train.training.muon import Muon, shard_group
 from tabsil_train.training.reference import reference_digest, reference_jobs, reference_sets
 from tabsil_train.training.stability import CollapseGuard
@@ -154,7 +154,12 @@ def _validate(
             logits = model(x, y[:, : batch.n_train], **kwargs)
         y_eval = y[:, batch.n_train :]
         if scale is None:
-            total += prior_loss(logits, y_eval, task).item()
+            value = (
+                panel_loss(logits, y_eval)
+                if batch.panel is not None
+                else prior_loss(logits, y_eval, task)
+            )
+            total += value.item()
         else:
             total += (pinball_loss(logits, y_eval.float()) * scale.float()).mean().item()
         if task == "classification":
@@ -555,7 +560,13 @@ def _train(
         return {
             task: iter(
                 DataLoader(
-                    PriorBatches(config, task, seed=seed + (i,)),
+                    PriorBatches(
+                        config,
+                        task,
+                        seed=seed + (i,),
+                        accumulation=accumulation,
+                        from_step=from_step,
+                    ),
                     batch_size=None,
                     **loader_kwargs,
                 )
@@ -661,7 +672,8 @@ def _train(
         micro_info = []
         for micro in range(accumulation):
             t_wait = time.time()
-            x, y, n_train = next(batches[task])
+            batch = next(batches[task])
+            x, y, n_train = batch[:3]
             x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
             window_wait += time.time() - t_wait
             sync = micro == accumulation - 1 or d.world_size == 1
@@ -670,7 +682,11 @@ def _train(
             with ctx:
                 with autocast():
                     logits = train_forward(x, y[:, :n_train], task=task)
-                loss = prior_loss(logits, y[:, n_train:], task) / accumulation
+                loss = (
+                    panel_loss(logits, y[:, n_train:])
+                    if len(batch) == 4
+                    else prior_loss(logits, y[:, n_train:], task)
+                ) / accumulation
                 if timing is not None:
                     marks += (timing.mark(),)
                 loss.backward()

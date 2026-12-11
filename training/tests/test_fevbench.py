@@ -9,6 +9,49 @@ import pytest
 from tabsil_train.benchmarks.forecast import fevbench as fb
 
 
+def test_panel_predictions_keep_target_order_items_and_horizon(monkeypatch):
+    from types import SimpleNamespace
+
+    fev = pytest.importorskip("fev")
+    ds = pytest.importorskip("datasets")
+    task = SimpleNamespace(
+        task_name="fixture",
+        id_column="id",
+        timestamp_column="date",
+        target_columns=["z", "a"],
+        past_dynamic_columns=["past"],
+        known_dynamic_columns=["schedule"],
+    )
+    future = pd.DataFrame(
+        {"id": ["y", "y", "x", "x"], "date": pd.to_datetime(["2026-01-01", "2026-01-02"] * 2)}
+    )
+    past = future.assign(date=future.date - pd.Timedelta(days=2))
+    bad_order = False
+
+    def convert(window, form, *, as_univariate):
+        assert window == "window" and form == "pandas" and as_univariate is False
+        return past, future, None
+
+    def predict(history, query, *, targets, past_fields, known_fields, **kwargs):
+        assert history is past and query is future
+        assert (targets, past_fields, known_fields) == (["z", "a"], ["past"], ["schedule"])
+        result = {}
+        for j, target in enumerate(targets):
+            values = np.arange(4) + 10 * j
+            rows = query.assign(predictions=values, **{str(q): values for q in fb.QUANTILE_LEVELS})
+            result[target] = rows.iloc[::-1] if bad_order else rows
+        return result
+
+    monkeypatch.setattr(fev, "convert_input_data", convert)
+    control = SimpleNamespace(predict_panel=predict)
+    preds = fb.predict_panel(control, task, "window")
+    assert isinstance(preds, ds.DatasetDict) and list(preds) == ["z", "a"]
+    assert preds["a"][0]["0.5"] == [10, 11] and preds["z"][1]["predictions"] == [2, 3]
+    bad_order = True
+    with pytest.raises(ValueError, match="reordered panel rows"):
+        fb.predict_panel(control, task, "window")
+
+
 def _ours(task: str = "ecdc_ili", scale: float = 0.5) -> pd.DataFrame:
     """TabSil rows (and our Seasonal Naive) for every window of `task`: TabSil's errors are the
     reference Seasonal Naive's times `scale`."""

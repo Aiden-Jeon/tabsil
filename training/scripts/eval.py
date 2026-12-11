@@ -290,6 +290,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         " econml_cf, econml_s, econml_t, econml_x, econml_dr; default all)",
     )
     parser.add_argument(
+        "--fev-panel", action="store_true", help="Read native panels with issue-time peer masks"
+    )
+    parser.add_argument(
         "--fev-windows",
         type=int,
         default=None,

@@ -22,10 +22,20 @@ class PriorBatches(IterableDataset):
     `config` is the training config (`TrainConfig`: `make_prior(task, seed)` and `micro_batch`),
     `task` the task of the prior."""
 
-    def __init__(self, config: Any, task: str, seed: tuple[int, ...]) -> None:
+    def __init__(
+        self,
+        config: Any,
+        task: str,
+        seed: tuple[int, ...],
+        *,
+        accumulation: int = 1,
+        from_step: int = 0,
+    ) -> None:
         self.config = config
         self.task = task
         self.seed = seed
+        self.accumulation = accumulation
+        self.from_step = from_step
 
     def __iter__(self):
         info = get_worker_info()
@@ -33,6 +43,24 @@ class PriorBatches(IterableDataset):
         torch.set_num_threads(1)
         seed = hash((*self.seed, worker)) % (2**31)
         prior = self.config.make_prior(self.task, seed)
-        while True:
-            batch = prior.sample_batch(self.config.micro_batch)
-            yield batch.x, batch.y, batch.n_train
+        if (
+            self.task == "regression"
+            and getattr(self.config, "prior_type", None) == "graph_scm_panel_mix"
+        ):
+            # DataLoader interleaves worker results in worker order. Every microbatch on every
+            # rank for a given optimizer update therefore uses the same domain.
+            tasks = self.config.tasks
+            first = self.from_step + (tasks.index(self.task) - self.from_step) % len(tasks)
+            ordinal = worker
+            while True:
+                update = first // len(tasks) + ordinal // self.accumulation
+                batch = prior.sample_batch(self.config.micro_batch, panel=bool(update % 2))
+                ordinal += 1 if info is None else info.num_workers
+                if batch.panel is not None:
+                    yield batch.x, batch.y, batch.n_train, batch.panel
+                else:
+                    yield batch.x, batch.y, batch.n_train
+        else:
+            while True:
+                batch = prior.sample_batch(self.config.micro_batch)
+                yield batch.x, batch.y, batch.n_train

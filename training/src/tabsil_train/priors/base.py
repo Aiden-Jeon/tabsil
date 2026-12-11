@@ -4,8 +4,12 @@ by the priors and the losses."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
+
+if TYPE_CHECKING:
+    from tabsil_train.priors.panel import PanelBatch
 
 IGNORE_INDEX = -100  # target ignored by the loss (cross-entropy's ignore_index)
 
@@ -17,6 +21,8 @@ class PriorBatch:
     # the train rows with `TrainConfig.target_train_rows`)
     y: torch.Tensor
     n_train: int  # the first n_train rows are train rows, the rest are eval rows (target hidden)
+
+    panel: PanelBatch | None = None
 
     @property
     def y_train(self) -> torch.Tensor:

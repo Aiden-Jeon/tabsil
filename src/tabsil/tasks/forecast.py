@@ -200,6 +200,8 @@ class TabSilForecaster:
         pred = fc.predict(future=future)  # known covariates in `future` (and in `context`)
     """
 
+    _fill_future_covariates = True
+
     def __init__(
         self,
         model: nn.Module | str | Path | None = None,
@@ -270,6 +272,76 @@ class TabSilForecaster:
                 raise ValueError(f"series {item!r} has repeated timestamps")
             self.series_[item] = g
         return self
+
+    def predict_panel(
+        self,
+        history: pd.DataFrame,
+        future: pd.DataFrame,
+        *,
+        id_column: str,
+        timestamp_column: str,
+        targets: Sequence[str],
+        past_fields: Sequence[str] = (),
+        known_fields: Sequence[str] = (),
+        max_peers: int = 4,
+        quantile_levels: Sequence[float] = DEFAULT_QUANTILE_LEVELS,
+    ) -> dict[str, pd.DataFrame]:
+        """Forecast every named target at the original item/time keys, one scalar head per pass.
+
+        Peer selection and filling see only the capped support of the item. At the issue only
+        known fields are available. The receiver's fitted univariate state is preserved.
+        """
+        import copy
+
+        ids, ts = id_column, timestamp_column
+        fields = [ids, ts, *targets, *past_fields, *known_fields]
+        if not targets or max_peers < 0 or len(set(fields)) != len(fields):
+            raise ValueError(
+                "Panel roles must be disjoint, with targets and a nonnegative peer cap"
+            )
+        history = history.loc[:, fields].copy()
+        query = future.loc[:, [ids, ts, *known_fields]].copy()
+        for frame in (history, query):
+            frame[ts] = pd.to_datetime(frame[ts])
+            if frame[[ids, ts]].isna().any().any() or frame.duplicated([ids, ts]).any():
+                raise ValueError("Missing or duplicate panel item/timestamp key")
+        history = (
+            history.sort_values(ts, kind="stable")
+            .groupby(ids, sort=False)
+            .tail(self.max_context_length)
+        )
+        order = pd.MultiIndex.from_frame(query[[ids, ts]])
+        output = {}
+        scalar = copy.copy(self)
+        scalar._fill_future_covariates = False
+        for target in targets:
+            peers = [c for c in [*targets, *past_fields] if c != target]
+            if len(peers) <= max_peers:
+                slots = peers
+                support = history[[ids, ts, target, *known_fields, *slots]]
+            else:
+                slots = [f"__fusion_peer_{i}" for i in range(max_peers)]
+                if set(slots).intersection(fields):
+                    raise ValueError("Reserved panel slot collides with a source field")
+                parts = []
+                for _, item in history.groupby(ids, sort=False):
+                    numeric = item[peers].apply(pd.to_numeric, errors="coerce")
+                    corr = numeric.corrwith(pd.to_numeric(item[target])).abs().fillna(-1)
+                    chosen = sorted(peers, key=lambda c: (-corr[c], c))[:max_peers]
+                    part = item[[ids, ts, target, *known_fields]].copy()
+                    for slot, peer in zip(slots, chosen, strict=True):
+                        part[slot] = item[peer]
+                    parts.append(part)
+                support = pd.concat(parts, ignore_index=True)
+            scalar.fit(support, id_column=ids, timestamp_column=ts, target_column=target)
+            masked = query.assign(**dict.fromkeys(slots, np.nan))
+            predicted = scalar.predict(future=masked, quantile_levels=quantile_levels).set_index(
+                [ids, ts]
+            )
+            if len(predicted) != len(order) or not order.isin(predicted.index).all():
+                raise ValueError(f"Incomplete panel forecast for {target!r}")
+            output[target] = predicted.loc[order].reset_index()
+        return output
 
     def predict(
         self,
@@ -346,7 +418,9 @@ class TabSilForecaster:
         past = _fill(past[[ts, target, *covariates]].copy(), [target, *covariates])
         past[target] = past[target].fillna(0.0)  # a series without any target value
         past = past.iloc[-self.max_context_length :].reset_index(drop=True)
-        steps = _fill(steps[[ts, *covariates]].copy(), covariates)
+        steps = steps[[ts, *covariates]].copy()
+        if self._fill_future_covariates:
+            steps = _fill(steps, covariates)
         y = past[target].to_numpy(float)
         h = len(steps)
         if np.all(y == y[0]):

@@ -185,3 +185,31 @@ def test_bucket_quantiles_inverts_the_cdf():
     # an empty bucket is skipped
     q = bucket_quantiles(torch.tensor([[0.5, 0.0, 0.5]]).clamp_min(1e-30).log(), borders, [0.75])
     assert np.allclose(q, [[3.0]], atol=1e-6)
+
+
+def test_native_panel_uses_only_issued_fields_and_preserves_keys():
+    f = _forecaster(max_context_length=24)
+    frame = _context(n_series=2, length=40)
+    frame["peer"] = 2 * frame.target + 0.4
+    frame["past"] = np.arange(len(frame))
+    frame["event"] = np.cos(frame.past)
+    horizon = frame.groupby("item_id", sort=False).tail(3)
+    history = frame.drop(index=horizon.index)
+    sealed = horizon.copy()
+    sealed[["target", "peer", "past"]] = 1e8
+    names = dict(
+        id_column="item_id",
+        timestamp_column="timestamp",
+        targets=["target", "peer"],
+        past_fields=["past"],
+        known_fields=["event"],
+        max_peers=1,
+        quantile_levels=[0.5],
+    )
+    a = f.predict_panel(history, horizon, **names)
+    b = f.predict_panel(history, sealed.iloc[::-1], **names)
+    for target in names["targets"]:
+        assert list(a[target]["item_id"]) == list(horizon.item_id)
+        assert list(b[target]["timestamp"]) == list(sealed.iloc[::-1].timestamp)
+        np.testing.assert_allclose(a[target]["0.5"], b[target]["0.5"].iloc[::-1], atol=1e-5)
+    assert not hasattr(f, "series_")

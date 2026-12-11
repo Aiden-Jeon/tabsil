@@ -53,11 +53,17 @@ def run_fev(args: argparse.Namespace, out_dir: Path, use_mlflow: bool) -> None:
                 or default_inference(model, "regression")["n_estimators"],
                 "max_context_length": forecaster.max_context_length,
                 "fev_windows": windows,
+                "fev_panel": getattr(args, "fev_panel", False),
                 "fev_tasks": ",".join(tasks or fevbench.TASKS),
             }
         )
     summary = fevbench.run(
-        forecaster, tasks, args.fev_windows, out_dir / SUITE, log=lambda s: print(s, flush=True)
+        forecaster,
+        tasks,
+        args.fev_windows,
+        out_dir / SUITE,
+        log=lambda s: print(s, flush=True),
+        **({"native_panel": True} if getattr(args, "fev_panel", False) else {}),
     )
     table = pd.read_csv(out_dir / SUITE / "comparison.csv")
     show = ["TabSil", "Seasonal Naive", "TabPFN-TS (v2)", "TabICL-TS", "Chronos-2"]
