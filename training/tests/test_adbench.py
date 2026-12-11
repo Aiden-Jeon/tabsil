@@ -115,6 +115,7 @@ def test_eval_suite_adbench_reuses_rows_of_the_same_weights_and_settings(suite, 
     digest = weights_digest(*load_model(model, "regression", tmp_path))
     settings = f"weights={digest} n_estimators=1 seed=0 n_permutations=1 "
     assert ours.opts.str.startswith(settings).all()
+    assert ours.opts.str.contains("outlier_score=embedding").all()  # the package default
     assert ours.opts.nunique() == 1  # the +clean row has its method's settings
     first = results.read_text()
     summary = out / "adbench" / "summary.json"

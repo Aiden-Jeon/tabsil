@@ -676,6 +676,28 @@ class _Base:
                         yield a + j, logits[j]
                     del logits
 
+    def test_representations(self, X: Any, layers: list[int]) -> list[torch.Tensor]:
+        """Per member, in member order: the test rows' outputs after the row-ICL `layers`,
+        float32 (len(layers), T, icl_dim) on the device, what the member's forward reads before its
+        head (`ColumnRowTransformer.test_representations`). Needs the train contexts kept at fit
+        (a model with `supports_train_context`, within `train_context_device_bytes`)."""
+        if getattr(self, "contexts_", None) is None:
+            raise RuntimeError(
+                "no train context was kept at fit: a model without one, or contexts beyond"
+                " train_context_device_bytes"
+            )
+        model = self._device_model()
+        out = []
+        with self._test_inputs(X) as inputs:
+            for start, stop, context in self._device_contexts():
+                for i in range(start, stop):
+                    x = torch.as_tensor(inputs(i)[None], dtype=torch.float32, device=self.device)
+                    one = context.select(i - start, i - start + 1)
+                    with self._forward_mode(len(X) * context.n_train):
+                        out.append(model.test_representations(x, one, layers)[:, 0])
+                    del x
+        return out
+
     def _iter_logits_joint(self, X: Any, y_trains: list[np.ndarray]):
         # prediction without a train context: per member, the training and test rows together
         model = self._device_model()

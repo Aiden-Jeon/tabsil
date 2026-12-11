@@ -128,7 +128,9 @@ each fold's fit and prediction time to `<out-dir>/fits_<suite>.jsonl` and `eval_
 
 `--suite adbench` is unsupervised outlier detection on 12 ADBench tables x 3 seeds
 (`tabsil_train.benchmarks.unsupervised.adbench`): `tabsil.TabSilUnsupervised` fitted on the
-unlabeled (contaminated) training rows scores the test rows, next to the official TabPFN v2
+unlabeled (contaminated) training rows scores the test rows with its default outlier score (the kNN
+distance in its row representation since tabsil 0.2.5; `--outlier-score density` for the chain-rule
+density, the default before and the published table's score), next to the official TabPFN v2
 extension and pyod's methods from the fm-agent-bench run, with IsolationForest = 1000 Elo. One
 multitask model serves both column kinds (`--regressor-path`, or `--classifier-path`).
 `--adbench-methods` adds IsolationForest (the split check against ADBench Table D4) and the `+clean`
@@ -334,6 +336,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--impute-rates", default="0.1,0.3,0.5", help="impute: comma-separated MCAR rates"
     )
     parser.add_argument("--impute-seeds", default="0,1,2", help="impute: comma-separated seeds")
+    parser.add_argument(
+        "--outlier-score",
+        choices=("embedding", "density"),
+        default="embedding",
+        help="ADBench: TabSilUnsupervised.outlier_score's method: the package default, kNN in the"
+        " row representation (tabsil 0.2.5), or the chain-rule density of --n-permutations column"
+        " orders, the default before (the published table's rows)",
+    )
     parser.add_argument(
         "--n-permutations",
         type=int,

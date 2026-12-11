@@ -68,13 +68,14 @@ pred = fc.predict(future=future, quantile_levels=[0.05, 0.5, 0.95])  # known cov
 
 ### Outlier detection
 
-(tabsil ≥ 0.1.2) Without labels: a log density per row from column conditionals chained along 10 random column orders, as the official TabPFN extension does.
+(tabsil ≥ 0.1.2) Without labels. From tabsil 0.2.5 the outlier score is a kNN distance in TabSil's own row representation, in the form ZEN gives it with TabPFN (arXiv 2610.06693): one member fitted on the rows with arbitrary labels, six views of the columns, 18 one-member fits per table whatever its width. On ADBench's 12 tables its mean AUROC is 0.769, against 0.665 for the chain-rule density, and on 6 held-out ADBench tables 0.815 against 0.759, in about a fiftieth of the time. `method="density"` gives the earlier score: a log density per row from column conditionals chained along 10 random column orders, as the official TabPFN extension does.
 
 ```python
 from tabsil import TabSilUnsupervised
 
 model = TabSilUnsupervised(device="cuda").fit(X_train)  # unlabeled rows: the context
-scores = model.outlier_score(X_test)  # = -model.log_density(X_test); higher = more anomalous
+scores = model.outlier_score(X_test)  # higher = more anomalous: kNN in the row representation
+log_p = model.log_density(X_test)  # the chain-rule density; outlier_score(method="density") = -log_p
 ```
 
 ### Imputation

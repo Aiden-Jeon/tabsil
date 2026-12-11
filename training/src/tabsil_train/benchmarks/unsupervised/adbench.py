@@ -16,8 +16,10 @@ e4235ac8e6c42ac6b781ac41f8d2102fe5ba1e33, copied to `adbench_reference/`):
   MinMax scaling fitted on the training rows. The training rows keep their anomalies without
   labels (a contaminated context)
 - metrics: test AUROC (main, Elo error 1 - AUROC) and AUPRC (`average_precision_score`)
-- methods (`METHODS`): `tabsil_unsup` (TabSilUnsupervised, 10 column orders, score = -log
-  density) and `iforest` (scikit-learn IsolationForest with pyod's `IForest` defaults and the
+- methods (`METHODS`): `tabsil_unsup` (`TabSilUnsupervised.outlier_score` with its `method`:
+  the package default, the kNN distance in TabSil's row representation, since tabsil 0.2.5;
+  `eval.py --outlier-score density` gives the chain-rule density of 10 column orders, the default
+  before) and `iforest` (scikit-learn IsolationForest with pyod's `IForest` defaults and the
   global numpy seed, to check the split row for row against ADBench Table D4 and the
   fm-agent-bench run). A `+clean` suffix fits on the training rows labeled normal only: it uses
   training labels, so it is a diagnostic of the context contamination and stays out of the Elo
@@ -178,9 +180,10 @@ def iforest_scores(X_train: np.ndarray, X_test: np.ndarray, seed: int) -> np.nda
 
 
 def tabsil_scorer(model, borders, n_permutations: int, n_estimators: int | None, device: str,
-                  seed_offset: int = 0) -> Callable:  # fmt: skip
-    """fit(X_train) -> outlier_score(X_test) of `TabSilUnsupervised`, random_state = the ADBench
-    seed + `seed_offset` (column orders and members)."""
+                  seed_offset: int = 0, method: str = "embedding") -> Callable:  # fmt: skip
+    """fit(X_train) -> outlier_score(X_test, method=`method`) of `TabSilUnsupervised` ("embedding",
+    the package default, or "density"), random_state = the ADBench seed + `seed_offset` (column
+    orders, members, views and folds)."""
     from tabsil.tasks.unsupervised import TabSilUnsupervised
 
     def score(X_train: np.ndarray, X_test: np.ndarray, seed: int) -> np.ndarray:
@@ -192,7 +195,7 @@ def tabsil_scorer(model, borders, n_permutations: int, n_estimators: int | None,
             random_state=seed + seed_offset,
             device=device,
         )
-        return est.fit(X_train).outlier_score(X_test)
+        return est.fit(X_train).outlier_score(X_test, method=method)
 
     return score
 
