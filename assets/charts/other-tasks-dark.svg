@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="613" viewBox="0 0 840 613" role="img" aria-labelledby="title desc" font-family='system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'>
 <title id="title">TabSil on other tasks, zero-shot</title>
-<desc id="desc">Four panels, TabSil highlighted against the baselines of each benchmark. Forecasting (fev-bench): SQL Elo 1507, place 5 of 10. Outlier detection (ADBench): mean AUROC 0.665, 9th of 12 by Elo. Treatment effects: S-learner out-of-sample sqrt(PEHE) 0.53 ± 0.09 on IHDP and 0.59 ± 0.14 on ACIC 2016. Imputation (OpenML, MCAR): NRMSE 0.542 at 10% to 0.741 at 50% masked.</desc>
+<desc id="desc">Four panels, TabSil highlighted against the baselines of each benchmark. Forecasting (fev-bench): SQL Elo 1507, place 5 of 10. Outlier detection (ADBench): mean AUROC 0.769, 1st of 12 by Elo. Treatment effects: S-learner out-of-sample sqrt(PEHE) 0.53 ± 0.09 on IHDP and 0.59 ± 0.14 on ACIC 2016. Imputation (OpenML, MCAR): NRMSE 0.542 at 10% to 0.741 at 50% masked.</desc>
 <text x="24" y="36" font-size="13.5" fill="#E6EDF3" font-weight="600">Forecasting (fev-bench)</text>
 <text x="24" y="54" font-size="11.5" fill="#B1BAC4">SQL Elo with 95% CI · higher is better</text>
 <rect x="16" y="150.5" width="348" height="19" rx="5" fill="#F5784F" fill-opacity="0.16"/>
@@ -171,11 +171,11 @@
 <circle cx="798.4" cy="258" r="4.5" fill="#7D8590"/>
 <text x="24" y="356" font-size="13.5" fill="#E6EDF3" font-weight="600">Outlier detection (ADBench)</text>
 <text x="24" y="374" font-size="11.5" fill="#B1BAC4">mean AUROC (0.5 is chance) · higher is better</text>
-<rect x="16" y="449.5" width="348" height="19" rx="5" fill="#F5784F" fill-opacity="0.16"/>
-<text x="24" y="400" font-size="11.5" fill="#E6EDF3">IsolationForest</text>
-<text x="24" y="421" font-size="11.5" fill="#E6EDF3">TabPFN v2 extension</text>
-<text x="24" y="442" font-size="11.5" fill="#E6EDF3">ECOD</text>
-<text x="24" y="463" font-size="11.5" fill="#E6EDF3" font-weight="700">TabSil</text>
+<rect x="16" y="386.5" width="348" height="19" rx="5" fill="#F5784F" fill-opacity="0.16"/>
+<text x="24" y="400" font-size="11.5" fill="#E6EDF3" font-weight="700">TabSil</text>
+<text x="24" y="421" font-size="11.5" fill="#E6EDF3">IsolationForest</text>
+<text x="24" y="442" font-size="11.5" fill="#E6EDF3">TabPFN v2 extension</text>
+<text x="24" y="463" font-size="11.5" fill="#E6EDF3">ECOD</text>
 <line x1="158" y1="385.5" x2="158" y2="471.5" stroke="#21262D" stroke-width="1" stroke-linecap="butt"/>
 <text x="158" y="486.5" font-size="10.5" fill="#8B949E" text-anchor="middle" font-variant-numeric="tabular-nums">0.5</text>
 <line x1="224" y1="385.5" x2="224" y2="471.5" stroke="#21262D" stroke-width="1" stroke-linecap="butt"/>
@@ -186,19 +186,19 @@
 <text x="356" y="486.5" font-size="10.5" fill="#8B949E" text-anchor="middle" font-variant-numeric="tabular-nums">0.8</text>
 <line x1="158" y1="471.5" x2="356" y2="471.5" stroke="#30363D" stroke-width="1" stroke-linecap="butt"/>
 <line x1="158" y1="396" x2="356" y2="396" stroke="#21262D" stroke-width="1" stroke-linecap="butt"/>
-<circle cx="304.5" cy="396" r="6.5" fill="#0D1117"/>
-<circle cx="304.5" cy="396" r="4.5" fill="#7D8590"/>
+<circle cx="335.5" cy="396" r="7.5" fill="#0D1117"/>
+<circle cx="335.5" cy="396" r="5.5" fill="#F5784F"/>
+<text x="345.5" y="400" font-size="11" fill="#E6EDF3" font-weight="700" font-variant-numeric="tabular-nums">0.769</text>
 <line x1="158" y1="417" x2="356" y2="417" stroke="#21262D" stroke-width="1" stroke-linecap="butt"/>
-<circle cx="292.6" cy="417" r="6.5" fill="#0D1117"/>
-<circle cx="292.6" cy="417" r="4.5" fill="#7D8590"/>
+<circle cx="304.5" cy="417" r="6.5" fill="#0D1117"/>
+<circle cx="304.5" cy="417" r="4.5" fill="#7D8590"/>
 <line x1="158" y1="438" x2="356" y2="438" stroke="#21262D" stroke-width="1" stroke-linecap="butt"/>
-<circle cx="286.7" cy="438" r="6.5" fill="#0D1117"/>
-<circle cx="286.7" cy="438" r="4.5" fill="#7D8590"/>
+<circle cx="292.6" cy="438" r="6.5" fill="#0D1117"/>
+<circle cx="292.6" cy="438" r="4.5" fill="#7D8590"/>
 <line x1="158" y1="459" x2="356" y2="459" stroke="#21262D" stroke-width="1" stroke-linecap="butt"/>
-<circle cx="266.9" cy="459" r="7.5" fill="#0D1117"/>
-<circle cx="266.9" cy="459" r="5.5" fill="#F5784F"/>
-<text x="276.9" y="463" font-size="11" fill="#E6EDF3" font-weight="700" font-variant-numeric="tabular-nums">0.665</text>
-<text x="24" y="511.5" font-size="11" fill="#8B949E">TabSil places 9th of 12 methods by Elo.</text>
+<circle cx="286.7" cy="459" r="6.5" fill="#0D1117"/>
+<circle cx="286.7" cy="459" r="4.5" fill="#7D8590"/>
+<text x="24" y="511.5" font-size="11" fill="#8B949E">TabSil places 1st of 12 methods by Elo.</text>
 <text x="24" y="527.5" font-size="11" fill="#8B949E">Shown: the three highest-Elo methods and TabSil.</text>
 <text x="444" y="356" font-size="13.5" fill="#E6EDF3" font-weight="600">Imputation (OpenML, MCAR)</text>
 <text x="444" y="374" font-size="11.5" fill="#B1BAC4">NRMSE at 10% and 50% of cells masked · lower is better</text>
