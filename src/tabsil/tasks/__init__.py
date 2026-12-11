@@ -10,9 +10,10 @@ Both are the preprocessing-member ensembles of `tabsil.inference` with TabSil's 
 own:
 
 - `forecast`: `TabSilForecaster`, time series forecasting with the regressor
-- `unsupervised`: `TabSilUnsupervised`, per-column conditional distributions from the regressor
-  (numeric columns) and the classifier (categorical columns), and from them row log densities,
-  outlier scores and imputation
+- `unsupervised`: `TabSilUnsupervised`, outlier scores (by default a kNN distance in the
+  classifier's row representation), and per-column conditional distributions from the regressor
+  (numeric columns) and the classifier (categorical columns), with the row log densities, the
+  density outlier score and imputation built on them
 - `causal`: `TabSilCATE`, treatment effects with the regressor (outcomes) and the classifier
   (propensity scores) as the base learners of S/T/X/DR meta-learners
 

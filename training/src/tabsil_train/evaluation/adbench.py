@@ -50,18 +50,25 @@ def run_adbench(args: argparse.Namespace, out_dir: Path, use_mlflow: bool) -> No
     }
     if any(adbench.base(m) == adbench.OURS for m in methods):
         path = args.regressor_path or args.classifier_path
-        # with --shards the workers score; this process loads the model for its settings string
+        # with --shards the workers score; this process loads the model for its settings string.
+        # The settings are what the score reads: the density's are those of the rows before
+        # tabsil 0.2.5 (so they are reused), the embedding score's have one member and no orders
+        embedding = args.outlier_score == "embedding"
+        options = (
+            {"outlier_score": "embedding"} if embedding else {"n_permutations": args.n_permutations}
+        )
         model, borders, n_estimators, settings = suite_model(
-            args, path, out_dir, "adbench", "categorical columns",
-            n_permutations=args.n_permutations,
+            argparse.Namespace(**{**vars(args), "n_estimators": 1}) if embedding else args,
+            path, out_dir, "adbench", "categorical columns", **options,
         )  # fmt: skip
         if args.shards == 1:
             scorers[adbench.OURS] = adbench.tabsil_scorer(
-                model, borders, args.n_permutations, n_estimators, args.device, 100 * args.seed
-            )
+                model, borders, args.n_permutations, n_estimators, args.device, 100 * args.seed,
+                method=args.outlier_score,
+            )  # fmt: skip
         opts[adbench.OURS] = settings
-        params |= {"model": path, "n_permutations": args.n_permutations,
-                   "n_estimators": n_estimators, "seed": args.seed}  # fmt: skip
+        params |= {"model": path, "n_estimators": n_estimators, "seed": args.seed,
+                   "outlier_score": args.outlier_score} | options  # fmt: skip
         del model, borders  # the scorer holds them (none with --shards)
     print(f"adbench: {len(datasets)} tables x {splits} x {methods}, {args.device}", flush=True)
     if use_mlflow:
