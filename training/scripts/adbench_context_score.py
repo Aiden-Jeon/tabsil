@@ -10,9 +10,11 @@ seconds of each score per (table, split).
 
 `--holdout` adds ADBench Classical tables outside the suite's 12 (downloaded from the same commit,
 their sha256 printed, not pinned), as a check of the setting chosen on the 12. `--context-rows`
-lists the context sizes scored (default 64). The default score is the suite's (`tabsil_scorer`:
-10 column orders, the model's regression member count, random_state = the split seed), so its
-cells can be compared with a suite run of the same weights. Rows go to
+lists the context sizes scored (default 64). The column `tabsil_unsup` is the density the small
+contexts are an option of (`tabsil_scorer(method="density")`: 10 column orders, the model's
+regression member count, random_state = the split seed), the suite's default score until tabsil
+0.2.5, so its cells can be compared with a suite run of the same weights and
+`--outlier-score density`. Rows go to
 `<out-dir>/adbench_context.csv` as they are computed, and to the platform's MLflow run
 (`MLFLOW_RUN_ID`) at the end. A failed cell stops the run (nothing is imputed).
 """
@@ -72,10 +74,12 @@ def main() -> None:
     args = p.parse_args()
     model, borders = from_pretrained(args.model)
     sizes = [int(m) for m in args.context_rows.split(",") if m]
-    # the suite's default score (`eval.py --suite adbench`): the regression member count for both
-    # tasks, seed offset 0
+    # the density, the suite's default score until tabsil 0.2.5 (`eval.py --suite adbench
+    # --outlier-score density`): the regression member count for both tasks, seed offset 0
     n_estimators = default_inference(model, "regression")["n_estimators"]
-    default = adbench.tabsil_scorer(model, borders, N_PERMUTATIONS, n_estimators, args.device)
+    default = adbench.tabsil_scorer(
+        model, borders, N_PERMUTATIONS, n_estimators, args.device, method="density"
+    )
     scorers = {"iforest": adbench.iforest_scores}
     if not args.no_default:
         scorers["tabsil_unsup"] = default

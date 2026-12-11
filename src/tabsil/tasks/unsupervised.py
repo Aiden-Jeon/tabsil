@@ -12,26 +12,44 @@ with a frozen TabPFN (`embedding_scores`):
   leave-one-fold-out (2 folds, each fold against the other), the scored rows against all fit rows
 - in one layer a row scores its mean Euclidean distance to its `neighbours` (50) nearest fit rows,
   standardized by the fit rows' own leave-one-out scores; a view scores the mean over the layers
-- six views: five of random halves of the columns and one of every column. Every context also
-  holds min(n, 500) synthetic rows, uniform in the fit rows' per-column range widened by 10% (ZEN
-  draws them on [-1, 1] after its scaling), never scored and never neighbours. Each fit row's
+- six views: five of random halves of the columns and one of every column (a member reads at
+  most `max_features_per_member` columns, 768 by the recipe, so on wider tables this view reads a
+  random 768 of them, the same in its three fits). Every context also holds min(n, 500)
+  synthetic rows, uniform in the fit rows' per-column range widened by 10% (ZEN draws them on
+  [-1, 1] after its scaling), never scored and never neighbours. Each fit row's
   distances are divided by its weight exp(-`cleaning` a_i), a_i its own leave-one-out distance
   standardized over the fit rows and averaged over the 24 (view, layer) pairs: a fit row far from
   its own neighbours, as a hidden anomaly is, makes a scored row near it look less normal. The
   score is the mean over the five halves plus the full view's. `form="plain"` is one view of every
   column, without synthetic rows or weights
+- a view's arbitrary labels, folds and synthetic rows come from one random stream seeded by
+  `random_state` and the view's column count, so the five halves share them (as measured); on a
+  table of 2 columns the six views are the same view
 
 Measured with the 1.5 weights (tabsil-research, `studies/v1-5/2026-12-outlier-embedding`, runs
 `2026-12-outlier-embedding-r12-8x` and `-r3-holdout`): on the 12 ADBench tables of
 `tabsil_train.benchmarks.unsupervised.adbench`, contaminated contexts, mean AUROC 0.769 against
 0.665 for the chain-rule density below and 0.722 for IsolationForest. On 6 ADBench tables outside
-the 12 it is 0.815 against 0.759 (IsolationForest 0.783): lower on letter only, by 0.048. Paired
-over the 18 tables the gain over the density is +0.088 (95% interval +0.020 to +0.157). It takes
+the 12 it is 0.815 against 0.759 (IsolationForest 0.783): lower on letter only, by 0.048. Those 6
+alone do not resolve the difference (+0.056, 95% interval -0.026 to +0.138), and three of them
+share a source with three of the 12; paired over the 18 tables the gain over the density is
++0.088 (+0.020 to +0.157). It takes
 55 s of GPU time for the 12 tables x 3 splits, against 2,531 s for the density: 18 fits of one
 member per table, whatever its width. On CAFE's anomaly task (874 series of 12 to 948 columns, clean
 contexts) it is not above a kNN on the same window features (62.07 against 63.32 for CAFE's own
 head; 109 s on 8 H100 for all 874 series). `outlier_score(method="density")` is the earlier
 default below.
+
+Limits of the embedding score: it reads every column as a number, with one member, so
+`categorical_features` and `n_estimators` do not apply to it, and a category value never seen in
+the fit rows counts only by its distance as a number (on a table of 60 fit rows it can rank in
+the middle where the density ranks it first; with the v1.2 weights). Every call fits its 18
+members again (nothing is kept between calls), so score many rows in one call. It holds one
+view's representation of the fit rows (4 layers x `icl_dim` float32 per row) and the k nearest
+fit rows per (view, layer), and computes distances in blocks; it was measured on ADBench, with at
+most 7,000 fit rows. Above 200,000 fit rows the classifier's default for large tables gives the
+scored rows' context a 50,000-row subset while the folds below 400,000 read every row (not
+measured; `max_context_rows=None` turns the default off).
 
 The part everything else stands on is the conditional distribution of one column given other
 columns (`TabSilUnsupervised.conditional`), computed by the regular TabSil inference classes with
@@ -145,6 +163,7 @@ them gets `PROBABILITY_FLOOR`, so all such values of a column score alike (no ta
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass
 from itertools import permutations
 from pathlib import Path
@@ -178,9 +197,19 @@ EMBEDDING_HALVES = 5
 EMBEDDING_FOLDS = 2
 EMBEDDING_SYNTHETIC = 500
 EMBEDDING_LAYERS = 4
-EMBEDDING_ESTIMATORS = 1
 EMBEDDING_PAD = 0.1  # the synthetic rows' range: the fit rows' per-column range widened by this
 EMBEDDING_WEIGHT_CLIP = (1e-3, 1e3)
+# fewest fit rows: with two, both leave-one-out distances are the same distance, so they have no
+# spread to standardize by
+EMBEDDING_MIN_ROWS = 3
+# the spread of a (view, layer)'s leave-one-out scores used for standardizing is at least this
+# fraction of their mean (near-identical fit rows); a warning says when it applies
+EMBEDDING_MIN_SPREAD = 1e-4
+# memory bounds, above the sizes measured (7,000 fit rows, 3,000 scored rows on ADBench): kNN
+# distances in blocks of at most this many (row, fit row) pairs, the scored rows' representations
+# this many rows at a time
+EMBEDDING_DISTANCE_CELLS = 1 << 27
+EMBEDDING_QUERY_ROWS = 1 << 16
 OUTLIER_METHODS = ("embedding", "density")
 # point values of a numeric missing cell (`TabSilUnsupervised.impute`)
 IMPUTE_STRATEGIES = ("mean", "median")
@@ -334,8 +363,10 @@ class TabSilUnsupervised:
     `model` is a Hub repo id or local folder serving both tasks (None: the default Hub weights,
     `tabsil.recipe.HUB_DEFAULT`) or a model together with its regression `borders`.
     `categorical_features` lists the categorical columns (None: `infer_categorical` on the fit
-    rows). `n_estimators` and the other keyword arguments go to every `TabSilClassifier` and
-    `TabSilRegressor` (`device`, `max_features_per_member`, ...). Their default for large tables
+    rows), and `n_estimators` the members, of the density, the conditionals and imputation; the
+    default outlier score (`embedding_scores`) uses one member and no categorical columns. The
+    other keyword arguments go to every `TabSilClassifier` and `TabSilRegressor` (`device`,
+    `max_features_per_member`, `train_context`, ...). Their default for large tables
     applies (`tabsil.recipe.CONTEXT`: above 50,000 fit rows a numeric column's members read
     50,000 rows each, above 200,000 a categorical column's 50,000); `max_context_rows=None`
     turns it off. It was measured on classification and regression tables, not on densities.
@@ -534,27 +565,38 @@ class TabSilUnsupervised:
         *,
         method: str | None = None,
         context_rows: int | None = None,
-        n_contexts: int = N_CONTEXTS,
-        context_estimators: int = CONTEXT_ESTIMATORS,
+        n_contexts: int | None = None,
+        context_estimators: int | None = None,
     ) -> np.ndarray:
         """Outlier score of each row of `X` (n,), higher = more anomalous.
 
         `method="embedding"` (the default): the kNN distance in TabSil's row representation,
-        ZEN's form (`embedding_scores`, module docstring). `method="density"`: the negative
-        chain-rule log density (`log_density`, the default until tabsil 0.2.4), or with
-        `context_rows` (e.g. `CONTEXT_ROWS`) the negative mean of the log densities under
-        `n_contexts` small random contexts (`context_log_densities`, module docstring "Small
-        contexts"). `context_rows` without a method means the density."""
+        ZEN's form, for contaminated contexts (`embedding_scores`, which also takes the strength
+        of the soft cleaning, 0 for clean contexts, and the neighbour count; module docstring).
+        It reads the columns as numbers with one member: `categorical_features` and
+        `n_estimators` apply to the density, the conditionals and imputation, not to it.
+        `method="density"`: the negative chain-rule log density (`log_density`, the default until
+        tabsil 0.2.4), or with `context_rows` (e.g. `CONTEXT_ROWS`) the negative mean of the log
+        densities under `n_contexts` (`N_CONTEXTS`) small random contexts of
+        `context_estimators` (`CONTEXT_ESTIMATORS`) members each (`context_log_densities`,
+        module docstring "Small contexts"). `context_rows` without a method means the density;
+        `n_contexts` and `context_estimators` need `context_rows`."""
         if method is None:
             method = "density" if context_rows is not None else "embedding"
         if method not in OUTLIER_METHODS:
             raise ValueError(f"method is one of {OUTLIER_METHODS}: {method}")
+        if context_rows is None and (n_contexts is not None or context_estimators is not None):
+            raise ValueError("n_contexts and context_estimators are options of context_rows")
         if method == "embedding":
             if context_rows is not None:
                 raise ValueError("context_rows is an option of method='density'")
             return self.embedding_scores(X)
         if context_rows is None:
             return -self.log_density(X)
+        n_contexts = N_CONTEXTS if n_contexts is None else n_contexts
+        context_estimators = (
+            CONTEXT_ESTIMATORS if context_estimators is None else context_estimators
+        )
         return -self.context_log_densities(X, context_rows, n_contexts, context_estimators).mean(0)
 
     def embedding_scores(
@@ -567,15 +609,35 @@ class TabSilUnsupervised:
     ) -> np.ndarray:
         """The default outlier score (module docstring): kNN distances of the rows of `X` to the
         fit rows in TabSil's representation, in ZEN's `form` ("zen": five random halves of the
-        columns and all of them, synthetic rows, soft cleaning of strength `cleaning`; "plain":
-        one view of every column, no synthetic rows, no cleaning), with `neighbours` nearest fit
-        rows (at most the fit rows less one). Higher = more anomalous. One member
-        (`EMBEDDING_ESTIMATORS`), whatever `n_estimators`; no column is declared categorical."""
+        columns and all of them, synthetic rows, soft cleaning of strength `cleaning`, 0 for a
+        clean context; "plain": one view of every column, no synthetic rows, no cleaning), with
+        `neighbours` nearest fit rows (at most the fit rows less one). Higher = more anomalous.
+
+        One member, whatever `n_estimators`, and no column declared categorical: a category value
+        not in the fit rows counts by its distance as a number only (on small tables it can rank
+        low where the density ranks it first). A member reads at most `max_features_per_member`
+        columns (768 by the recipe), so on wider tables the view of every column reads a random
+        768 of them. Every call fits 3 members per view (18 for "zen"); nothing is kept between
+        calls, so score many rows in one call. Needs `EMBEDDING_MIN_ROWS` fit rows and finite
+        values (NaN for missing; a column must have an observed value in the fit rows)."""
         X = self._check_fitted(X)
         if form not in ("zen", "plain"):
             raise ValueError(f"form is zen or plain: {form}")
         if neighbours < 1 or cleaning < 0:
             raise ValueError(f"neighbours >= 1 and cleaning >= 0: {neighbours}, {cleaning}")
+        n = len(self.X_)
+        if n < EMBEDDING_MIN_ROWS:
+            raise ValueError(
+                f"the embedding score needs at least {EMBEDDING_MIN_ROWS} fit rows: {n}"
+                " (method='density' takes fewer)"
+            )
+        for name, rows in (("fit", self.X_), ("scored", X)):
+            if np.isinf(rows).any():
+                column = int(np.flatnonzero(np.isinf(rows).any(0))[0])
+                raise ValueError(f"column {column} of the {name} rows has an infinite value")
+        if (empty := np.isnan(self.X_).all(0)).any():
+            column = int(np.flatnonzero(empty)[0])
+            raise ValueError(f"column {column} has no observed value in the fit rows")
         seed, d = self.random_state, X.shape[1]
         if form == "plain":
             views = [np.arange(d)]
@@ -584,33 +646,54 @@ class TabSilUnsupervised:
             half = max(2, round(d / 2)) if d >= 2 else 1
             views = [np.sort(rng.choice(d, half, replace=False)) for _ in range(EMBEDDING_HALVES)]
             views.append(np.arange(d))
-        emb = [self._view_embeddings(X, cols, form == "zen") for cols in views]
+        k = max(1, min(neighbours, n - 1))
+        # per view and layer, the k nearest fit rows (distances, indices) of the fit rows (leave
+        # one out) and of the scored rows; one view's representations at a time
+        near = [self._view_neighbours(X, cols, form == "zen", k) for cols in views]
+        floored = {"weights": 0, "scores": 0}  # (view, layer) pairs at the spread floor
         with torch.no_grad():
             w = None
             if form == "zen" and cleaning > 0:
                 parts = []
-                for E_ref, E_test in emb:
-                    _, s_ref = _layer_scores(E_ref, E_test, neighbours)
-                    mu, sd = s_ref.mean(1, keepdim=True), s_ref.std(1, keepdim=True)
-                    parts.append((s_ref - mu) / sd.clamp_min(1e-12))
+                for ref, _ in near:
+                    s_ref = torch.stack([_knn(dist, idx, None) for dist, idx in ref])
+                    z, hit = _standardized_rows(s_ref, s_ref)
+                    parts.append(z)
+                    floored["weights"] += hit
                 a = torch.cat(parts).mean(0)
                 w = torch.exp(-cleaning * a).clamp(*EMBEDDING_WEIGHT_CLIP)
-            per_view = [
-                _standardized(*_layer_scores(E_ref, E_test, neighbours, w)) for E_ref, E_test in emb
-            ]
+            per_view = []
+            for ref, test in near:
+                s_ref = torch.stack([_knn(dist, idx, w) for dist, idx in ref])
+                s_test = torch.stack([_knn(dist, idx, w) for dist, idx in test])
+                z, hit = _standardized_rows(s_test, s_ref)
+                per_view.append(z.mean(0))
+                floored["scores"] += hit
             out = (
                 per_view[0]
                 if form == "plain"
                 else torch.stack(per_view[:-1]).mean(0) + per_view[-1]
+            )
+        if any(floored.values()):
+            pairs = sum(len(ref) for ref, _ in near)
+            warnings.warn(
+                f"the fit rows' own kNN scores have almost no spread (near-identical fit rows) in"
+                f" {floored['scores']} of {pairs} (view, layer) pairs of the scores and"
+                f" {floored['weights']} of the cleaning weights; their spread was taken as"
+                f" {EMBEDDING_MIN_SPREAD:g} of their mean",
+                stacklevel=2,
             )
         out = out.double().cpu().numpy()
         if not np.isfinite(out).all():
             raise ValueError("non-finite outlier scores")
         return out
 
-    def _view_embeddings(self, X: np.ndarray, cols: np.ndarray, synthetic: bool):
-        """(the fit rows' representation, leave-one-fold-out; the rows of X's representation),
-        each (layers, rows, icl_dim) float32, for the columns `cols` (`embedding_scores`)."""
+    def _view_neighbours(self, X: np.ndarray, cols: np.ndarray, synthetic: bool, k: int):
+        """For the columns `cols` (`embedding_scores`): per row-ICL layer read, the `k` nearest fit
+        rows (distances, indices) of each fit row, embedded leave-one-fold-out and not its own
+        neighbour, and of each row of X, embedded against all fit rows. Only this view's fit-row
+        representation (layers, rows, icl_dim) is held, and the scored rows'
+        `EMBEDDING_QUERY_ROWS` at a time."""
         from tabsil.tasks.classification import TabSilClassifier
 
         rng = np.random.default_rng([self.random_state, 7, len(cols)])
@@ -623,25 +706,39 @@ class TabSilUnsupervised:
             range(max(0, len(self.model.icl_layers) - EMBEDDING_LAYERS), len(self.model.icl_layers))
         )
 
-        def embed(rows_fit, labels_fit, rows_query):
+        def fitted(rows_fit, labels_fit):
             clf = TabSilClassifier(
-                self.model,
-                n_estimators=EMBEDDING_ESTIMATORS,
-                random_state=self.random_state,
-                **self.estimator_kwargs,
+                self.model, n_estimators=1, random_state=self.random_state, **self.estimator_kwargs
             )
-            return clf.fit(rows_fit, labels_fit).test_representations(rows_query, layers)[0]
+            return clf.fit(rows_fit, labels_fit)
 
-        E_test = embed(np.vstack([Xc, S]), np.r_[lab_c, lab_s], Xt)
+        def embed(clf, rows_query):
+            return clf.test_representations(rows_query, layers)[0]
+
+        whole = fitted(np.vstack([Xc, S]), np.r_[lab_c, lab_s])  # the scored rows' context
         fold = rng.permutation(n) % EMBEDDING_FOLDS
         E_ref = None
         for f in range(EMBEDDING_FOLDS):
             q, ctx = np.flatnonzero(fold == f), np.flatnonzero(fold != f)
-            e = embed(np.vstack([Xc[ctx], S]), np.r_[lab_c[ctx], lab_s], Xc[q])
+            e = embed(fitted(np.vstack([Xc[ctx], S]), np.r_[lab_c[ctx], lab_s]), Xc[q])
             if E_ref is None:
                 E_ref = torch.empty((e.shape[0], n, e.shape[2]), dtype=e.dtype, device=e.device)
             E_ref[:, q] = e
-        return E_ref, E_test
+            del e
+        with torch.no_grad():
+            ref = [_nearest(E_ref[j], E_ref[j], k, own=True) for j in range(len(E_ref))]
+            parts = []
+            for r0 in range(0, max(1, len(Xt)), EMBEDDING_QUERY_ROWS):
+                E_test = embed(whole, Xt[r0 : r0 + EMBEDDING_QUERY_ROWS])
+                parts.append([_nearest(E_test[j], E_ref[j], k) for j in range(len(E_ref))])
+                del E_test
+        del whole, E_ref
+        test = [
+            tuple(torch.cat([p[j][i] for p in parts]) if len(parts) > 1 else parts[0][j][i]
+                  for i in range(2))
+            for j in range(len(parts[0]))
+        ]  # fmt: skip
+        return ref, test
 
     # --- imputation ------------------------------------------------------------------------
 
@@ -747,12 +844,37 @@ def _synthetic_rows(X: np.ndarray, m: int, rng: np.random.Generator) -> np.ndarr
     return rng.uniform(lo - EMBEDDING_PAD * span, hi + EMBEDDING_PAD * span, size=(m, X.shape[1]))
 
 
-def _knn(D: torch.Tensor, k: int, w: torch.Tensor | None) -> torch.Tensor:
-    """Mean over the k nearest (by plain distance) of the distance over the neighbour's weight."""
-    d, idx = torch.topk(D, k, dim=1, largest=False)
+def _nearest(
+    Q: torch.Tensor, R: torch.Tensor, k: int, own: bool = False
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The `k` smallest Euclidean distances of each row of Q to the rows of R, ascending, with
+    their indices (rows of Q, k); with `own`, Q is R and a row is not its own neighbour. Computed
+    in blocks of rows of Q of at most `EMBEDDING_DISTANCE_CELLS` distances (one block below that:
+    blocks can change a distance by float rounding)."""
+    step = max(1, EMBEDDING_DISTANCE_CELLS // max(1, len(R)))
+    dists, idxs = [], []
+    for a in range(0, len(Q), step):
+        D = torch.cdist(Q[a : a + step], R)
+        if own:
+            rows = torch.arange(len(D), device=D.device)
+            D[rows, rows + a] = float("inf")
+        dist, idx = torch.topk(D, k, dim=1, largest=False)
+        del D
+        dists.append(dist)
+        idxs.append(idx)
+    if len(dists) == 1:
+        return dists[0], idxs[0]
+    if not dists:
+        return Q.new_zeros(0, k), torch.zeros(0, k, dtype=torch.long, device=Q.device)
+    return torch.cat(dists), torch.cat(idxs)
+
+
+def _knn(dist: torch.Tensor, idx: torch.Tensor, w: torch.Tensor | None) -> torch.Tensor:
+    """Mean over the k nearest (by plain distance, `_nearest`) of the distance over the
+    neighbour's weight `w` (None: 1)."""
     if w is not None:
-        d = d / w[idx]
-    return d.mean(1)
+        dist = dist / w[idx]
+    return dist.mean(1)
 
 
 def _layer_scores(E_ref: torch.Tensor, E_test: torch.Tensor, k: int, w: torch.Tensor | None = None):
@@ -762,17 +884,24 @@ def _layer_scores(E_ref: torch.Tensor, E_test: torch.Tensor, k: int, w: torch.Te
     s_test, s_ref = [], []
     for layer in range(E_ref.shape[0]):
         R, T = E_ref[layer], E_test[layer]
-        D_rr = torch.cdist(R, R)
-        D_rr.fill_diagonal_(float("inf"))
-        s_ref.append(_knn(D_rr, k, w))
-        s_test.append(_knn(torch.cdist(T, R), k, w))
+        s_ref.append(_knn(*_nearest(R, R, k, own=True), w))
+        s_test.append(_knn(*_nearest(T, R, k), w))
     return torch.stack(s_test), torch.stack(s_ref)
+
+
+def _standardized_rows(s: torch.Tensor, s_ref: torch.Tensor) -> tuple[torch.Tensor, int]:
+    """Per layer (rows of s and s_ref), s standardized by the fit rows' own scores s_ref, with
+    their spread at least `EMBEDDING_MIN_SPREAD` of their mean, and how many layers that floor
+    applied to."""
+    mu, sd = s_ref.mean(1, keepdim=True), s_ref.std(1, keepdim=True)
+    floor = EMBEDDING_MIN_SPREAD * mu.abs()
+    hit = int((sd < floor).sum())
+    return (s - mu) / torch.maximum(sd, floor).clamp_min(1e-12), hit
 
 
 def _standardized(s_test: torch.Tensor, s_ref: torch.Tensor) -> torch.Tensor:
     """The mean over layers of the scored rows' scores standardized by the fit rows' own."""
-    mu, sd = s_ref.mean(1, keepdim=True), s_ref.std(1, keepdim=True).clamp_min(1e-12)
-    return ((s_test - mu) / sd).mean(0)
+    return _standardized_rows(s_test, s_ref)[0].mean(0)
 
 
 def _check_impute_options(strategy: str, n_samples: int | None) -> None:

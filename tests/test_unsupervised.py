@@ -8,15 +8,18 @@ import pytest
 import torch
 from helpers import tiny_model
 
+from tabsil.tasks import unsupervised
 from tabsil.tasks.unsupervised import (
     EMBEDDING_FOLDS,
     EMBEDDING_HALVES,
+    EMBEDDING_MIN_ROWS,
     PROBABILITY_FLOOR,
     CategoricalConditional,
     NumericConditional,
     TabSilUnsupervised,
     _knn,
     _layer_scores,
+    _nearest,
     _standardized,
     column_orders,
     infer_categorical,
@@ -266,6 +269,13 @@ def test_default_outlier_score_is_the_embedding_score():
         model.outlier_score(x[40:], method="knn")
     with pytest.raises(ValueError, match="context_rows"):
         model.outlier_score(x[40:], method="embedding", context_rows=16)
+    for kwargs in (
+        {"n_contexts": 4},
+        {"context_estimators": 1},
+        {"method": "density", "n_contexts": 4},
+    ):
+        with pytest.raises(ValueError, match="options of context_rows"):
+            model.outlier_score(x[40:], **kwargs)
     with pytest.raises(ValueError, match="form"):
         model.embedding_scores(x[40:], form="full")
 
@@ -302,6 +312,130 @@ def test_knn_scores_rank_a_far_row_highest():
         assert (s_test.argmax(1) == 7).all()
         assert int(_standardized(s_test, s_ref).argmax()) == 7
     D = torch.tensor([[1.0, 2.0, 3.0], [4.0, 1.0, 2.0]])
-    torch.testing.assert_close(_knn(D, 2, torch.tensor([1.0, 0.5, 2.0])), torch.tensor([2.5, 1.5]))
+    dist, idx = torch.topk(D, 2, dim=1, largest=False)
+    w = torch.tensor([1.0, 0.5, 2.0])
+    torch.testing.assert_close(_knn(dist, idx, w), torch.tensor([2.5, 1.5]))
     _, s_ref = _layer_scores(torch.tensor([[[0.0], [1.0], [3.0]]]), torch.zeros(1, 1, 1), 1)
     torch.testing.assert_close(s_ref[0], torch.tensor([1.0, 1.0, 2.0]))  # itself left out
+
+
+def test_nearest_in_blocks_is_the_whole_computation(monkeypatch):
+    """Distances in blocks of rows (`EMBEDDING_DISTANCE_CELLS`) and the scored rows' chunks
+    (`EMBEDDING_QUERY_ROWS`) give the same neighbours and scores within float rounding (a block
+    of a few rows can take another matrix-product kernel); below the bounds nothing changes."""
+    g = torch.Generator().manual_seed(1)
+    R, Q = torch.randn(40, 6, generator=g), torch.randn(9, 6, generator=g)
+    whole = [_nearest(Q, R, 5), _nearest(R, R, 5, own=True)]
+    x = _table()
+    s = _model(random_state=2).fit(x[:40]).outlier_score(x[40:])
+    monkeypatch.setattr(unsupervised, "EMBEDDING_DISTANCE_CELLS", 100)
+    monkeypatch.setattr(unsupervised, "EMBEDDING_QUERY_ROWS", 3)
+    for (d, i), (d2, i2) in zip(
+        whole, [_nearest(Q, R, 5), _nearest(R, R, 5, own=True)], strict=True
+    ):
+        torch.testing.assert_close(d2, d, rtol=1e-6, atol=1e-6)
+        assert torch.equal(i2, i)
+    assert not (whole[1][1] == torch.arange(40)[:, None]).any()  # a row is not its own neighbour
+    chunked = _model(random_state=2).fit(x[:40]).outlier_score(x[40:])
+    np.testing.assert_allclose(chunked, s, rtol=1e-5, atol=1e-5)
+
+
+def test_representations_without_a_kept_context_are_the_kept_ones():
+    """`train_context=False` (or contexts above the budget): the context is computed at
+    prediction, with the same values; the default score is the same."""
+    from tabsil.tasks.classification import TabSilClassifier
+
+    x = _table()
+    labels = np.arange(40) % 2
+    kept = TabSilClassifier(tiny_model(), n_estimators=2, random_state=0).fit(x[:40], labels)
+    none = TabSilClassifier(tiny_model(), n_estimators=2, random_state=0, train_context=False)
+    none.fit(x[:40], labels)
+    assert kept.contexts_ is not None and none.contexts_ is None
+    for a, b in zip(
+        kept.test_representations(x[40:], [0, 1]),
+        none.test_representations(x[40:], [0, 1]),
+        strict=True,
+    ):
+        torch.testing.assert_close(a, b, rtol=0, atol=0)
+    s = _model(random_state=1).fit(x[:40]).outlier_score(x[40:])
+    t = _model(random_state=1, train_context=False).fit(x[:40]).outlier_score(x[40:])
+    np.testing.assert_array_equal(s, t)
+
+
+def test_test_representations_layer_order_zero_rows_and_checks():
+    x = _table()
+    clf = _fitted_classifier(x[:40])
+    model = clf._device_model()
+    both = clf.test_representations(x[40:], [0, 1])[0]
+    swapped = clf.test_representations(x[40:], [1, 0])[0]
+    torch.testing.assert_close(swapped, both.flip(0), rtol=0, atol=0)  # in the order given
+    assert clf.test_representations(x[40:], [1, 1])[0].shape[0] == 2
+    with clf._test_inputs(x[40:]) as inputs:
+        ((start, stop, context),) = clf._device_contexts()
+        xt = torch.as_tensor(np.stack([inputs(i) for i in range(start, stop)]), dtype=torch.float32)
+    with torch.inference_mode():
+        empty = model.test_representations(xt[:, :0], context, [0, 1])
+        assert empty.shape == (2, 2, 0, model.config.icl_dim)
+        with pytest.raises(ValueError, match="empty"):
+            model.test_representations(xt, context, [])
+
+
+def test_embedding_score_checks_its_inputs():
+    x = _table()
+    for n in range(1, EMBEDDING_MIN_ROWS):
+        with pytest.raises(ValueError, match="at least"):
+            _model().fit(x[:n]).outlier_score(x[40:])
+    assert np.isfinite(_model().fit(x[:EMBEDDING_MIN_ROWS]).outlier_score(x[40:])).all()
+    y = x[:40].copy()
+    y[:, 1] = np.nan
+    with pytest.raises(ValueError, match="column 1 has no observed value"):
+        _model().fit(y).outlier_score(x[40:])
+    y = x[:40].copy()
+    y[3, 0] = np.inf
+    with pytest.raises(ValueError, match="column 0 of the fit rows"):
+        _model().fit(y).outlier_score(x[40:])
+    t = x[40:].copy()
+    t[2, 2] = -np.inf
+    with pytest.raises(ValueError, match="column 2 of the scored rows"):
+        _model().fit(x[:40]).outlier_score(t)
+
+
+def test_identical_fit_rows_get_a_floor_of_spread_and_a_warning():
+    c = np.ones((20, 3))
+    model = _model().fit(c)
+    with pytest.warns(UserWarning, match="almost no spread"):
+        s = model.outlier_score(np.vstack([c[:2], [[1.0, 1.0, 5.0]]]))
+    assert np.isfinite(s).all() and s[2] > s[:2].max()
+
+
+def test_embedding_score_ranks_far_rows_highest_given_the_representation(monkeypatch):
+    """Everything after the representation (views, synthetic rows, folds, cleaning weights,
+    standardization, the sum over views) on a representation that is the rows themselves: far
+    scored rows rank highest, and the fit rows' anomalies get lower weights. The representation
+    itself is `forward_test`'s path (`test_test_representations_are_forward_tests_rows`)."""
+    from tabsil.tasks import classification
+
+    def rows(self, X, layers):
+        return [torch.as_tensor(np.nan_to_num(X), dtype=torch.float32).expand(len(layers), -1, -1)]
+
+    monkeypatch.setattr(classification.TabSilClassifier, "test_representations", rows)
+    rng = np.random.default_rng(0)
+    fit = rng.standard_normal((80, 4))
+    fit[:3] += 6.0  # three anomalies in the context
+    test = np.vstack([rng.standard_normal((20, 4)), [[8.0, 8.0, 8.0, 8.0], [-7.0, 6.0, -7.0, 6.0]]])
+    model = _model().fit(fit)
+    for form in ("zen", "plain"):
+        s = model.embedding_scores(test, form=form)
+        assert s[-2:].min() > s[:-2].max(), form
+    weights = {}
+
+    def knn(dist, idx, w):
+        if w is not None:
+            weights["w"] = w
+        return original(dist, idx, w)
+
+    original = unsupervised._knn
+    monkeypatch.setattr(unsupervised, "_knn", knn)
+    model.embedding_scores(test)
+    w = weights["w"]
+    assert w[:3].max() < w[3:].min()

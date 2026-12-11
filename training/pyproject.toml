@@ -16,9 +16,9 @@ requires-python = ">=3.11"
 # tabarena (autogluon) needs pandas<2.4, so that install gets 2.3 (tool.uv.conflicts in the
 # workspace root pyproject.toml).
 # tabsil is the workspace member (tool.uv.sources below). This package imports `tabsil.tasks`,
-# which tabsil has from 0.2.0.
+# which tabsil has from 0.2.0, and passes `method` to `TabSilUnsupervised.outlier_score`, from 0.2.5.
 dependencies = [
-    "tabsil>=0.2.0",
+    "tabsil>=0.2.5",
     "matplotlib>=3.10",
     "mlflow>=2.15",
     "openml>=0.15",

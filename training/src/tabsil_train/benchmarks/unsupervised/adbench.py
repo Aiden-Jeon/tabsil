@@ -1,5 +1,6 @@
-"""ADBench unsupervised outlier detection: 12 classical tables x 3 seeds, TabSil's chain-rule log
-density (`tabsil.tasks.unsupervised`) against the official TabPFN v2 extension and pyod baselines.
+"""ADBench unsupervised outlier detection: 12 classical tables x 3 seeds, TabSil's outlier score
+(`tabsil.tasks.unsupervised`: from tabsil 0.2.5 the kNN distance in its row representation, or the
+chain-rule log density) against the official TabPFN v2 extension and pyod baselines.
 
 The protocol, the 12 tables, the comparison numbers and the Elo are those of the fm-agent-bench
 anomaly track (`docs/anomaly.md`, `fab/bench/anomaly/`, results at commit
@@ -30,8 +31,11 @@ e4235ac8e6c42ac6b781ac41f8d2102fe5ba1e33, copied to `adbench_reference/`):
 
 `run` writes one row per (table, split, method) to `results.csv` as it goes and skips rows
 already there, so a rerun resumes. A row is reused only with the settings it was computed with
-(`opts`; for TabSil the weights, member count, seed, number of column orders and saved inference
-settings, `_files.model_settings`): a rerun with another model into the same folder stops, and
+(`opts`; for TabSil the weights, member count, seed and saved inference settings,
+`_files.model_settings`, with the number of column orders for the density and
+`outlier_score=embedding` with one member for the embedding score, so the density rows of
+earlier versions are reused by `--outlier-score density`): a rerun with another model or score
+into the same folder stops, and
 IsolationForest rows are reused whatever the model. A failed (table, split, method) is reported
 and the run ends with an error after the others; nothing is imputed for our methods.
 """
@@ -201,8 +205,10 @@ def tabsil_scorer(model, borders, n_permutations: int, n_estimators: int | None,
 
 
 def job_cost(dataset: str, method: str) -> float:
-    """Relative cost of a TabSil job (to start the expensive ones first): columns (one
-    conditional per column and order) x rows after ADBench's 10,000-row cap."""
+    """Relative cost of a TabSil job (to start the expensive ones first): columns x rows after
+    ADBench's 10,000-row cap, the density's (one conditional per column and order). The
+    embedding score's fits do not grow with the columns, so for it this only orders the tables
+    by size."""
     X, _ = load(dataset)
     return X.shape[1] * min(len(X), MAX_ROWS) * (0.9 if method.endswith(CLEAN) else 1.0)
 

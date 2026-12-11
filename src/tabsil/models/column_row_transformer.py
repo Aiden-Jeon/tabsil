@@ -1520,19 +1520,24 @@ class ColumnRowTransformer(nn.Module):
     def test_representations(
         self, x_test: torch.Tensor, context: TrainContext, layers: list[int]
     ) -> torch.Tensor:
-        """The test rows' outputs after each of the row-ICL `layers` (0-based), float32
-        (len(layers), B, T, icl_dim): the rows `forward_test` computes before its head, in the same
-        chunks. Read in the query role, so a row's representation does not depend on the other
-        test rows. Used by the outlier score of `tabsil.tasks.unsupervised` (kNN distance in this
-        representation)."""
+        """The test rows' outputs after each of the row-ICL `layers` (0-based, in the order
+        given), float32 (len(layers), B, T, icl_dim): the rows `forward_test` computes before its
+        head, in the same chunks. Read in the query role, so a row's representation does not depend
+        on the other test rows. Used by the outlier score of `tabsil.tasks.unsupervised` (kNN
+        distance in this representation)."""
         b, t, c = x_test.shape
         if (b, c) != (context.batch, context.n_columns):
             raise ValueError(
                 f"test rows (batch {b}, {c} columns) do not match the train context (batch"
                 f" {context.batch}, {context.n_columns} columns)"
             )
+        layers = list(layers)
+        if not layers:
+            raise ValueError("layers is empty: give at least one row-ICL layer")
         if bad := [j for j in layers if not 0 <= j < len(self.icl_layers)]:
             raise ValueError(f"row-ICL layers are 0 to {len(self.icl_layers) - 1}: {bad}")
+        if t == 0:
+            return x_test.new_zeros(len(layers), b, 0, self.config.icl_dim, dtype=torch.float32)
         step = max(1, self.inference_chunk_cells // (b * c))
         parts = [
             self._test_icl(x_test[:, r0 : r0 + step], context, layers)[0]
@@ -1544,8 +1549,9 @@ class ColumnRowTransformer(nn.Module):
         self, x: torch.Tensor, context: TrainContext, layers: list[int] = ()
     ) -> tuple[torch.Tensor | None, torch.Tensor]:
         """One chunk of test rows through stages 0-2 with the stored column summaries and the row
-        ICL against the stored train keys/values: (the rows after each of `layers`, float32
-        (len(layers), B, t, icl_dim), None without layers; the rows after the last layer)."""
+        ICL against the stored train keys/values: (the rows after each of `layers` in the order
+        given, float32 (len(layers), B, t, icl_dim), None without layers; the rows after the last
+        layer)."""
         cfg = self.config
         b, t, _ = x.shape
         h = self._encode_cells(*context.stats.features(x, None))  # (B, t, C, E)
@@ -1557,12 +1563,12 @@ class ColumnRowTransformer(nn.Module):
             if new is not None:
                 h = new.to(h.dtype)
         rows = self.row_norm(cls).reshape(b, t, cfg.icl_dim)
-        kept = []
+        kept = {}
         for j, (layer, (k, v)) in enumerate(zip(self.icl_layers, context.icl_kv, strict=True)):
             rows = layer.forward_queries(rows, k, v, context.n_train)
             if j in layers:
-                kept.append(rows.float())
-        return (torch.stack(kept) if kept else None), rows
+                kept[j] = rows.float()
+        return (torch.stack([kept[j] for j in layers]) if layers else None), rows
 
     def _test_rows(self, x: torch.Tensor, context: TrainContext) -> torch.Tensor:
         # `forward_test` on one chunk of test rows: `_test_icl`, then the output head

@@ -113,9 +113,10 @@ def test_eval_suite_adbench_reuses_rows_of_the_same_weights_and_settings(suite, 
     assert sorted(rows.method) == ["iforest", "tabsil_unsup", "tabsil_unsup+clean"]
     ours = rows[rows.method != "iforest"]
     digest = weights_digest(*load_model(model, "regression", tmp_path))
-    settings = f"weights={digest} n_estimators=1 seed=0 n_permutations=1 "
+    # the package default, the embedding score: one member and no column orders, whatever the flags
+    settings = f"weights={digest} n_estimators=1 seed=0 outlier_score=embedding "
     assert ours.opts.str.startswith(settings).all()
-    assert ours.opts.str.contains("outlier_score=embedding").all()  # the package default
+    assert not ours.opts.str.contains("n_permutations").any()
     assert ours.opts.nunique() == 1  # the +clean row has its method's settings
     first = results.read_text()
     summary = out / "adbench" / "summary.json"
@@ -130,10 +131,13 @@ def test_eval_suite_adbench_reuses_rows_of_the_same_weights_and_settings(suite, 
     for path in (tmp_path / "b.pt", tmp_path / "a.pt"):
         with pytest.raises(ValueError, match="other settings"):
             script.main(_args(out, tiny_checkpoint(path, seed=1)))
-    # and so do other settings of the same weights
-    for flags in (["--seed", "1"], ["--n-permutations", "2"], ["--n-estimators", "2"]):
+    # and so do other settings of the same weights that the score reads, and the other score
+    for flags in (["--seed", "1"], ["--outlier-score", "density"]):
         with pytest.raises(ValueError, match="other settings"):
             script.main(_args(out, tmp_path / "copy.pt", *flags))
+    # the member count and the column orders are not the embedding score's: its rows are reused
+    script.main(_args(out, tmp_path / "copy.pt", "--n-permutations", "2", "--n-estimators", "2"))
+    assert results.read_text() == first and len(iforest_calls) == 1
 
     # the IsolationForest row does not depend on the model: it is reused with other weights
     script.main(_args(out, tmp_path / "b.pt", "--adbench-methods", "iforest"))
@@ -143,6 +147,34 @@ def test_eval_suite_adbench_reuses_rows_of_the_same_weights_and_settings(suite, 
     assert "mean_auroc" not in json.loads(summary.read_text())
     assert not (out / "adbench" / "summary.csv").exists()
     assert (out / "adbench" / "table_d4.csv").exists()
+
+
+def test_eval_suite_adbench_density_rows_keep_the_settings_of_earlier_versions(suite, tmp_path):
+    """`--outlier-score density` writes the settings string the density rows had before tabsil
+    0.2.5 (no score key), so a folder of earlier rows resumes; its orders and members count."""
+    from train_helpers import tiny_checkpoint
+
+    from tabsil_train.benchmarks import _files
+    from tabsil_train.hub import load_model
+
+    script, out, results, _ = suite
+    model = tiny_checkpoint(tmp_path / "a.pt")
+    script.main(
+        _args(out, model, "--outlier-score", "density", "--adbench-methods", "tabsil_unsup")
+    )
+    rows = pd.read_csv(results)
+    earlier = _files.model_settings(
+        *load_model(model, "regression", tmp_path), 1, 0, n_permutations=1
+    )
+    assert (rows.opts == earlier).all() and "outlier_score" not in earlier
+    first = results.read_text()
+    script.main(
+        _args(out, model, "--outlier-score", "density", "--adbench-methods", "tabsil_unsup")
+    )
+    assert results.read_text() == first
+    with pytest.raises(ValueError, match="other settings"):
+        script.main(_args(out, model, "--outlier-score", "density", "--n-permutations", "2",
+                          "--adbench-methods", "tabsil_unsup"))  # fmt: skip
 
 
 def test_eval_suite_adbench_shards_check_the_settings_before_the_workers(

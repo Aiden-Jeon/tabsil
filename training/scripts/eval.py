@@ -202,6 +202,7 @@ from tabsil.recipe import (
     resolve_member_kinds,
     with_caller_kwargs,
 )
+from tabsil.tasks.unsupervised import OUTLIER_METHODS
 from tabsil_train.benchmarks.tabular import amlb as bm
 from tabsil_train.benchmarks.tabular import uncertainty as unc
 from tabsil_train.benchmarks.tabular.subsample import SubsampledEstimator
@@ -338,8 +339,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--impute-seeds", default="0,1,2", help="impute: comma-separated seeds")
     parser.add_argument(
         "--outlier-score",
-        choices=("embedding", "density"),
-        default="embedding",
+        choices=OUTLIER_METHODS,
+        default=OUTLIER_METHODS[0],
         help="ADBench: TabSilUnsupervised.outlier_score's method: the package default, kNN in the"
         " row representation (tabsil 0.2.5), or the chain-rule density of --n-permutations column"
         " orders, the default before (the published table's rows)",

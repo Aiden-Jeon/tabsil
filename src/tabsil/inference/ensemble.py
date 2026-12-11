@@ -677,26 +677,47 @@ class _Base:
                     del logits
 
     def test_representations(self, X: Any, layers: list[int]) -> list[torch.Tensor]:
-        """Per member, in member order: the test rows' outputs after the row-ICL `layers`,
-        float32 (len(layers), T, icl_dim) on the device, what the member's forward reads before its
-        head (`ColumnRowTransformer.test_representations`). Needs the train contexts kept at fit
-        (a model with `supports_train_context`, within `train_context_device_bytes`)."""
-        if getattr(self, "contexts_", None) is None:
-            raise RuntimeError(
-                "no train context was kept at fit: a model without one, or contexts beyond"
-                " train_context_device_bytes"
-            )
+        """Per member, in member order: the test rows' outputs after the row-ICL `layers` (in
+        the order given), float32 (len(layers), T, icl_dim) on the device, what the member's
+        forward reads before its head (`ColumnRowTransformer.test_representations`). Needs a model
+        with `supports_train_context`. The train contexts kept at fit are read; without them
+        (`train_context=False`, or contexts beyond `_context_budget`) each member's context is
+        computed here from its training rows, one member at a time, as fit would have (the same
+        values), and released after its rows."""
         model = self._device_model()
+        if not getattr(model, "supports_train_context", False):
+            raise ValueError("the model has no train context, so no test-row representation")
+        if getattr(self, "contexts_", None) is None:
+            contexts = (
+                (i, i + 1, self._member_context(model, i)) for i in range(len(self.X_trains_))
+            )
+        else:
+            contexts = iter(self._device_contexts())
         out = []
         with self._test_inputs(X) as inputs:
-            for start, stop, context in self._device_contexts():
+            for start, stop, context in contexts:
                 for i in range(start, stop):
                     x = torch.as_tensor(inputs(i)[None], dtype=torch.float32, device=self.device)
                     one = context.select(i - start, i - start + 1)
                     with self._forward_mode(len(X) * context.n_train):
                         out.append(model.test_representations(x, one, layers)[:, 0])
-                    del x
+                    del x, one
+                del context
         return out
+
+    def _member_context(self, model: nn.Module, i: int) -> TrainContext:
+        # member i's train context as `_fit_contexts` computes it, in the dtype of this device's
+        # forward (`_device_contexts`), for a prediction without kept contexts
+        n_train = self.X_trains_[i].shape[0]
+        x = torch.as_tensor(self.X_trains_[i][None], dtype=torch.float32, device=self.device)
+        y = torch.as_tensor(self.y_trains_[i][None], dtype=torch.float32, device=self.device)
+        y, extra = self._model_targets(y)
+        hold = getattr(model, "hold_host_state", None)
+        with hold() if hold is not None else contextlib.nullcontext():
+            with self._forward_mode(n_train * n_train):
+                context = TrainContext.cat([model.train_context(x, y, self.task, **extra)])
+        dtype = AUTOCAST_DTYPE if self.device.type == "cuda" else torch.float32
+        return context.to(self.device, dtype)
 
     def _iter_logits_joint(self, X: Any, y_trains: list[np.ndarray]):
         # prediction without a train context: per member, the training and test rows together
