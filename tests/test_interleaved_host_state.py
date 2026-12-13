@@ -445,6 +445,29 @@ def test_host_state_estimate_matches_the_allocation(
 
 
 @cuda
+def test_first_host_row_copies_wait_for_recycled_buffers(monkeypatch):
+    device = torch.device("cuda")
+    state = torch.arange(1, 7, dtype=torch.float32).view(1, 6, 1, 1).pin_memory()
+    with torch.cuda.stream(torch.cuda.Stream(device=device)):
+        rows = M._HostRows(state, step=2, device=device)
+        buffers = [torch.zeros_like(state[:, :2], device=device) for _ in range(2)]
+        result = torch.empty_like(state, device=device)
+        try:
+            # Return these two allocations so the test is independent of allocator cache hits.
+            # Their former owner still has writes queued on this non-default compute stream.
+            recycled = iter(buffers)
+            monkeypatch.setattr(torch, "empty", lambda *args, **kwargs: next(recycled))
+            torch.cuda._sleep(100_000_000)
+            for buffer in buffers:
+                buffer.zero_()
+            for start, end, chunk in rows.rows():
+                result[:, start:end].copy_(chunk)
+            torch.testing.assert_close(result.cpu(), state, rtol=0, atol=0)
+        finally:
+            rows.close()
+
+
+@cuda
 @pytest.mark.parametrize("pin", [True, False])
 def test_gpu_offload_matches_device_state(monkeypatch, pin):
     # A small `interleaved_state_device_bytes` keeps the state on the CPU. float32: row vectors

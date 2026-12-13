@@ -1010,14 +1010,17 @@ class _HostRows:
             for r0, r1 in chunks:
                 yield r0, r1, self.h[:, r0:r1].to(self.device)
             return
+        stream = torch.cuda.current_stream(self.device)
         if self.buffers is None:
             b, _, c, e = self.h.shape
             shape = (b, min(self.step, self.h.shape[1]), c, e)
             self.buffers = [
                 torch.empty(shape, dtype=self.h.dtype, device=self.device) for _ in range(2)
             ]
+            # The allocator may recycle storage with work pending on the allocating stream.
+            # Order the first copies after that work. Later refills wait on the per-slot events.
+            self.read_stream.wait_stream(stream)
         free, buffers = self.free, self.buffers
-        stream = torch.cuda.current_stream(self.device)
         # The writes of the previous block have reached the CPU (`flush`)
         futures = {0: self.reader.submit(self._read, *chunks[0], buffers[0], free[0])}
         for j, (r0, r1) in enumerate(chunks):
